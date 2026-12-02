@@ -15,10 +15,10 @@ Source task: `Danechka/Tasks/DNMTools 1.txt` (2026-12-02). Agreed spec below.
    centre = start mouse position unprojected at the depth of the selection / object;
    axes in pixels with perspective foreshortening (same in ortho and perspective);
    2D flick circle — leaving it applies; LMB/Enter apply; wheel = orientation; ESC/RMB cancel.
-2. [ ] Manage Utilities geometry preview: evaluated mesh via numpy, one cached batch per
+2. [x] Manage Utilities geometry preview: evaluated mesh via numpy, one cached batch per
    object for the modal; bbox above an edge limit. Three modes to test, `V` cycles,
    default in prefs: wire + translucent faces / wire only / silhouette.
-3. [ ] Prefs: exclusion fields "Modifiers" (mask vs modifier name and type) and
+3. [x] Prefs: exclusion fields "Modifiers" (mask vs modifier name and type) and
    "Geo Nodes" (mask vs `node_group.name`). Comma separated, `*` wildcard,
    case-insensitive; per-field Whitelist toggle (off by default). `exclude_mirror` stays.
 4. [ ] Frame around the viewport while our Focus is active (not native local view),

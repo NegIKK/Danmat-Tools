@@ -31,7 +31,7 @@ tmp = pathlib.Path(tempfile.mkdtemp())
 os.symlink(ROOT, tmp / "dnmtools")
 sys.path.insert(0, str(tmp))
 import dnmtools as addon  # noqa: E402
-from dnmtools import axis_pick, operators  # noqa: E402
+from dnmtools import axis_pick, main_tools, operators, preferences  # noqa: E402
 
 addon.register()
 check(True, "register")
@@ -181,6 +181,85 @@ for name, ortho in (("perspective", False), ("ortho", True)):
     bpy.ops.object.mode_set(mode="OBJECT")
     plus = sorted(round(v.co.y, 3) for v in cube.data.vertices if v.co.x > 0.5)
     check(plus and all(abs(y) == 1.5 or abs(y) == 0.5 for y in plus) and max(plus) == 1.5, f"{name} symmetrize: +X side mirrored from -X ({plus})")
+
+
+# --- Utility filters (prefs) ------------------------------------------------------
+bpy.ops.object.select_all(action="SELECT")
+bpy.ops.object.delete()
+bpy.ops.mesh.primitive_cube_add()
+base = bpy.context.active_object
+cutters = {}
+for name in ("cut_a", "cut_b", "mirror_obj", "gn_obj"):
+    bpy.ops.mesh.primitive_cube_add(size=0.5)
+    cutters[name] = bpy.context.active_object
+    cutters[name].name = name
+bool_a = base.modifiers.new("Bool Main", "BOOLEAN"); bool_a.object = cutters["cut_a"]
+bool_b = base.modifiers.new("Weld Cut", "BOOLEAN"); bool_b.object = cutters["cut_b"]
+mirror = base.modifiers.new("Mirror", "MIRROR"); mirror.mirror_object = cutters["mirror_obj"]
+gn = base.modifiers.new("GeometryNodes", "NODES")
+group = bpy.data.node_groups.new("Boolean Scatter", "GeometryNodeTree")
+group.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+group.interface.new_socket("Cutter", in_out="INPUT", socket_type="NodeSocketObject")
+group.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+gin = group.nodes.new("NodeGroupInput"); gout = group.nodes.new("NodeGroupOutput")
+group.links.new(gin.outputs[0], gout.inputs[0])
+gn.node_group = group
+socket_id = [item.identifier for item in group.interface.items_tree if getattr(item, "name", "") == "Cutter"][0]
+if hasattr(gn, "properties"):          # Blender 5.2+
+    getattr(gn.properties.inputs, socket_id).value = cutters["gn_obj"]
+else:
+    gn[socket_id] = cutters["gn_obj"]
+
+
+def utils_with(**values):
+    prefs = types.SimpleNamespace(
+        utility_filter_modifiers="", utility_filter_modifiers_whitelist=False,
+        utility_filter_geonodes="", utility_filter_geonodes_whitelist=False,
+    )
+    for key, value in values.items():
+        setattr(prefs, key, value)
+    original = preferences.get_prefs
+    preferences.get_prefs = lambda: prefs
+    try:
+        return sorted(o.name for o in main_tools.get_modifier_objects(base))
+    finally:
+        preferences.get_prefs = original
+
+
+every = ["cut_a", "cut_b", "gn_obj", "mirror_obj"]
+check(utils_with() == every, f"filter: empty fields keep all utilities ({utils_with()})")
+check(utils_with(utility_filter_modifiers="mirror") == ["cut_a", "cut_b", "gn_obj"], "filter: 'mirror' matches the Mirror type")
+check(utils_with(utility_filter_modifiers="WELD*, bool m*") == ["gn_obj", "mirror_obj"], "filter: masks, case-insensitive, by modifier name")
+check(utils_with(utility_filter_modifiers="weld*", utility_filter_modifiers_whitelist=True) == ["cut_b", "gn_obj"], "filter: modifier whitelist")
+check(utils_with(utility_filter_geonodes="boolean*") == ["cut_a", "cut_b", "mirror_obj"], "filter: geo nodes by node group name")
+check(utils_with(utility_filter_geonodes="GeometryNodes") == every, "filter: geo nodes ignore the modifier name")
+check(utils_with(utility_filter_geonodes="other", utility_filter_geonodes_whitelist=True) == ["cut_a", "cut_b", "mirror_obj"], "filter: geo nodes whitelist")
+
+# --- Manage Utilities modal ---------------------------------------------------------
+for o in bpy.context.view_layer.objects:
+    o.select_set(False)
+bpy.context.view_layer.objects.active = base
+ctx = fake_view()
+ctx.active_object = base
+ctx.mode = "OBJECT"
+ctx.evaluated_depsgraph_get = bpy.context.evaluated_depsgraph_get
+op = fake_operator(operators.VIEW3D_OT_OverlayManageUtils)
+r = op.invoke(ctx, event("MOUSEMOVE", 500, 400))
+check(r == {"RUNNING_MODAL"} and op.active_obj is not None, "manage: invoke shows the first utility right away")
+check(op.active_obj.name in op._previews, "manage: preview cached for the first utility")
+op.modal(ctx, event("WHEELDOWNMOUSE", 500, 400, "PRESS"))
+op.modal(ctx, event("WHEELDOWNMOUSE", 500, 400, "PRESS"))
+check(len(op._previews) == 3 and op._active_index == 2, f"manage: wheel steps, previews {len(op._previews)}")
+op.modal(ctx, event("WHEELUPMOUSE", 500, 400, "PRESS"))
+check(len(op._previews) == 3, "manage: going back reuses the cache")
+modes = []
+for _ in range(3):
+    op.modal(ctx, event("V", 500, 400, "PRESS"))
+    modes.append(op._mode)
+check(modes == ["WIRE", "SILHOUETTE", "FACES"], f"manage: V cycles preview modes {modes}")
+picked = op.active_obj
+r = op.modal(ctx, event("LEFTMOUSE", 500, 400, "PRESS"))
+check(r == {"FINISHED"} and not picked.hide_get() and op._view_handler is None, "manage: LMB confirms, shows the utility, removes handlers")
 
 addon.unregister()
 check(True, "unregister")

@@ -1,6 +1,7 @@
 from multiprocessing import context
 import bpy
 import bmesh
+import time
 # import mathutils
 
 # from bpy_extras import view3d_utils
@@ -10,8 +11,9 @@ from . import main_tools
 from .modules import bridge
 from . import dev_tools
 from . import screen_overlay
-from . import overlay_3d
 from . import axis_pick
+from .dnmt_draw import meshview
+from .preferences import get_prefs
 
 from bpy.props import EnumProperty, BoolProperty
 
@@ -159,108 +161,127 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
     bl_description = "Scroll active object utilities and manage"
     bl_options = {'REGISTER', 'UNDO'}
 
-    _draw_handler = None
-    _items = []
-    _active_index = 0
-    _initial_active = None
+    FADE_SECONDS = 0.15
 
     @classmethod
     def poll(cls, context):
-        if context.mode == 'OBJECT' and context.active_object:
-            return True
-        return False
+        return context.mode == 'OBJECT' and context.active_object is not None
 
     def invoke(self, context, event):
         obj = context.active_object
-        exclude_mirror = getattr(bpy.context.scene.danmat_tools_props, 'exclude_mirror')
-        self._initial_active = context.active_object
-        self._active_obj = None
-
-        if context.mode != 'OBJECT':
-            self.report({'WARNING'}, "Object mode only")
-            return {'CANCELLED'}
-
+        exclude_mirror = getattr(context.scene.danmat_tools_props, 'exclude_mirror', False)
+        self._initial_active = obj
         self._items = sorted(main_tools.get_modifier_objects(obj, exclude_mirror), key=lambda o: o.name)
         if not self._items:
             self.report({'WARNING'}, "No Utilities")
             return {'CANCELLED'}
 
+        prefs = get_prefs()
+        self._mode = prefs.utility_preview_mode if prefs else 'FACES'
+        self._previews = {}
+        self._area = context.area
+        self._fade_start = 0.0
+        self._timer = None
         self._active_index = 0
+        self.active_obj = None
 
         bpy.ops.object.select_all(action='DESELECT')
-        main_tools.select_object_by_index(self, context, self._active_index)
 
-        # Сбрасываем старое состояние и активируем оверлей
         screen_overlay.clear()
         screen_overlay.show()
-
-        screen_overlay.set_header("Scroll selected objects")
-        screen_overlay.set_description(["Wheel - Navigation", "LMB - Confirm"])
+        screen_overlay.set_header("Scroll utilities")
         screen_overlay.set_lines([o.name for o in self._items])
-        screen_overlay.set_active(self._active_index)
         screen_overlay.set_position(event.mouse_region_x, event.mouse_region_y)
+        self._update_description()
 
         self._draw_handler = bpy.types.SpaceView3D.draw_handler_add(
             screen_overlay.draw, (), 'WINDOW', 'POST_PIXEL'
         )
+        self._view_handler = bpy.types.SpaceView3D.draw_handler_add(
+            self._draw_preview, (), 'WINDOW', 'POST_VIEW'
+        )
+        self._set_index(context, 0)
 
         context.window_manager.modal_handler_add(self)
-        context.area.tag_redraw()
         return {'RUNNING_MODAL'}
 
-    def modal(self, context, event):
-        select_utility = getattr(bpy.context.scene.danmat_tools_props, 'set_selected_util_obj_active')
+    # -- state ---------------------------------------------------------------------
+    def _update_description(self):
+        screen_overlay.set_description([
+            "Wheel - Navigation   LMB - Confirm",
+            f"V - Preview: {meshview.MODE_LABELS[self._mode]}",
+        ])
 
+    def _preview(self, context, obj):
+        preview = self._previews.get(obj.name)
+        if preview is None:
+            preview = meshview.MeshPreview(obj, context.evaluated_depsgraph_get())
+            self._previews[obj.name] = preview
+        return preview
+
+    def _set_index(self, context, index):
+        select_utility = getattr(context.scene.danmat_tools_props, 'set_selected_util_obj_active', False)
+        self._active_index = index
+        main_tools.select_object_by_index(self, context, index, self._initial_active, select_utility)
+        self.active_obj = self._items[index]
+        main_tools.set_active_modifier_for_object(self._initial_active, self.active_obj)
+        self._preview(context, self.active_obj)
+        screen_overlay.set_active(index)
+        self._start_fade()
+
+    def _start_fade(self):
+        self._fade_start = time.monotonic()
+        if self._timer is None:
+            self._timer = self._fade_tick
+            bpy.app.timers.register(self._timer, first_interval=0.0)
+
+    def _fade_tick(self):
+        if self._area is not None:
+            try:
+                self._area.tag_redraw()
+            except Exception:
+                pass
+        if time.monotonic() - self._fade_start > self.FADE_SECONDS:
+            self._timer = None
+            return None
+        return 1.0 / 60.0
+
+    def _draw_preview(self):
+        context = bpy.context
+        if context.area != self._area or self.active_obj is None:
+            return
+        preview = self._previews.get(self.active_obj.name)
+        if preview is None:
+            return
+        alpha = min(1.0, (time.monotonic() - self._fade_start) / self.FADE_SECONDS)
+        preview.draw(context, self._mode, alpha=0.25 + 0.75 * alpha)
+
+    # -- modal -----------------------------------------------------------------------
+    def modal(self, context, event):
         if event.type == 'MOUSEMOVE':
             screen_overlay.set_position(event.mouse_region_x, event.mouse_region_y)
             context.area.tag_redraw()
 
-        if event.type in {'WHEELUPMOUSE', 'WHEELDOWNMOUSE'} and event.value == 'PRESS':
+        if event.type in {'WHEELUPMOUSE', 'WHEELDOWNMOUSE'} and event.value == 'PRESS' and not (event.ctrl or event.alt):
             direction = -1 if event.type == 'WHEELUPMOUSE' else 1
-            
-            self._active_index = main_tools.cycle_index(self._active_index, direction, len(self._items))
-            main_tools.select_object_by_index(self, context, self._active_index, self._initial_active, select_utility)
-
-            self.active_obj = self._items[self._active_index]
-            main_tools.set_active_modifier_for_object(self._initial_active, self.active_obj)
-
-            # --- ПОЛУЧЕНИЕ ФЕЙСОВ ПОСЛЕ МОДИФИКАТОРОВ ---
-            overlay_3d.clear()
-
-            
-                # Отрисовываем рёбра только если это меш и у него есть рёбра.
-            if self.active_obj is not None and self.active_obj.type == 'MESH':
-                eval_obj = self.active_obj.evaluated_get(context.evaluated_depsgraph_get())
-                me = eval_obj.to_mesh()
-                try:
-                    if me is not None and len(me.edges) > 0:
-                        edge_indices = [e.index for e in me.edges]
-                        overlay_3d.register()
-                        overlay_3d.draw_edge(
-                            self.active_obj,
-                            edge_indices,
-                            fade=0.25,
-                            rest_alpha=0.2,
-                            width=1,
-                        )
-                finally:
-                    eval_obj.to_mesh_clear()
-
-            # -------------------------------------------------- 
-
-            
-            screen_overlay.set_active(self._active_index)
+            self._set_index(context, main_tools.cycle_index(self._active_index, direction, len(self._items)))
             context.area.tag_redraw()
             return {'RUNNING_MODAL'}
 
-        elif event.type == 'LEFTMOUSE':
+        if event.type == 'V' and event.value == 'PRESS':
+            self._mode = meshview.next_mode(self._mode)
+            self._update_description()
+            context.area.tag_redraw()
+            return {'RUNNING_MODAL'}
+
+        if event.type == 'LEFTMOUSE' and event.value == 'PRESS':
             main_tools.hide_other_objects(self, self._active_index)
             self.active_obj.hide_set(False)
             self.active_obj.select_set(True)
             self.finish(context, cancelled=False)
             return {'FINISHED'}
 
-        elif event.type in {'ESC', 'RIGHTMOUSE'}:
+        if event.type in {'ESC', 'RIGHTMOUSE'} and event.value == 'PRESS':
             main_tools.hide_other_objects(self, self._active_index, hide_all=True)
             self.finish(context, cancelled=True)
             return {'CANCELLED'}
@@ -268,12 +289,15 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         return {'PASS_THROUGH'}
 
     def finish(self, context, cancelled=False):
-        # Удаляем хэндлер отрисовки
-        if self._draw_handler is not None:
-            bpy.types.SpaceView3D.draw_handler_remove(self._draw_handler, 'WINDOW')
-            self._draw_handler = None
-
-        overlay_3d.clear()
+        for name in ("_draw_handler", "_view_handler"):
+            handler = getattr(self, name, None)
+            if handler is not None:
+                bpy.types.SpaceView3D.draw_handler_remove(handler, 'WINDOW')
+                setattr(self, name, None)
+        if self._timer is not None and bpy.app.timers.is_registered(self._timer):
+            bpy.app.timers.unregister(self._timer)
+        self._timer = None
+        self._previews.clear()
         screen_overlay.clear()
 
         if cancelled and self._initial_active:

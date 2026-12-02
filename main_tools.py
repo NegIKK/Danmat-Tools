@@ -205,57 +205,72 @@ def to_collection(obj):
 
 # модальный оператор
 
-def get_modifier_objects(obj, exclude_mirror=False):
+def modifier_objects(mod):
+    """Objects referenced by one modifier (pointers, GN Object / Collection inputs)."""
     result = set()
+    for prop in mod.bl_rna.properties:
+        if prop.type == 'POINTER' and getattr(prop.fixed_type, "identifier", "") == 'Object':
+            linked_obj = getattr(mod, prop.identifier, None)
+            if linked_obj is not None:
+                result.add(linked_obj)
+    if mod.type == 'NODES':
+        for value in geonodes_input_values(mod):
+            values = value if isinstance(value, (list, tuple)) else (value,)
+            for v in values:
+                if isinstance(v, bpy.types.Object):
+                    result.add(v)
+                elif isinstance(v, bpy.types.Collection):
+                    result.update(v.all_objects)
+    return result
+
+
+def geonodes_input_values(mod):
+    """Values of a Geometry Nodes modifier's inputs.
+
+    Blender 5.2+: mod.properties.inputs.<Socket_N>.value (no ID properties);
+    older versions: ID properties on the modifier (mod["Socket_N"]).
+    """
+    inputs = getattr(getattr(mod, "properties", None), "inputs", None)
+    if inputs is not None:
+        values = []
+        for prop in inputs.bl_rna.properties:
+            if prop.type != 'POINTER' or prop.identifier == 'rna_type':
+                continue
+            socket = getattr(inputs, prop.identifier, None)
+            if socket is not None and hasattr(socket, "value"):
+                values.append(socket.value)
+        return values
+    try:
+        return [mod[key] for key in mod.keys()]
+    except Exception:
+        return []
+
+
+def utility_modifiers(obj, exclude_mirror=False):
+    """Modifiers of ``obj`` that give utilities (exclude_mirror + prefs filters)."""
+    from .preferences import get_prefs, modifier_is_utility_source
+
+    prefs = get_prefs()
     for mod in obj.modifiers:
         if exclude_mirror and mod.type == 'MIRROR':
             continue
-        if mod.type == 'NODES':
-            # Прямой доступ через keys() + mod[key]
-            for key in mod.keys():
-                value = mod[key]
-                if isinstance(value, bpy.types.Object):
-                    result.add(value)
-                elif isinstance(value, bpy.types.Collection):
-                    result.update(value.objects)
-        else:
-            # Стандартные POINTER-ссылки
-            for prop in mod.bl_rna.properties:
-                if prop.type == 'POINTER' and prop.fixed_type.identifier == 'Object':
-                    linked_obj = getattr(mod, prop.identifier, None)
-                    if linked_obj:
-                        result.add(linked_obj)
+        if not modifier_is_utility_source(mod, prefs):
+            continue
+        yield mod
+
+
+def get_modifier_objects(obj, exclude_mirror=False):
+    result = set()
+    for mod in utility_modifiers(obj, exclude_mirror):
+        result.update(modifier_objects(mod))
+    result.discard(obj)
     return result
 
 
 def set_active_modifier_for_object(main_obj, target_obj, exclude_mirror=False):
     """Сделать активным модификатор, который использует target_obj (по логике get_modifier_objects)."""
-    for mod in main_obj.modifiers:
-        # Получаем объекты только для текущего модификатора!
-        mod_objects = set()
-        if exclude_mirror and mod.type == 'MIRROR':
-            continue
-        # 1. Стандартные POINTER-ссылки
-        for prop in mod.bl_rna.properties:
-            if prop.type == 'POINTER' and prop.fixed_type.identifier == 'Object':
-                linked_obj = getattr(mod, prop.identifier, None)
-                if linked_obj is not None:
-                    mod_objects.add(linked_obj)
-        # 2. Geometry Nodes: ищем объекты среди пользовательских свойств
-        if mod.type == 'NODES':
-            for key, value in mod.items():
-                if isinstance(value, bpy.types.Object):
-                    mod_objects.add(value)
-                if isinstance(value, (list, tuple)):
-                    for v in value:
-                        if isinstance(v, bpy.types.Object):
-                            mod_objects.add(v)
-                # Если value — ссылка на Collection, добавить все объекты из неё
-                if isinstance(value, bpy.types.Collection):
-                    for obj_in_col in value.objects:
-                        mod_objects.add(obj_in_col)
-        # Проверяем только объекты этого модификатора!
-        if target_obj in mod_objects:
+    for mod in utility_modifiers(main_obj, exclude_mirror):
+        if target_obj in modifier_objects(mod):
             main_obj.modifiers.active = mod
             return
 
