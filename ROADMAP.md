@@ -21,7 +21,7 @@ Source task: `Danechka/Tasks/DNMTools 1.txt` (2026-12-02). Agreed spec below.
 3. [x] Prefs: exclusion fields "Modifiers" (mask vs modifier name and type) and
    "Geo Nodes" (mask vs `node_group.name`). Comma separated, `*` wildcard,
    case-insensitive; per-field Whitelist toggle (off by default). `exclude_mirror` stays.
-4. [ ] Frame around the viewport while our Focus is active (not native local view),
+4. [x] Frame around the viewport while our Focus is active (not native local view),
    title "Focus Level N"; toggle + colour in prefs.
 5. [ ] Bake group modal (Object Mode):
    - set = top-level collection of the active (or last selected) object; group = common

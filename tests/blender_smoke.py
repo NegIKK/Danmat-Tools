@@ -31,7 +31,7 @@ tmp = pathlib.Path(tempfile.mkdtemp())
 os.symlink(ROOT, tmp / "dnmtools")
 sys.path.insert(0, str(tmp))
 import dnmtools as addon  # noqa: E402
-from dnmtools import axis_pick, main_tools, operators, preferences  # noqa: E402
+from dnmtools import axis_pick, focus_frame, main_tools, operators, preferences  # noqa: E402
 
 addon.register()
 check(True, "register")
@@ -261,7 +261,16 @@ picked = op.active_obj
 r = op.modal(ctx, event("LEFTMOUSE", 500, 400, "PRESS"))
 check(r == {"FINISHED"} and not picked.hide_get() and op._view_handler is None, "manage: LMB confirms, shows the utility, removes handlers")
 
+# --- Focus frame: only for our Focus ---------------------------------------------------
+fctx = types.SimpleNamespace(scene=bpy.context.scene, space_data=types.SimpleNamespace(type="VIEW_3D", local_view=None))
+check(focus_frame.focus_level(fctx) == 0, "focus frame: no local view -> no frame")
+fctx.space_data.local_view = True
+bpy.context.scene.danmat_tools_props.focus_history.clear()
+check(focus_frame.focus_level(fctx) == 0, "focus frame: native local view (no history) -> no frame")
+check(focus_frame._handle is not None, "focus frame: draw handler registered")
+
 addon.unregister()
+check(focus_frame._handle is None, "focus frame: handler removed on unregister")
 check(True, "unregister")
 print("\n%d failed" % len(FAILS))
 sys.exit(1 if FAILS else 0)

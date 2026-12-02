@@ -1,2 +1,2 @@
-Copied from DaSerbia/dimensions/dnmt_draw at 0fe2399 v0.0.20: dnmt_draw.meshview - cached evaluated-mesh preview (faces, wire, silhouette)
+Copied from DaSerbia/dimensions/dnmt_draw at 76fb83e v0.0.21: dnmt_draw.frame - viewport frame with title
 Do not edit here: change DaSerbia and run tools/sync_dnmt_draw.py.
