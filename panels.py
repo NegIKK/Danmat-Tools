@@ -99,6 +99,7 @@ class VIEW3D_PT_Naming(VIEW3D_PT_DanmatPanel, bpy.types.Panel):
         # row.operator(operators.OBJECT_OT_RenameIsolate.bl_idname)
 
         row.operator(operators.OBJECT_OT_BakeGroupSelect.bl_idname)
+        col.operator("object.bake_groups_browse", icon="RESTRICT_VIEW_OFF")
         
         row = col.row(align=True)
         # row.prop(scene.danmat_tools_props, "use_alt_separator")

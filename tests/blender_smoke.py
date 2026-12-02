@@ -31,7 +31,7 @@ tmp = pathlib.Path(tempfile.mkdtemp())
 os.symlink(ROOT, tmp / "dnmtools")
 sys.path.insert(0, str(tmp))
 import dnmtools as addon  # noqa: E402
-from dnmtools import axis_pick, focus_frame, main_tools, operators, preferences  # noqa: E402
+from dnmtools import axis_pick, bake_groups, focus_frame, main_tools, operators, preferences  # noqa: E402
 
 addon.register()
 check(True, "register")
@@ -90,12 +90,20 @@ def event(kind, x, y, value="NOTHING"):
 
 
 def fake_operator(cls):
-    op = types.SimpleNamespace(reports=[])
-    for name, value in vars(cls).items():
-        if callable(value) and not isinstance(value, type):
-            setattr(op, name, types.MethodType(value, op))
-    op.report = lambda level, text: op.reports.append(text)
-    return op
+    """Plain object with the operator's methods / properties (no RNA)."""
+    members = {}
+    for klass in reversed(cls.__mro__):
+        if klass.__module__.startswith("bpy") or klass is object:
+            continue
+        for name, value in vars(klass).items():
+            if name.startswith("__") or name in {"bl_rna", "poll"}:
+                continue
+            if callable(value) or isinstance(value, property) or not hasattr(value, "keywords"):
+                members[name] = value
+    fake = type("Fake" + cls.__name__, (), members)()
+    fake.reports = []
+    fake.report = lambda level, text: fake.reports.append(text)
+    return fake
 
 
 def with_edit_context(ctx):
@@ -260,6 +268,106 @@ check(modes == ["WIRE", "SILHOUETTE", "FACES"], f"manage: V cycles preview modes
 picked = op.active_obj
 r = op.modal(ctx, event("LEFTMOUSE", 500, 400, "PRESS"))
 check(r == {"FINISHED"} and not picked.hide_get() and op._view_handler is None, "manage: LMB confirms, shows the utility, removes handlers")
+
+# --- Bake groups ------------------------------------------------------------------------
+from mathutils import Quaternion  # noqa: E402
+
+check([bake_groups.name_role(n) for n in ("Bolt_low", "Bolt_high.001", "Bolt.low", "low", "Bolt_lowres", "Bolt_high_low")] == ["LOW", "HIGH", "LOW", None, None, "LOW"], "bake: name roles")
+
+bpy.ops.object.select_all(action="SELECT")
+bpy.ops.object.delete()
+scene = bpy.context.scene
+weapon = bpy.data.collections.new("Weapon"); scene.collection.children.link(weapon)
+weapon_hp = bpy.data.collections.new("Weapon_HP"); weapon.children.link(weapon_hp)
+character = bpy.data.collections.new("Character"); scene.collection.children.link(character)
+
+
+def make(name, coll, loc=(0, 0, 0)):
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [], [(0, 1, 2)])
+    obj = bpy.data.objects.new(name, mesh)
+    obj.location = loc
+    coll.objects.link(obj)
+    return obj
+
+
+bolt_low = make("Bolt_low", weapon, (0, 0, 0))
+make("Bolt_high", weapon_hp); make("Bolt_high.001", weapon_hp)
+barrel_low = make("Barrel_low", weapon, (5, 0, 0)); make("Barrel_high", weapon_hp, (5, 0, 0))
+grip_low = make("Grip_low", weapon, (-5, 0, 0))
+cutter = make("Cutter", weapon, (9, 9, 9))
+make("Bolt_low", character)            # becomes Bolt_low.001 -> its own set
+make("Hidden_high", weapon).hide_set(True)
+bpy.context.view_layer.update()
+
+coll, objs = bake_groups.set_of(scene, bolt_low)
+groups = bake_groups.collect_groups(objs)
+check(coll == weapon and [g.name for g in groups] == ["Barrel", "Bolt", "Grip", "Hidden"], f"bake: groups of the set {[g.name for g in groups]}")
+bolt = groups[1]
+check((len(bolt.lows), len(bolt.highs)) == (1, 2) and not groups[2].complete, "bake: lp/hp counts and incomplete groups")
+
+rv3d = types.SimpleNamespace(
+    view_location=Vector((1, 2, 3)), view_rotation=Quaternion((1, 0, 0, 0)), view_distance=10.0,
+    view_perspective="PERSP", is_perspective=True, window_matrix=fake_view().region_data.window_matrix,
+)
+shading = types.SimpleNamespace(color_type="MATERIAL")
+bctx = types.SimpleNamespace(
+    scene=scene, view_layer=bpy.context.view_layer, mode="OBJECT",
+    area=types.SimpleNamespace(type="VIEW_3D", tag_redraw=lambda: None),
+    region=fake_view().region, region_data=rv3d,
+    space_data=types.SimpleNamespace(type="VIEW_3D", shading=shading),
+    window_manager=types.SimpleNamespace(modal_handler_add=lambda op: None),
+)
+for o in bpy.context.view_layer.objects:
+    o.select_set(False)
+cutter.select_set(True)
+bpy.context.view_layer.objects.active = bolt_low
+before_hidden = {o.name: o.hide_get() for o in bpy.context.view_layer.objects}
+
+op = fake_operator(bake_groups.OBJECT_OT_BakeGroupsBrowse)
+r = op.invoke(bctx, event("MOUSEMOVE", 300, 300))
+visible = sorted(o.name for o in bpy.context.view_layer.objects if not o.hide_get())
+check(r == {"RUNNING_MODAL"} and visible == ["Bolt_high", "Bolt_high.001", "Bolt_low"], f"bake: starts isolated on the active group {visible}")
+check((rv3d.view_location - Vector((0.5, 0.5, 0.0))).length < 0.6 and rv3d.view_distance < 10.0, f"bake: camera framed the group {tuple(rv3d.view_location)}")
+
+op.modal(bctx, event("WHEELDOWNMOUSE", 300, 300, "PRESS"))
+visible = sorted(o.name for o in bpy.context.view_layer.objects if not o.hide_get())
+check(visible == ["Grip_low"], f"bake: wheel isolates the next group {visible}")
+op.modal(bctx, event("V", 300, 300, "PRESS"))
+check(abs(grip_low.color[3] - bake_groups.TRANSLUCENT_ALPHA) < 1e-6 and shading.color_type == "OBJECT", "bake: V -> translucent LP, shading colour Object")
+op.modal(bctx, event("V", 300, 300, "PRESS"))
+check(grip_low.display_type == "WIRE" and abs(grip_low.color[3] - 1.0) < 1e-6 and shading.color_type == "MATERIAL", "bake: V -> wire, colour and shading back")
+op.modal(bctx, event("V", 300, 300, "PRESS"))
+check(grip_low.hide_get(), "bake: V -> hidden LP")
+op.modal(bctx, event("V", 300, 300, "PRESS"))
+op.modal(bctx, event("V", 300, 300, "PRESS"))
+op.modal(bctx, event("V", 300, 300, "PRESS"))   # NORMAL -> TRANSLUCENT -> WIRE
+op.modal(bctx, event("WHEELUPMOUSE", 300, 300, "PRESS"))
+op.modal(bctx, event("WHEELUPMOUSE", 300, 300, "PRESS"))  # -> Barrel
+check(grip_low.display_type == "TEXTURED" and barrel_low.display_type == "WIRE" and op.group.name == "Barrel", "bake: LP mode moves with the group, the old LP is restored")
+
+op.modal(bctx, event("A", 300, 300, "PRESS"))
+visible = sorted(o.name for o in bpy.context.view_layer.objects if not o.hide_get())
+check("Barrel_low" not in visible and "Cutter" in visible and "Hidden_high" not in visible, f"bake: add mode inverts visibility {visible}")
+check(op.modal(bctx, event("LEFTMOUSE", 300, 300, "PRESS")) == {"PASS_THROUGH"}, "bake: add mode passes clicks to selection")
+cutter.select_set(True)
+op.modal(bctx, event("RET", 300, 300, "PRESS"))
+check(cutter.name == "Barrel_high.001" and cutter.users_collection[0] == weapon_hp, f"bake: added as {cutter.name} in {cutter.users_collection[0].name}")
+check(op.group.name == "Barrel" and len(op.group.highs) == 2 and not op.adding, "bake: group refreshed, back to browsing")
+
+op.modal(bctx, event("ESC", 300, 300, "PRESS"))
+after_hidden = {o.name: o.hide_get() for o in bpy.context.view_layer.objects}
+after_hidden["Cutter"] = after_hidden.pop("Barrel_high.001")  # renamed by add mode
+check(after_hidden == before_hidden, "bake: Esc restores visibility")
+check(barrel_low.display_type == "TEXTURED" and shading.color_type == "MATERIAL", "bake: LP display and shading restored")
+check(rv3d.view_location == Vector((1, 2, 3)) and rv3d.view_distance == 10.0, "bake: camera restored")
+check(cutter.select_get() and bpy.context.view_layer.objects.active == bolt_low, "bake: selection and active restored")
+
+op = fake_operator(bake_groups.OBJECT_OT_BakeGroupsBrowse)
+op.invoke(bctx, event("MOUSEMOVE", 300, 300))
+op.modal(bctx, event("LEFTMOUSE", 300, 300, "PRESS"))
+selected = sorted(o.name for o in bpy.context.view_layer.objects if o.select_get())
+check(selected == ["Bolt_high", "Bolt_high.001", "Bolt_low"], f"bake: LMB selects the current group {selected}")
 
 # --- Focus frame: only for our Focus ---------------------------------------------------
 fctx = types.SimpleNamespace(scene=bpy.context.scene, space_data=types.SimpleNamespace(type="VIEW_3D", local_view=None))

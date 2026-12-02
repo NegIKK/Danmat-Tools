@@ -23,16 +23,24 @@ Source task: `Danechka/Tasks/DNMTools 1.txt` (2026-12-02). Agreed spec below.
    case-insensitive; per-field Whitelist toggle (off by default). `exclude_mirror` stays.
 4. [x] Frame around the viewport while our Focus is active (not native local view),
    title "Focus Level N"; toggle + colour in prefs.
-5. [ ] Bake group modal (Object Mode):
+5. [x] Bake group modal (Object Mode) — `bake_groups.py`, button in the Naming panel:
    - set = top-level collection of the active (or last selected) object; group = common
      base name (`get_base_name`); groups without a pair are marked;
    - wheel isolates groups one by one (lp + hp), camera frames the group;
    - `V` cycles LP display: normal -> translucent (temp Object colour + alpha) -> wire -> hidden;
    - `A` add mode: visibility inverted (group hidden, rest shown), select objects normally,
-     Enter/Space renames them to `<Group>_high[.NNN]` and moves them to the set collection,
+     Enter/Space renames them to `<Group>_high[.NNN]` and moves them to the collection where
+     the group's high poly lives (else its low poly, else the set collection),
      ESC leaves add mode;
    - any exit restores visibility, selection, camera, shading; renames stay (Undo reverts);
      LMB on exit only selects the current group.
+
+## Left over
+- `draw_3d.py` / `overlay_3d.py` are now used only by dev debug operators in
+  `dev_operators.py` (test1, debug line/axis tools); remove them together with those
+  operators or port the operators to `dnmt_draw`.
+- GPU drawing cannot run headless: preview modes, gizmo and frame need a manual check
+  (see TESTING below).
 
 ## Process
 - Commits locally on `dev25`, no push until access is given; patch version bump per commit.
