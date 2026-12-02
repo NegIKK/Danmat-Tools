@@ -158,7 +158,9 @@ class OBJECT_OT_BakeGroupSelect(bpy.types.Operator):
 class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
     bl_idname = "object.overlay_manage_utils"
     bl_label = "Manage Utilities"
-    bl_description = "Scroll active object utilities and manage"
+    bl_description = ("Scroll active object utilities and manage.\n"
+                      "R - rename (booleans get U_ / D_ / I_ and the modifier is renamed too), "
+                      "T - boolean solver")
     bl_options = {'REGISTER', 'UNDO'}
 
     FADE_SECONDS = 0.15
@@ -170,7 +172,10 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
     def invoke(self, context, event):
         obj = context.active_object
         exclude_mirror = getattr(context.scene.danmat_tools_props, 'exclude_mirror', False)
+        self._exclude_mirror = exclude_mirror
         self._initial_active = obj
+        self._rename = None          # text being typed after R, None = not renaming
+        self._edited = False         # renames / solver changes -> finish with an undo step
         self._items = sorted(main_tools.get_modifier_objects(obj, exclude_mirror), key=lambda o: o.name)
         if not self._items:
             self.report({'WARNING'}, "No Utilities")
@@ -195,7 +200,7 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         screen_overlay.clear()
         screen_overlay.show()
         screen_overlay.set_header("Scroll utilities")
-        screen_overlay.set_lines([o.name for o in self._items])
+        self._refresh_lines()
         screen_overlay.set_position(event.mouse_region_x, event.mouse_region_y)
         self._update_description()
 
@@ -211,17 +216,43 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         return {'RUNNING_MODAL'}
 
     # -- state ---------------------------------------------------------------------
+    def _mods(self, obj):
+        return main_tools.modifiers_using(self._initial_active, obj, self._exclude_mirror)
+
+    def _refresh_lines(self):
+        """Names with modifier icons; utilities whose modifiers are all off are dimmed."""
+        from .utility_icons import icon_kind
+
+        icons, dimmed = [], []
+        for item in self._items:
+            mods = self._mods(item)
+            icons.append([(icon_kind(mod), mod.show_viewport) for mod in mods[:3]])
+            dimmed.append(bool(mods) and not any(mod.show_viewport for mod in mods))
+        screen_overlay.set_lines([o.name for o in self._items])
+        screen_overlay.set_line_icons(icons, dimmed)
+
     def _update_description(self):
-        screen_overlay.set_description([
+        if self._rename is not None:
+            prefix = main_tools.boolean_prefix(self._mods(self.active_obj)) if self.active_obj else ""
+            screen_overlay.set_header(f"Rename: {prefix}{self._rename}|")
+            screen_overlay.set_description(["Type the name   Enter / LMB - apply", "Esc / RMB - back   Ctrl+Backspace - clear"])
+            return
+        screen_overlay.set_header("Scroll utilities")
+        lines = [
             "Wheel - Navigation   LMB - Confirm",
-            f"V - Preview: {meshview.MODE_LABELS[self._mode]}",
-        ])
+            f"V - Preview: {meshview.MODE_LABELS[self._mode]}   R - Rename",
+        ]
+        booleans = [mod for mod in self._mods(self.active_obj) if mod.type == 'BOOLEAN'] if self.active_obj else []
+        if booleans:
+            lines.append(f"T - Solver: {booleans[0].solver.title()}")
+        screen_overlay.set_description(lines)
 
     def _preview(self, context, obj):
         preview = self._previews.get(obj.name)
         if preview is None:
             preview = meshview.MeshPreview(obj, context.evaluated_depsgraph_get())
-            if self._fade is not None:
+            # distance fade only for boolean cutters: they sit in / on the object
+            if self._fade is not None and any(mod.type == 'BOOLEAN' for mod in self._mods(obj)):
                 field, falloff, floor = self._fade
                 preview.set_fade(field.distances(preview.coords), falloff, floor)
             self._previews[obj.name] = preview
@@ -235,6 +266,7 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         main_tools.set_active_modifier_for_object(self._initial_active, self.active_obj)
         self._preview(context, self.active_obj)
         screen_overlay.set_active(index)
+        self._update_description()
         self._start_fade()
 
     def _start_fade(self):
@@ -270,6 +302,28 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
             screen_overlay.set_position(event.mouse_region_x, event.mouse_region_y)
             context.area.tag_redraw()
 
+        if self._rename is not None:
+            return self._modal_rename(context, event)
+
+        if event.type == 'R' and event.value == 'PRESS' and not (event.ctrl or event.alt or event.shift):
+            name = self.active_obj.name
+            if any(mod.type == 'BOOLEAN' for mod in self._mods(self.active_obj)):
+                name = main_tools.strip_boolean_prefix(name)
+            self._rename = name
+            self._update_description()
+            context.area.tag_redraw()
+            return {'RUNNING_MODAL'}
+
+        if event.type == 'T' and event.value == 'PRESS' and not (event.ctrl or event.alt or event.shift):
+            solver = main_tools.cycle_boolean_solver(self._mods(self.active_obj))
+            if solver is None:
+                self.report({'INFO'}, "Not a boolean cutter")
+            else:
+                self._edited = True
+                self._update_description()
+            context.area.tag_redraw()
+            return {'RUNNING_MODAL'}
+
         if event.type in {'WHEELUPMOUSE', 'WHEELDOWNMOUSE'} and event.value == 'PRESS' and not (event.ctrl or event.alt):
             direction = -1 if event.type == 'WHEELUPMOUSE' else 1
             self._set_index(context, main_tools.cycle_index(self._active_index, direction, len(self._items)))
@@ -292,9 +346,39 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         if event.type in {'ESC', 'RIGHTMOUSE'} and event.value == 'PRESS':
             main_tools.hide_other_objects(self, self._active_index, hide_all=True)
             self.finish(context, cancelled=True)
-            return {'CANCELLED'}
+            # renames / solver changes stay: keep them in one undo step
+            return {'FINISHED'} if self._edited else {'CANCELLED'}
 
         return {'PASS_THROUGH'}
+
+    def _modal_rename(self, context, event):
+        if event.type in {'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE', 'TIMER'} or event.type.startswith('NDOF') or event.type == 'MIDDLEMOUSE':
+            return {'PASS_THROUGH'}
+        if event.value != 'PRESS':
+            return {'RUNNING_MODAL'}
+        if event.type in {'RET', 'NUMPAD_ENTER', 'LEFTMOUSE'}:
+            old = self.active_obj.name
+            new = main_tools.rename_utility(self._initial_active, self.active_obj, self._rename, self._exclude_mirror)
+            if new is not None and new != old:
+                self._edited = True
+                cached = self._previews.pop(old, None)
+                if cached is not None:
+                    self._previews[new] = cached
+                self._refresh_lines()
+            self._rename = None
+        elif event.type in {'ESC', 'RIGHTMOUSE'}:
+            self._rename = None
+        elif event.type == 'BACK_SPACE':
+            self._rename = "" if event.ctrl else self._rename[:-1]
+        elif event.type == 'V' and event.ctrl:
+            self._rename += context.window_manager.clipboard.splitlines()[0] if context.window_manager.clipboard else ""
+        else:
+            text = getattr(event, "unicode", "")
+            if text and text.isprintable() and not event.ctrl and not event.alt:
+                self._rename += text
+        self._update_description()
+        context.area.tag_redraw()
+        return {'RUNNING_MODAL'}
 
     def finish(self, context, cancelled=False):
         for name in ("_draw_handler", "_view_handler"):

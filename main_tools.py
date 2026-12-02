@@ -267,6 +267,69 @@ def get_modifier_objects(obj, exclude_mirror=False):
     return result
 
 
+# Name prefix of a boolean cutter by operation (more will come with our own boolean tool).
+BOOLEAN_PREFIXES = {"UNION": "U_", "DIFFERENCE": "D_", "INTERSECT": "I_"}
+BOOLEAN_SOLVERS = ("FLOAT", "EXACT", "MANIFOLD")
+
+
+def modifiers_using(host, obj, exclude_mirror=False):
+    """Utility modifiers of ``host`` that reference ``obj`` (stack order)."""
+    return [mod for mod in utility_modifiers(host, exclude_mirror) if obj in modifier_objects(mod)]
+
+
+def boolean_prefix(mods):
+    for mod in mods:
+        if mod.type == 'BOOLEAN':
+            return BOOLEAN_PREFIXES.get(mod.operation, "")
+    return ""
+
+
+def strip_boolean_prefix(name):
+    for prefix in BOOLEAN_PREFIXES.values():
+        if name.startswith(prefix):
+            return name[len(prefix):]
+    return name
+
+
+def rename_utility(host, obj, base_name, exclude_mirror=False):
+    """Rename a utility; a boolean cutter gets its operation prefix (U_ / D_ / I_)
+    and its boolean modifiers on ``host`` get the same name. Returns the new name or None."""
+    mods = modifiers_using(host, obj, exclude_mirror)
+    booleans = [mod for mod in mods if mod.type == 'BOOLEAN']
+    base = base_name.strip()
+    if booleans:
+        base = strip_boolean_prefix(base)
+    if not base:
+        return None
+    obj.name = boolean_prefix(booleans) + base
+    for mod in booleans:
+        mod.name = obj.name
+    return obj.name
+
+
+def boolean_solvers():
+    try:
+        items = bpy.types.BooleanModifier.bl_rna.properties["solver"].enum_items
+        available = {item.identifier for item in items}
+    except Exception:
+        available = set(BOOLEAN_SOLVERS)
+    return [solver for solver in BOOLEAN_SOLVERS if solver in available]
+
+
+def cycle_boolean_solver(mods):
+    """Next solver (Float -> Exact -> Manifold) for every boolean in ``mods``,
+    starting from the first one's current solver. Returns it or None."""
+    booleans = [mod for mod in mods if mod.type == 'BOOLEAN']
+    solvers = boolean_solvers()
+    if not booleans or not solvers:
+        return None
+    current = booleans[0].solver
+    solver = solvers[(solvers.index(current) + 1) % len(solvers)] if current in solvers else solvers[0]
+    for mod in booleans:
+        mod.solver = solver
+    return solver
+
+
 def set_active_modifier_for_object(main_obj, target_obj, exclude_mirror=False):
     """Сделать активным модификатор, который использует target_obj (по логике get_modifier_objects)."""
     for mod in utility_modifiers(main_obj, exclude_mirror):

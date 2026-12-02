@@ -259,6 +259,7 @@ ctx = fake_view()
 ctx.active_object = base
 ctx.mode = "OBJECT"
 ctx.evaluated_depsgraph_get = bpy.context.evaluated_depsgraph_get
+bool_b.show_viewport = False
 fade_prefs = types.SimpleNamespace(utility_preview_mode="SILHOUETTE", utility_fade=True, utility_fade_distance=0.3, utility_fade_min=0.1)
 original_get_prefs = operators.get_prefs
 operators.get_prefs = lambda: fade_prefs
@@ -268,10 +269,28 @@ operators.get_prefs = original_get_prefs
 first = op._previews[op.active_obj.name]
 check(first.weights is not None and 0.1 - 1e-6 <= float(first.weights.min()) and float(first.weights.max()) <= 1.0 + 1e-6, "manage: distance fade weights computed for the preview")
 check(r == {"RUNNING_MODAL"} and op.active_obj is not None, "manage: invoke shows the first utility right away")
+from dnmtools import screen_overlay  # noqa: E402
+icons = screen_overlay._state["line_icons"]
+check(icons == [[("BOOLEAN_DIFFERENCE", True)], [("BOOLEAN_DIFFERENCE", False)], [("NODES", True)], [("MIRROR", True)]], f"manage: modifier icons per utility {icons}")
+check(screen_overlay._state["line_dim"] == [False, True, False, False], "manage: utility of a disabled modifier is dimmed")
+from dnmtools import utility_icons  # noqa: E402
+from dnmtools.dnmt_draw import prims  # noqa: E402
+shapes_ok, badges = True, []
+for kind in ("BOOLEAN_UNION", "BOOLEAN_DIFFERENCE", "BOOLEAN_INTERSECT", "MIRROR", "ARRAY", "NODES", "LATTICE", "CURVE", "SHRINKWRAP", "HOOK"):
+    for enabled in (True, False):
+        b = prims.Batches()
+        badge = utility_icons.add_icon(b, kind, 10, 10, 14, (1, 1, 1, 1), enabled)
+        verts = [v for _, group in b.groups for v in group]
+        shapes_ok &= bool(verts) and len(verts) % 3 == 0 and all(7 <= x <= 27 and 7 <= y <= 27 for x, y in verts)
+        shapes_ok &= enabled or any(abs(key[3] - utility_icons.DIM_ALPHA) < 1e-3 for key, _ in b.groups)
+        if badge and enabled:
+            badges.append(badge[0])
+check(shapes_ok and badges == ["Sw", "Hk"], f"icons: every kind draws inside its box, dimmed when off, badges {badges}")
 check(op.active_obj.name in op._previews, "manage: preview cached for the first utility")
 op.modal(ctx, event("WHEELDOWNMOUSE", 500, 400, "PRESS"))
 op.modal(ctx, event("WHEELDOWNMOUSE", 500, 400, "PRESS"))
 check(len(op._previews) == 3 and op._active_index == 2, f"manage: wheel steps, previews {len(op._previews)}")
+check(op._previews["gn_obj"].weights is None and op._previews["cut_b"].weights is not None, "manage: distance fade only for boolean cutters")
 op.modal(ctx, event("WHEELUPMOUSE", 500, 400, "PRESS"))
 check(len(op._previews) == 3, "manage: going back reuses the cache")
 modes = []
@@ -279,9 +298,49 @@ for _ in range(3):
     op.modal(ctx, event("V", 500, 400, "PRESS"))
     modes.append(op._mode)
 check(modes == ["FACES", "WIRE", "SILHOUETTE"], f"manage: V cycles preview modes {modes}")
+
+
+def key(kind, text="", ctrl=False):
+    e = event(kind, 500, 400, "PRESS")
+    e.unicode, e.ctrl = text, ctrl
+    return e
+
+
+check(op.active_obj == cutters["cut_b"], "manage: back on cut_b")
+start = bool_b.solver
+solvers = main_tools.boolean_solvers()
+op.modal(ctx, key("T"))
+check(bool_b.solver == solvers[(solvers.index(start) + 1) % len(solvers)] and op._edited, f"manage: T cycles the solver {start} -> {bool_b.solver}")
+op.modal(ctx, key("T")); op.modal(ctx, key("T"))
+check(bool_b.solver == start and solvers == ["FLOAT", "EXACT", "MANIFOLD"], f"manage: T comes back round {solvers}")
+op.modal(ctx, key("R"))
+check(op._rename == "cut_b", "manage: R starts renaming with the current name")
+op.modal(ctx, key("BACK_SPACE", ctrl=True))
+for ch in "D_Hole":
+    op.modal(ctx, key(ch.upper() if ch.isalpha() else ch, ch))
+check(op.modal(ctx, key("WHEELDOWNMOUSE")) == {"RUNNING_MODAL"} and op._rename == "D_Hole", "manage: typing, wheel ignored while renaming")
+op.modal(ctx, key("RET"))
+check(cutters["cut_b"].name == "D_Hole" and bool_b.name == "D_Hole" and op._rename is None, f"manage: boolean renamed with prefix, modifier too ({cutters['cut_b'].name}, {bool_b.name})")
+check("D_Hole" in screen_overlay._state["lines"] and "D_Hole" in op._previews, "manage: list and preview cache follow the rename")
+bool_b.operation = "UNION"
+op.modal(ctx, key("R")); op.modal(ctx, key("RET"))
+check(cutters["cut_b"].name == "U_Hole" and bool_b.name == "U_Hole", f"manage: prefix follows the operation ({cutters['cut_b'].name})")
+op.modal(ctx, key("WHEELDOWNMOUSE"))
+op.modal(ctx, key("R")); op.modal(ctx, key("X", "x")); op.modal(ctx, key("ESC"))
+check(cutters["gn_obj"].name == "gn_obj" and op._rename is None, "manage: Esc leaves renaming without changes")
+op.modal(ctx, key("R")); op.modal(ctx, key("X", "x")); op.modal(ctx, key("RET"))
+check(cutters["gn_obj"].name == "gn_objx" and gn.name == "GeometryNodes", "manage: non-boolean renamed without prefix, modifier kept")
 picked = op.active_obj
 r = op.modal(ctx, event("LEFTMOUSE", 500, 400, "PRESS"))
 check(r == {"FINISHED"} and not picked.hide_get() and op._view_handler is None, "manage: LMB confirms, shows the utility, removes handlers")
+bpy.context.view_layer.objects.active = base
+op = fake_operator(operators.VIEW3D_OT_OverlayManageUtils)
+op.invoke(ctx, event("MOUSEMOVE", 500, 400))
+check(op.modal(ctx, key("ESC")) == {"CANCELLED"}, "manage: Esc without changes cancels")
+op = fake_operator(operators.VIEW3D_OT_OverlayManageUtils)
+op.invoke(ctx, event("MOUSEMOVE", 500, 400))
+op.modal(ctx, key("T"))
+check(op.modal(ctx, key("ESC")) == {"FINISHED"}, "manage: Esc after a change finishes (undo step)")
 
 # --- Bake groups ------------------------------------------------------------------------
 from mathutils import Quaternion  # noqa: E402
@@ -314,11 +373,15 @@ make("Bolt_low", character)            # becomes Bolt_low.001 -> its own set
 make("Hidden_high", weapon).hide_set(True)
 bpy.context.view_layer.update()
 
-coll, objs = bake_groups.set_of(scene, bolt_low)
-groups = bake_groups.collect_groups(objs)
-check(coll == weapon and [g.name for g in groups] == ["Barrel", "Bolt", "Grip", "Hidden"], f"bake: groups of the set {[g.name for g in groups]}")
+layer_objects = list(bpy.context.view_layer.objects)
+coll, groups = bake_groups.browse_set(scene, layer_objects, bolt_low)
+check(coll == weapon and [g.name for g in groups] == ["Barrel", "Bolt", "Grip"], f"bake: set = groups with low poly in the LP collection {[g.name for g in groups]}")
 bolt = groups[1]
 check((len(bolt.lows), len(bolt.highs)) == (1, 2) and not groups[2].complete, "bake: lp/hp counts and incomplete groups")
+coll, groups = bake_groups.browse_set(scene, layer_objects, bpy.data.objects["Bolt_low.001"])
+check(coll == character and [(g.name, [o.name for o in g.lows]) for g in groups] == [("Bolt", ["Bolt_low.001"])], "bake: a low poly in another collection is its own set")
+coll, groups = bake_groups.browse_set(scene, layer_objects, cutter)
+check(coll is None and [g.name for g in groups] == ["Barrel", "Bolt", "Grip", "Hidden"], f"bake: anchor without a group -> all groups {[g.name for g in groups]}")
 
 rv3d = types.SimpleNamespace(
     view_location=Vector((1, 2, 3)), view_rotation=Quaternion((1, 0, 0, 0)), view_distance=10.0,
@@ -383,6 +446,21 @@ op.invoke(bctx, event("MOUSEMOVE", 300, 300))
 op.modal(bctx, event("LEFTMOUSE", 300, 300, "PRESS"))
 selected = sorted(o.name for o in bpy.context.view_layer.objects if o.select_get())
 check(selected == ["Bolt_high", "Bolt_high.001", "Bolt_low"], f"bake: LMB selects the current group {selected}")
+
+# high poly in a completely different top-level collection, low poly loose in the scene
+highpoly = bpy.data.collections.new("Highpoly"); scene.collection.children.link(highpoly)
+make("Grip_high", highpoly, (-5, 0, 0))
+loose = make("Loose_low", scene.collection)
+bpy.context.view_layer.update()
+layer_objects = list(bpy.context.view_layer.objects)
+coll, groups = bake_groups.browse_set(scene, layer_objects, grip_low)
+grip = next(g for g in groups if g.name == "Grip")
+check(coll == weapon and grip.complete and grip.highs[0].users_collection[0] == highpoly, "bake: high poly found in another collection")
+coll, groups = bake_groups.browse_set(scene, layer_objects, loose)
+check(coll is None and "Loose" in [g.name for g in groups] and "Barrel" in [g.name for g in groups], "bake: low poly in the scene collection -> all groups")
+orphan = make("Stray", character)
+added = bake_groups.add_highs(next(g for g in groups if g.name == "Loose"), [orphan])
+check(added and orphan.name == "Loose_high" and orphan.users_collection[0] == character, "bake: group without high poly - added object stays in its collection")
 
 # --- Mirror by axis: Shift adds / removes axes on an existing Mirror ---------------------
 def mirror_run(obj, key, shift=False, cancel=False):

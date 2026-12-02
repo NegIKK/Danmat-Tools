@@ -1,4 +1,4 @@
-# Manual checks (v0.7.11)
+# Manual checks (v0.7.13)
 
 Headless tests (`tools/verify.sh`) cover the logic; these need a real viewport.
 
@@ -30,6 +30,17 @@ Headless tests (`tools/verify.sh`) cover the logic; these need a real viewport.
       Circle and Cone shapes match Blender's (orientation guessed: circle in XY, cone along +Y).
 - [ ] Fade by Distance: far parts of a utility are transparent, parts inside the object are
       solid; Fade Distance / Minimum Opacity in prefs change it. Is it worth keeping?
+- [ ] (0.7.13) Fade only on boolean cutters; mirror / GN / lattice utilities are drawn without it.
+- [ ] (0.7.13) Lattice: every point as a dot; Silhouette = outline of the lattice box + fill,
+      Wire / Wire + Faces = the full point grid. Does it read well?
+- [ ] (0.7.13) Icons before the names: boolean union / difference / intersect (two squares),
+      mirror, array, geo nodes, lattice, curve; other types = two-letter badge. Readable at your UI scale?
+- [ ] (0.7.13) A utility whose modifier is off in the viewport: dim name, dim crossed icon.
+- [ ] (0.7.13) R: header becomes "Rename: D_name|"; typing, Backspace, Ctrl+Backspace (clear),
+      Ctrl+V (paste); Enter / LMB apply, Esc / RMB back to scrolling. Boolean cutter gets U_ / D_ / I_
+      by its operation and the boolean modifier gets the same name; other utilities only the object.
+- [ ] (0.7.13) T: boolean solver Float -> Exact -> Manifold from the current one; shown in the HUD.
+- [ ] (0.7.13) After R / T, Esc leaves the tool with the changes in one undo step (Ctrl+Z reverts them).
 - [ ] Opening the modal on a heavy utility is not noticeably slower with the fade on.
 
 ## Focus frame
@@ -44,7 +55,9 @@ Headless tests (`tools/verify.sh`) cover the logic; these need a real viewport.
 
 ## Browse Bake Groups (Naming panel)
 - [ ] Starts on the active object's group, only that group visible, camera framed.
-- [ ] Wheel goes through the groups of the same top-level collection only.
+- [ ] (0.7.13) Real project: HP and LP in different collections - groups are found; the wheel goes
+      through groups whose LP is in the same collection as the start group's LP (header shows it);
+      LP straight in the scene collection or active object without suffix -> all groups ("all").
 - [ ] `V`: Normal → Translucent (solid shading switches to Object colour) → Wire → Hidden.
 - [ ] `A`: group and every `_low` object hidden, rest shown; select objects, Enter → renamed `<Group>_high`, moved
       next to the group's high poly; Esc leaves add mode.

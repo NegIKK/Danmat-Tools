@@ -32,6 +32,8 @@ _state = {
     "description": "",
     "lines": [],                  # список строк
     "active_index": None,         # индекс активной строки
+    "line_icons": [],             # на строку: список (kind, enabled) - иконки модификаторов
+    "line_dim": [],               # на строку: True = приглушить (модификатор выключен)
     "visible": True,
 }
 
@@ -57,6 +59,15 @@ def set_lines(lines):
     lines: list[str]
     """
     _state["lines"] = list(lines)
+
+
+def set_line_icons(icons, dimmed=None):
+    """
+    icons: list[list[(kind, enabled)]] - иконки перед строками (utility_icons)
+    dimmed: list[bool] - приглушённые строки
+    """
+    _state["line_icons"] = [list(i) for i in icons]
+    _state["line_dim"] = list(dimmed or [])
 
 
 def set_active(index):
@@ -93,6 +104,8 @@ def clear():
     _state["description"] = []
     _state["lines"].clear()
     _state["active_index"] = None
+    _state["line_icons"] = []
+    _state["line_dim"] = []
     # _state["direction_info"] = ""
 
 
@@ -131,10 +144,31 @@ def draw():
         y -= OverlayConfig.LINE_HEIGHT
 
     # --- Lines ---
-    blf.size(font_id, OverlayConfig.FONT_SIZE_MAIN)
+    icons = _state["line_icons"]
+    dim = _state["line_dim"]
+    icon_size = OverlayConfig.FONT_SIZE_MAIN * 0.8
+    icon_columns = max((len(icons[i]) for i in range(min(len(icons), len(lines)))), default=0)
+    text_x = base_x + icon_columns * (icon_size + 4) + (4 if icon_columns else 0)
+    pending = []
     for i, text in enumerate(lines):
         color = OverlayConfig.COLOR_ACTIVE if i == _state["active_index"] else OverlayConfig.COLOR_TEXT
-        draw_text_with_outline(font_id, str(text), base_x, base_y - i * OverlayConfig.LINE_HEIGHT, color)
+        y_line = base_y - i * OverlayConfig.LINE_HEIGHT
+        if i < len(icons):
+            for column, (kind, enabled) in enumerate(icons[i]):
+                pending.append((kind, enabled, base_x + column * (icon_size + 4), y_line - icon_size * 0.1, color))
+        if i < len(dim) and dim[i]:
+            from .utility_icons import DIM_ALPHA
+            color = (color[0], color[1], color[2], color[3] * DIM_ALPHA)
+            outline = OverlayConfig.COLOR_OUTLINE
+            outline = (outline[0], outline[1], outline[2], outline[3] * DIM_ALPHA)
+            blf.size(font_id, OverlayConfig.FONT_SIZE_MAIN)
+            draw_text_with_outline(font_id, str(text), text_x, y_line, color, outline)
+        else:
+            blf.size(font_id, OverlayConfig.FONT_SIZE_MAIN)
+            draw_text_with_outline(font_id, str(text), text_x, y_line, color)
+    if pending:
+        from .utility_icons import draw_icons
+        draw_icons(pending, icon_size)
 
     # --- Direction Info ---
     # if _state["direction_info"]:

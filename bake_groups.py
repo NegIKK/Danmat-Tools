@@ -1,9 +1,12 @@
 """Bake group browser: scroll through _low/_high groups one at a time.
 
-Set   = the top-level collection holding the active (or last selected) object;
-        objects linked straight into the scene collection form their own set.
-Group = objects of the set whose names end in _low / _high (Blender's .001
-        duplicates allowed), grouped by main_tools.get_base_name.
+Group = objects of the whole view layer whose names end in _low / _high
+        (Blender's .001 duplicates allowed), grouped by main_tools.get_base_name;
+        high and low poly may live in completely different collections.
+Set   = the collection holding the low poly of the active (or last selected)
+        object's group: only groups with a low poly in it are browsed (their high
+        poly can be anywhere). No low poly, or it lies straight in the scene
+        collection -> every group with a suffix is browsed.
 
 Modal keys:
     Wheel      next / previous group (isolated, camera frames it)
@@ -51,15 +54,6 @@ def name_role(name):
 
 # --- sets and groups ------------------------------------------------------------------
 
-def set_of(scene, obj):
-    """(collection, objects) of the set that holds ``obj``."""
-    for child in scene.collection.children:
-        if obj.name in child.all_objects:
-            return child, list(child.all_objects)
-    root = scene.collection
-    return root, list(root.objects)
-
-
 class Group:
     def __init__(self, name):
         self.name = name
@@ -97,6 +91,41 @@ def collect_groups(objects):
     return result
 
 
+def lp_collection(group, scene):
+    """Collection of the group's low poly; None when there is none or it is the scene collection."""
+    for obj in group.lows:
+        for coll in obj.users_collection:
+            if coll != scene.collection:
+                return coll
+    return None
+
+
+def groups_of_set(objects, set_collection):
+    """Groups of ``objects``; with a set collection only those with a low poly in it
+    (their other low poly elsewhere - e.g. a .001 copy in another set - are left out)."""
+    groups = collect_groups(objects)
+    if set_collection is None:
+        return groups
+    members = set(set_collection.all_objects)
+    result = []
+    for group in groups:
+        lows = [obj for obj in group.lows if obj in members]
+        if lows:
+            group.lows = lows
+            result.append(group)
+    return result
+
+
+def browse_set(scene, objects, anchor):
+    """(set collection or None, groups) for browsing from ``anchor``."""
+    groups = collect_groups(objects)
+    group = next((g for g in groups if anchor in g.objects), None)
+    if group is not None and anchor in group.lows:
+        group.lows = [anchor]          # the anchor's own low poly decides the set
+    set_collection = lp_collection(group, scene) if group is not None else None
+    return set_collection, groups_of_set(objects, set_collection)
+
+
 def group_index_of(groups, obj):
     for index, group in enumerate(groups):
         if obj in group.objects:
@@ -104,18 +133,16 @@ def group_index_of(groups, obj):
     return 0
 
 
-def add_highs(group, objects, set_collection, separator="."):
-    """Rename ``objects`` to <group>_high and move them next to the group.
+def add_highs(group, objects, set_collection=None, separator="."):
+    """Rename ``objects`` to <group>_high and move them next to the group's high poly.
 
-    Target collection: where the group's high poly lives (else its low poly),
-    which is inside the set; falls back to the set collection.
+    Without high poly in the group the objects stay in their collections.
     """
     target = None
-    for ref in group.highs + group.lows:
+    for ref in group.highs:
         if ref.users_collection:
             target = ref.users_collection[0]
             break
-    target = target or set_collection
     added = []
     for obj in objects:
         if obj in group.objects:
@@ -123,6 +150,9 @@ def add_highs(group, objects, set_collection, separator="."):
         obj.name = f"{group.name}_high"
         if separator and separator != ".":
             obj.name = obj.name.replace(".", separator)
+        if target is None:
+            added.append(obj)
+            continue
         for coll in list(obj.users_collection):
             if coll != target:
                 coll.objects.unlink(obj)
@@ -238,7 +268,8 @@ def frame_objects(context, objects):
 
 
 class OBJECT_OT_BakeGroupsBrowse(bpy.types.Operator):
-    """Scroll bake groups (_low / _high) of the active object's set one by one.
+    """Scroll bake groups (_low / _high) one by one: those with low poly in the same
+collection as the active object's group (high poly can be anywhere), else all.
 V - LP display, A - add high poly to the group"""
     bl_idname = "object.bake_groups_browse"
     bl_label = "Browse Bake Groups"
@@ -253,10 +284,9 @@ V - LP display, A - add high poly to the group"""
             self.report({'WARNING'}, "3D Viewport only")
             return {'CANCELLED'}
         anchor = context.view_layer.objects.active
-        self.set_collection, set_objects = set_of(context.scene, anchor)
-        self.groups = collect_groups(set_objects)
+        self.set_collection, self.groups = browse_set(context.scene, list(context.view_layer.objects), anchor)
         if not self.groups:
-            self.report({'WARNING'}, f"No _low / _high objects in '{self.set_collection.name}'")
+            self.report({'WARNING'}, "No _low / _high objects")
             return {'CANCELLED'}
 
         self.state = DisplayState(context)
@@ -275,11 +305,6 @@ V - LP display, A - add high poly to the group"""
         self.show_group(context, frame=True)
         context.window_manager.modal_handler_add(self)
         return {'RUNNING_MODAL'}
-
-    def set_objects(self, context):
-        if self.set_collection == context.scene.collection:
-            return list(self.set_collection.objects)
-        return list(self.set_collection.all_objects)
 
     # -- display -------------------------------------------------------------------
     @property
@@ -337,7 +362,8 @@ V - LP display, A - add high poly to the group"""
             screen_overlay.set_lines([])
             screen_overlay.set_active(None)
         else:
-            screen_overlay.set_header(f"Bake Groups: {self.set_collection.name}")
+            title = self.set_collection.name if self.set_collection is not None else "all"
+            screen_overlay.set_header(f"Bake Groups: {title}")
             screen_overlay.set_description([
                 "Wheel - group   LMB - select   Esc - exit",
                 f"V - LP: {LP_LABELS[self.lp_mode]}   A - add HP",
@@ -398,7 +424,7 @@ V - LP display, A - add high poly to the group"""
             separator = getattr(context.scene.danmat_tools_props, "digits_separator", ".")
             added = add_highs(self.group, picked, self.set_collection, separator)
             name = self.group.name
-            self.groups = collect_groups(self.set_objects(context))
+            self.groups = groups_of_set(list(context.view_layer.objects), self.set_collection)
             self.index = next((i for i, g in enumerate(self.groups) if g.name == name), 0)
             for obj in added:
                 obj.select_set(False)

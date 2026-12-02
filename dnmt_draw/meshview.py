@@ -4,8 +4,8 @@ Geometry is read once with numpy ``foreach_get`` from the evaluated mesh
 (after modifiers) and turned into GPU batches lazily on the first draw; a
 modal can keep one ``MeshPreview`` per object and switch between them for free.
 Meshes above ``edge_limit`` edges fall back to their bounding box. Empties
-(their display shape), lattices (point grid) and curves / text / surfaces
-(through to_mesh) are supported too. ``set_fade`` with ``SurfaceDistance``
+(their display shape), lattices (points + outer surface, the full grid in the
+wire modes) and curves / text / surfaces (through to_mesh) are supported too. ``set_fade`` with ``SurfaceDistance``
 makes parts far from a host object's surface more transparent.
 
 Modes:
@@ -117,6 +117,29 @@ def lattice_wire(points_u, points_v, points_w, coords):
     return coords, edges
 
 
+def lattice_surface(points_u, points_v, points_w):
+    """Quads (n, 4) on the outside of the lattice grid, wound consistently
+    (index = u + v*U + w*U*V). Empty when fewer than two axes have 2+ points."""
+    dims = (points_u, points_v, points_w)
+    u, v, w = np.meshgrid(np.arange(points_u), np.arange(points_v), np.arange(points_w), indexing="ij")
+    index = u + v * points_u + w * points_u * points_v
+    quads = []
+    # (axis, the two other axes in cyclic order) -> quad normal along +axis
+    for axis, (first, second) in ((0, (1, 2)), (1, (2, 0)), (2, (0, 1))):
+        if dims[first] < 2 or dims[second] < 2:
+            continue
+        slices = (0,) if dims[axis] == 1 else (0, dims[axis] - 1)
+        for s in slices:
+            sheet = np.take(index, s, axis=axis)       # axes: the remaining two, ascending
+            if first > second:
+                sheet = sheet.T
+            q = np.stack([sheet[:-1, :-1], sheet[1:, :-1], sheet[1:, 1:], sheet[:-1, 1:]], axis=-1).reshape(-1, 4)
+            if s == 0 and dims[axis] > 1:
+                q = q[:, ::-1]                        # the low side faces -axis
+            quads.append(q)
+    return np.concatenate(quads).astype(np.int32) if quads else np.zeros((0, 4), np.int32)
+
+
 def next_mode(mode):
     return MODES[(MODES.index(mode) + 1) % len(MODES)] if mode in MODES else MODES[0]
 
@@ -162,6 +185,8 @@ class MeshPreview:
         self._silhouette = None
         self._loops = None
         self.weights = None          # per-vertex opacity (distance fade) or None
+        self.wire_edges = None       # edges for the wire modes when they differ from the surface
+        self.show_points = False     # draw every vertex as a dot (lattices)
         self._read(obj, depsgraph)
 
     # -- reading -----------------------------------------------------------------
@@ -218,9 +243,29 @@ class MeshPreview:
             co = np.empty(count * 3, np.float32)
             lattice.points.foreach_get("co_deform", co)
             points, edges = lattice_wire(lattice.points_u, lattice.points_v, lattice.points_w, co.reshape(count, 3))
-            self._set_wire(points, edges, matrix)
+            quads = lattice_surface(lattice.points_u, lattice.points_v, lattice.points_w)
+            if len(quads):
+                self._set_quads(points, quads, matrix)
+                self.wire_edges = edges
+            else:
+                self._set_wire(points, edges, matrix)
+            self.show_points = True
         except Exception:
             self._read_bbox(obj, matrix)
+
+    def _set_quads(self, local_points, quads, matrix):
+        """Quad surface: edges, triangles and loops for the silhouette."""
+        self.coords = _world(np.asarray(local_points, np.float64), matrix)
+        nq = len(quads)
+        loop_vert = quads.ravel().astype(np.int32)
+        following = quads[:, [1, 2, 3, 0]].ravel()
+        pairs = np.sort(np.stack([loop_vert, following], axis=1), axis=1)
+        edges, loop_edge = np.unique(pairs, axis=0, return_inverse=True)
+        self.edges = edges.astype(np.int32)
+        self.tris = np.concatenate([quads[:, [0, 1, 2]], quads[:, [0, 2, 3]]]).astype(np.int32)
+        loop_start = (np.arange(nq) * 4).astype(np.int32)
+        loop_total = np.full(nq, 4, np.int32)
+        self._loops = (loop_start, loop_total, loop_vert, np.asarray(loop_edge, np.int32).ravel())
 
     def _read_bbox(self, obj, matrix):
         self.is_bbox = True
@@ -405,7 +450,10 @@ class MeshPreview:
         line_shader = gpu.shader.from_builtin("POLYLINE_SMOOTH_COLOR" if faded else "POLYLINE_UNIFORM_COLOR")
         face_shader = gpu.shader.from_builtin("SMOOTH_COLOR" if faded else "UNIFORM_COLOR")
         line_kind = "SIL" if mode == "SILHOUETTE" else "LINES"
-        line_indices = self._silhouette_indices(rv3d) if mode == "SILHOUETTE" else self.edges
+        if mode == "SILHOUETTE":
+            line_indices = self._silhouette_indices(rv3d)
+        else:
+            line_indices = self.edges if self.wire_edges is None else self.wire_edges
         show_faces = mode in {"FACES", "SILHOUETTE"}
 
         gpu.state.blend_set("ALPHA")
@@ -435,10 +483,30 @@ class MeshPreview:
                     line_shader.uniform_float("lineWidth", width)
                     line_shader.uniform_float("viewportSize", viewport)
                     lines.draw(line_shader)
+                if self.show_points:
+                    self._draw_points(wire_color, alpha * factor)
         finally:
             gpu.state.depth_test_set("NONE")
             gpu.state.depth_mask_set(True)
             gpu.state.blend_set("NONE")
+
+
+    def _draw_points(self, color, alpha):
+        import gpu
+        from gpu_extras.batch import batch_for_shader
+
+        try:
+            shader = gpu.shader.from_builtin("POINT_UNIFORM_COLOR")
+        except Exception:
+            return
+        batch = self._gpu.get(("POINTS",))
+        if batch is None:
+            batch = self._gpu[("POINTS",)] = batch_for_shader(shader, "POINTS", {"pos": self.coords})
+        gpu.state.point_size_set(style.PREVIEW_POINT_SIZE * style.ui_scale())
+        shader.bind()
+        shader.uniform_float("color", (*color[:3], color[3] * alpha))
+        batch.draw(shader)
+        gpu.state.point_size_set(1.0)
 
 
 class SurfaceDistance:
