@@ -55,3 +55,18 @@ Source task: `Danechka/Tasks/DNMTools 1.txt` (2026-12-02). Agreed spec below.
 ## Checks
 - `tools/verify.sh` — headless tests (`tests/blender_smoke.py`) on every installed Blender 5.x.
 - `tools/sync_dnmt_draw.py` — refresh `dnmt_draw/` from DaSerbia before committing.
+
+## Task 3 (2026-12-02): bevels + print offset (`mods/`, merged from DNMT Modifiers 0.0.1)
+Agreed spec and open items: see below; user docs in README (Bevels / Print Offset).
+- [x] Multi-object attribute bevels based on ND (GPL-3): one bevel = edge attribute
+  `dnmt_bevel_N` + modifier `DNMT Bevel N` on every object; modal with `dnmt_draw.hud`;
+  selection rules (empty -> new, one bevel + empty -> extend, several -> menu, Shift -> new);
+  viewport dots per edge chain (selected objects), hover grows, click edits (Edit/Object Mode).
+- [x] Print offset: Solidify `print-offset` (offset +1, even, HQ normals, fill rim, only rim),
+  global value written at once in scope (Selected / All), value groups with names and merge.
+- [x] Panels follow the DNMTools N-panel category.
+- [ ] Final Solidify parameters - `mods/print_offset.py: SOLIDIFY_SETTINGS`.
+- [ ] Bevel colour palette; HUD / dot colours from the theme prefs.
+- [ ] Dot occlusion behind geometry.
+- [ ] Edit-mode undo keeps modifiers (Blender limit): cancel with Esc in the modal or X.
+- [ ] Sync group params when a bevel modifier is edited in Properties.

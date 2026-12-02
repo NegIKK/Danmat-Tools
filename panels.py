@@ -224,6 +224,22 @@ def apply_category(category=None):
     for cls in panels:
         cls.bl_category = category
         bpy.utils.register_class(cls)
+    _move_mods_panels(category)
+
+
+def _move_mods_panels(category):
+    """Panels of the mods package (bevels, print offset) follow the same tab."""
+    try:
+        from .mods import panels as mods_panels
+    except Exception:
+        return
+    for cls in reversed(mods_panels.CLASSES):
+        if getattr(cls, "is_registered", False):
+            bpy.utils.unregister_class(cls)
+            cls.bl_category = category
+            bpy.utils.register_class(cls)
+        else:
+            cls.bl_category = category
 
 
 def register():

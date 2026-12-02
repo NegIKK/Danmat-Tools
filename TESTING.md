@@ -49,3 +49,14 @@ Headless tests (`tools/verify.sh`) cover the logic; these need a real viewport.
 - [ ] `A`: group and every `_low` object hidden, rest shown; select objects, Enter → renamed `<Group>_high`, moved
       next to the group's high poly; Esc leaves add mode.
 - [ ] Esc / RMB: visibility, selection, camera, shading all as before; LMB selects the group.
+
+## Bevels / Print Offset (mods)
+1. Два куба в Edit Mode, рёбра на обоих → Bevel: HUD у курсора, ширина меняется на обоих; Alt/колесо,
+   Ctrl, Shift, цифры `2.5`. Esc → бевел и атрибуты `dnmt_bevel_*` исчезли с обоих.
+2. Ребро бевела + пустые → Bevel: пустые добавились (HUD «EDIT +N edges»). Shift+Bevel → Bevel 2.
+   Рёбра обоих бевелов → меню выбора.
+3. Object Mode: точки только у выделенных; наведение — круг, имя, подсветка рёбер; клик — модалка;
+   клик мимо — обычное выделение. X в модалке удаляет бевел со всех объектов.
+4. Смена категории N-панели в настройках переносит и панели Bevels / Print Offset.
+5. Print Offset: Add на 3 объекта; Global 0.2 мм → у всех; поменять у одного → две группы; имя;
+   значение группы; «→» слить; Selected / All.

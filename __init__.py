@@ -2,7 +2,7 @@ bl_info = {
     "name": "DNMTools",
     "description": "Handy naming for bake and better modifier utilities control",
     "author": "Daniel Matus",
-    "version": (0, 7, 11),
+    "version": (0, 7, 12),
     "blender": (5, 0, 1),
     "location": "View3D > N-Panel",
     "category": "Tool (by Default)",
@@ -15,6 +15,7 @@ from . import panels
 from . import draw_3d
 from . import focus_frame
 from . import bake_groups
+from . import mods
 
 from . import dev_operators
 
@@ -32,8 +33,10 @@ def register():
     bake_groups.register()
     dev_operators.register()
     panels.register()
+    mods.register()
 
 def unregister(): # Выгружается все в обратном порядке
+    mods.unregister()
     panels.unregister()
     bake_groups.unregister()
     operators.unregister()

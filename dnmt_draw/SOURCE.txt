@@ -1,2 +1,2 @@
-Copied from DaSerbia/dimensions/dnmt_draw at 465f331 v0.0.22: dnmt_draw - previews for empties, lattices, curves; distance fade; axis colour override
+Copied from DaSerbia/dimensions/dnmt_draw at 9ee3e4f v0.0.23: dnmt_draw.hud - parameter HUD template for modal operators
 Do not edit here: change DaSerbia and run tools/sync_dnmt_draw.py.

@@ -13,4 +13,4 @@ Rules:
 Modules import gpu / blf lazily so pure-python tests can import them.
 """
 
-VERSION = (0, 1, 0)
+VERSION = (0, 2, 0)

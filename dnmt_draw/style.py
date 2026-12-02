@@ -39,6 +39,30 @@ PREVIEW_OCCLUDED_ALPHA = 0.3   # wire behind other geometry is drawn this much d
 PREVIEW_WIDTH = 1.5
 PREVIEW_EDGE_LIMIT = 200000    # above this the preview falls back to the bounding box
 
+# Parameter HUD of modal operators (hud.py) ----------------------------------------
+# Sizes are pixels before UI scale; an add-on may overwrite the colours from prefs.
+HUD_PADDING = 10.0
+HUD_ROW_HEIGHT = 20.0
+HUD_SEPARATOR_HEIGHT = 8.0
+HUD_COLUMN_GAP = 14.0
+HUD_CORNER = 6.0
+HUD_SWATCH = 10.0
+HUD_TITLE_SIZE = 13.0
+HUD_TEXT_SIZE = 12.0
+HUD_SMALL_SIZE = 10.0
+COLOR_HUD_BACKGROUND = (0.08, 0.08, 0.09, 0.82)
+COLOR_HUD_ROW_ACTIVE = (1.0, 1.0, 1.0, 0.07)
+COLOR_HUD_SEPARATOR = (1.0, 1.0, 1.0, 0.08)
+COLOR_HUD_TITLE = (1.0, 1.0, 1.0, 0.95)
+COLOR_HUD_TAG = (1.0, 0.78, 0.35, 0.9)
+COLOR_HUD_TEXT = (0.85, 0.85, 0.87, 0.9)
+COLOR_HUD_VALUE = (0.85, 0.85, 0.87, 0.75)
+COLOR_HUD_DIM = (0.85, 0.85, 0.87, 0.4)
+COLOR_HUD_KEY = (0.85, 0.85, 0.87, 0.45)
+COLOR_HUD_ACTIVE = (0.45, 0.82, 1.0, 1.0)
+COLOR_HUD_TYPED = (1.0, 0.78, 0.35, 1.0)
+COLOR_HUD_ON = (0.55, 0.9, 0.5, 0.95)
+
 
 def axis_color(name):
     """Axis colour: add-on override, else the user's Blender theme, else defaults."""
