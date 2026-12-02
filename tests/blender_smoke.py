@@ -31,7 +31,7 @@ tmp = pathlib.Path(tempfile.mkdtemp())
 os.symlink(ROOT, tmp / "dnmtools")
 sys.path.insert(0, str(tmp))
 import dnmtools as addon  # noqa: E402
-from dnmtools import axis_pick, bake_groups, focus_frame, main_tools, operators, panels, preferences  # noqa: E402
+from dnmtools import axis_pick, bake_groups, dev_operators, focus_frame, main_tools, operators, panels, preferences  # noqa: E402
 
 addon.register()
 check(True, "register")
@@ -91,8 +91,8 @@ def fake_view(ortho=False):
     )
 
 
-def event(kind, x, y, value="NOTHING"):
-    return types.SimpleNamespace(type=kind, value=value, mouse_region_x=x, mouse_region_y=y, alt=False, ctrl=False, shift=False)
+def event(kind, x, y, value="NOTHING", shift=False):
+    return types.SimpleNamespace(type=kind, value=value, mouse_region_x=x, mouse_region_y=y, alt=False, ctrl=False, shift=shift)
 
 
 def fake_operator(cls):
@@ -375,6 +375,45 @@ op.invoke(bctx, event("MOUSEMOVE", 300, 300))
 op.modal(bctx, event("LEFTMOUSE", 300, 300, "PRESS"))
 selected = sorted(o.name for o in bpy.context.view_layer.objects if o.select_get())
 check(selected == ["Bolt_high", "Bolt_high.001", "Bolt_low"], f"bake: LMB selects the current group {selected}")
+
+# --- Mirror by axis: Shift adds / removes axes on an existing Mirror ---------------------
+def mirror_run(obj, key, shift=False, cancel=False):
+    for o in bpy.context.view_layer.objects:
+        o.select_set(o == obj)
+    bpy.context.view_layer.objects.active = obj
+    ctx = fake_view()
+    ctx.active_object = obj
+    ctx.selected_objects = [obj]
+    op = fake_operator(dev_operators.VIEW3D_OT_SymmetryByAxisModal)
+    op.invoke(ctx, event("MOUSEMOVE", 800, 450, shift=shift))
+    offset = op.pick.flick.axes_2d[key].normalized()
+    if cancel:
+        op.modal(ctx, event("MOUSEMOVE", int(800 + offset.x * 40), int(450 + offset.y * 40), shift=shift))
+        return op.modal(ctx, event("ESC", 800, 450, "PRESS", shift=shift))
+    p = Vector((800, 450)) + offset * (op.pick.flick.radius + 6)
+    op.modal(ctx, event("MOUSEMOVE", int(800 + offset.x * 40), int(450 + offset.y * 40), shift=shift))
+    return op.modal(ctx, event("MOUSEMOVE", int(p.x), int(p.y), shift=shift))
+
+
+bpy.ops.object.select_all(action="SELECT")
+bpy.ops.object.delete()
+bpy.context.scene.transform_orientation_slots[0].type = "GLOBAL"
+bpy.ops.mesh.primitive_cube_add()
+mcube = bpy.context.active_object
+user_mirror = mcube.modifiers.new("Mirror", "MIRROR")
+user_mirror.use_axis = (True, False, False)
+r = mirror_run(mcube, ("Y", 1), shift=True)
+check(r == {"FINISHED"} and tuple(user_mirror.use_axis) == (True, True, False) and len(mcube.modifiers) == 1, f"mirror: Shift adds Y to the existing Mirror {tuple(user_mirror.use_axis)}")
+mirror_run(mcube, ("X", 1), shift=True)
+check(tuple(user_mirror.use_axis) == (False, True, False), f"mirror: Shift on an enabled axis removes it {tuple(user_mirror.use_axis)}")
+r = mirror_run(mcube, ("Z", 1), shift=True, cancel=True)
+check(r == {"CANCELLED"} and len(mcube.modifiers) == 1 and tuple(user_mirror.use_axis) == (False, True, False), "mirror: RMB on an existing Mirror restores it, keeps it")
+mirror_run(mcube, ("Z", -1))
+check(tuple(user_mirror.use_axis) == (False, False, True) and user_mirror.use_bisect_flip_axis[2], "mirror: without Shift the axis replaces the others")
+bpy.ops.mesh.primitive_cube_add(location=(4, 0, 0))
+plain = bpy.context.active_object
+r = mirror_run(plain, ("X", 1), cancel=True)
+check(r == {"CANCELLED"} and not len(plain.modifiers), "mirror: RMB removes a Mirror the modal created")
 
 # --- Focus frame: only for our Focus ---------------------------------------------------
 fctx = types.SimpleNamespace(scene=bpy.context.scene, space_data=types.SimpleNamespace(type="VIEW_3D", local_view=None))

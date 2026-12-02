@@ -53,6 +53,14 @@ class AxisPick:
     def direction(self):
         return self.flick.direction_name
 
+    def set_title(self, title, subtitle=None):
+        self.title = title
+        if subtitle is not None:
+            self.subtitle = subtitle
+        self._sync_overlay()
+        if self.area:
+            self.area.tag_redraw()
+
     def set_matrix(self, context, matrix, subtitle=None):
         if subtitle is not None:
             self.subtitle = subtitle
