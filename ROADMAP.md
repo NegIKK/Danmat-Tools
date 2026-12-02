@@ -43,7 +43,7 @@ Source task: `Danechka/Tasks/DNMTools 1.txt` (2026-12-02). Agreed spec below.
   (see TESTING.md).
 
 ## Process
-- Commits locally on `dev25`, no push until access is given; patch version bump per commit.
+- Commits on `dev26`, pushed to origin; patch version bump per commit.
 
 ## Checks
 - `tools/verify.sh` — headless tests (`tests/blender_smoke.py`) on every installed Blender 5.x.
