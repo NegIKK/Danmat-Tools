@@ -2,7 +2,7 @@ bl_info = {
     "name": "DNMTools",
     "description": "Handy naming for bake and better modifier utilities control",
     "author": "Daniel Matus",
-    "version": (0, 7, 3),
+    "version": (0, 7, 4),
     "blender": (5, 0, 1),
     "location": "View3D > N-Panel",
     "category": "Tool (by Default)",

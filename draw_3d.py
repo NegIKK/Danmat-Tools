@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from bpy_extras import view3d_utils
 from mathutils import Vector
 
-from . import dev_tools
 from .config_visual import Draw3DConfig, AXIS_COLORS
 
 
@@ -148,56 +147,6 @@ def draw_3d_callback():
         gpu.state.point_size_set(1.0)
         gpu.state.blend_set('NONE')
 
-
-# --- HIGH LEVEL FUNCTIONS ---
-
-def get_mouse_3d_pos_camera_offset(context, mouse_2d, offset_distance=5.0):
-    region = context.region
-    rv3d = context.space_data.region_3d
-    origin = view3d_utils.region_2d_to_origin_3d(region, rv3d, mouse_2d)
-    vector = view3d_utils.region_2d_to_vector_3d(region, rv3d, mouse_2d)
-    vector.normalize()
-    return origin + vector * offset_distance
-
-
-def update_overlay_axes(context, origin_3d, mx, mouse_2d, base_length=Draw3DConfig.AXIS_LINE_LENGTH, active_length=Draw3DConfig.AXIS_ACTIVE_LINE_LENGTH):
-    """
-    Вычисляет ближайшую ось к курсору мыши, перерисовывает оси в draw_3d
-    и возвращает (axis_name, direction).
-    """
-    clear()
-
-    axis_name, direction = dev_tools.get_closest_axis_2d(context, origin_3d, mx, mouse_2d)
-
-    axis_map = {'X': 0, 'Y': 1, 'Z': 2}
-    active_idx = axis_map.get(axis_name, 0)
-    dir_sign = 1 if direction == 'POSITIVE' else -1
-
-    quat = mx.to_quaternion()
-
-    axes_data = [
-        (0, quat @ Vector((1, 0, 0)), (1.0, 0.2, 0.2, 1.0)),  # X
-        (1, quat @ Vector((0, 1, 0)), (0.2, 1.0, 0.2, 1.0)),  # Y
-        (2, quat @ Vector((0, 0, 1)), (0.2, 0.5, 1.0, 1.0)),  # Z
-    ]
-
-    for axis_idx, axis_vec, color in axes_data:
-        is_active = (active_idx == axis_idx)
-
-        # Положительная полуось
-        is_pos_active = is_active and (dir_sign > 0)
-        pos_len = active_length if is_pos_active else base_length
-        pos_width = Draw3DConfig.ACTIVE_LINE_WIDTH if is_pos_active else Draw3DConfig.DEFAULT_LINE_WIDTH
-        add_line(origin_3d, origin_3d + axis_vec * pos_len, color=color, width=pos_width)
-
-        # Отрицательная полуось
-        is_neg_active = is_active and (dir_sign < 0)
-        neg_len = active_length if is_neg_active else base_length
-        neg_width = Draw3DConfig.ACTIVE_LINE_WIDTH if is_neg_active else Draw3DConfig.DEFAULT_LINE_WIDTH
-        neg_color = (color[0], color[1], color[2], 0.8 if is_active else 0.4)
-        add_line(origin_3d, origin_3d - axis_vec * neg_len, color=neg_color, width=neg_width)
-
-    return axis_name, direction
 
 # =====================================================================
 # ADDITIVE FX LAYER

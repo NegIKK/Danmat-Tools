@@ -11,7 +11,7 @@ from .modules import bridge
 from . import dev_tools
 from . import screen_overlay
 from . import overlay_3d
-from . import draw_3d
+from . import axis_pick
 
 from bpy.props import EnumProperty, BoolProperty
 
@@ -291,9 +291,6 @@ class MESH_OT_AlignGeo(bpy.types.Operator):
     bl_label = "Align Geometry"
     bl_options = {'REGISTER', 'UNDO'}
 
-    mouse_2d = None
-    mouse_3d = None
-    
     @classmethod
     def poll(cls, context):
         if context.mode == 'EDIT_MESH' and context.active_object:
@@ -301,148 +298,64 @@ class MESH_OT_AlignGeo(bpy.types.Operator):
         return False
 
     def invoke(self, context, event):
+        obj = context.active_object
+        bm = bmesh.from_edit_mesh(obj.data)
+        selected = [v.co for v in bm.verts if v.select]
+        if not selected:
+            self.report({'WARNING'}, "No vertices selected")
+            return {'CANCELLED'}
+        centre = obj.matrix_world @ (sum(selected, Vector()) / len(selected))
+
         self.orientations = self.get_available_orientations(context)
-        
-        # Получаем текущую ориентацию
         current_name = context.scene.transform_orientation_slots[0].type
-        
-        # Находим её индекс
         try:
             self.orientation_idx = self.orientations.index(current_name)
         except ValueError:
             self.orientation_idx = 0
+        self.space_name = self.orientations[self.orientation_idx]
+        self.mx = dev_tools.get_orientation_matrix(context, self.space_name)
 
-        current_name = self.orientations[self.orientation_idx]
-        self.mx = dev_tools.get_orientation_matrix(context, current_name)
-        self.space_name = current_name
-
-        # 1. Получаем матрицу трансформации и центр выделения
-        # self.mx, self.space_name = dev_tools.get_current_transform_matrix_and_info(context)
-
-        obj = context.active_object
-        bm = bmesh.from_edit_mesh(obj.data)
-        selected_verts = [v for v in bm.verts if v.select]
-
-        if not selected_verts:
-            self.report({'WARNING'}, "No vertices selected")
-            return {'CANCELLED'}
-        
-        # Для отрисовки в центре выделения
-        # center_local = sum((v.co for v in selected_verts), Vector()) / len(selected_verts)
-        # self.start_3d_location = obj.matrix_world @ center_local
-
-        self.mouse_2d = Vector((event.mouse_region_x, event.mouse_region_y))
-        self.mouse_3d = draw_3d.get_mouse_3d_pos_camera_offset(context, self.mouse_2d)  # Точка на расстоянии от near plane
-
-        # 2. Первичный просчет осей по текущему положению мыши
-        self.selected_axis_name, self.selected_direction = draw_3d.update_overlay_axes(
-            context, self.mouse_3d, self.mx, self.mouse_2d
+        self.pick = axis_pick.AxisPick(
+            context, event, centre, self.mx, "Align", self._subtitle(), use_wheel=True
         )
-
-        # 3. Настройка оверлея
-        sign_str = "+" if self.selected_direction == 'POSITIVE' else "-"
-        
-        screen_overlay.update_modal_overlay(
-            self.mouse_2d,
-            header=f"Align: {sign_str}{self.selected_axis_name}",
-            description=f"{self.space_name}",
-        )
-
-        screen_overlay.set_offset(30, 30)
-
-        self._handle_2d = bpy.types.SpaceView3D.draw_handler_add(
-            screen_overlay.draw, (), 'WINDOW', 'POST_PIXEL'
-        )
-        
-        screen_overlay.show()
-
         context.window_manager.modal_handler_add(self)
-        context.area.tag_redraw()
-
         return {'RUNNING_MODAL'}
+
+    def _subtitle(self):
+        return f"{self.space_name.title()}  (wheel: orientation)"
 
     def modal(self, context, event):
-        context.area.tag_redraw()
+        if event.type in {'WHEELUPMOUSE', 'WHEELDOWNMOUSE'} and event.value == 'PRESS' and not event.ctrl:
+            step = 1 if event.type == 'WHEELUPMOUSE' else -1
+            self.orientation_idx = (self.orientation_idx + step) % len(self.orientations)
+            self.space_name = self.orientations[self.orientation_idx]
+            self.mx = dev_tools.get_orientation_matrix(context, self.space_name)
+            self.pick.set_matrix(context, self.mx, self._subtitle())
+            context.area.tag_redraw()
+            return {'RUNNING_MODAL'}
 
-        if event.type == 'MOUSEMOVE':
-            self.mouse_2d_this_frame = Vector((event.mouse_region_x, event.mouse_region_y))
-
-            # Обновление осей и выбор направления ОДНОЙ строчкой
-            self.selected_axis_name, self.selected_direction = draw_3d.update_overlay_axes(
-                context, self.mouse_3d, self.mx, self.mouse_2d_this_frame
-            )
-
-            sign_str = "+" if self.selected_direction == 'POSITIVE' else "-"
-            
-            screen_overlay.update_modal_overlay(
-                self.mouse_2d,
-                header=f"Align: {sign_str}{self.selected_axis_name}",
-                description=f"{self.space_name}",
-            )
-
-        elif event.type in {'WHEELUPMOUSE', 'WHEELDOWNMOUSE'}:
-            if event.type == 'WHEELUPMOUSE':
-                self.orientation_idx = (self.orientation_idx + 1) % len(self.orientations)
-            else:
-                self.orientation_idx = (self.orientation_idx - 1) % len(self.orientations)
-
-            new_name = self.orientations[self.orientation_idx]
-            self.mx = dev_tools.get_orientation_matrix(context, new_name)
-            self.space_name = new_name
-
-            self.selected_axis_name, self.selected_direction = draw_3d.update_overlay_axes(
-                context, self.mouse_3d, self.mx, self.mouse_2d_this_frame
-            )
-
-            sign_str = "+" if self.selected_direction == 'POSITIVE' else "-"
-            
-            screen_overlay.update_modal_overlay(
-                self.mouse_2d,
-                header=f"Align: {sign_str}{self.selected_axis_name}",
-                description=f"{self.space_name}",
-            )
-
-        elif event.type in {'LEFTMOUSE', 'RET', 'NUMPAD_ENTER'}:
-            axis_idx, dir_sign, world_vec = dev_tools.get_selected_axis_data(
-                self.mx, self.selected_axis_name, self.selected_direction
-            )
-
-            dev_tools.align_selected_geometry(context, world_vec)
-            self.report({'INFO'}, f"Aligned to {self.space_name} {dir_sign:+d}{self.selected_axis_name}")
-
-            self.finish(context)
-            return {'FINISHED'}
-
-        elif event.type in {'RIGHTMOUSE', 'ESC'}:
-            self.finish(context)
+        result = self.pick.handle(context, event)
+        if result == axis_pick.PASS:
+            return {'PASS_THROUGH'}
+        if result == axis_pick.CANCEL:
+            self.pick.finish()
             return {'CANCELLED'}
-
+        if result == axis_pick.APPLY:
+            self.pick.finish()
+            _axis_idx, dir_sign, world_vec = dev_tools.get_selected_axis_data(
+                self.mx, self.pick.axis, self.pick.direction
+            )
+            dev_tools.align_selected_geometry(context, world_vec)
+            self.report({'INFO'}, f"Aligned to {self.space_name} {dir_sign:+d}{self.pick.axis}")
+            return {'FINISHED'}
         return {'RUNNING_MODAL'}
-        
-
-    def finish(self, context):
-        draw_3d.clear()
-        screen_overlay.clear()
-        screen_overlay.hide()
-        if hasattr(self, "_handle_2d") and self._handle_2d is not None:
-            bpy.types.SpaceView3D.draw_handler_remove(self._handle_2d, 'WINDOW')
-            self._handle_2d = None
-        context.area.tag_redraw()
 
     def get_available_orientations(self, context):
-        base_orientations = ['GLOBAL', 'LOCAL', 'CURSOR']
-        
-        # Попробовать разные варианты доступа к кастомным ориентациям
-        all_orientations = base_orientations
-        
-        scene = context.scene
-        slot = scene.transform_orientation_slots[0]
-        if slot.custom_orientation:
-            custom_name = slot.custom_orientation.name
-            if custom_name not in base_orientations:
-                all_orientations.append(custom_name)
-        
-        return all_orientations
+        orientations = ['GLOBAL', 'LOCAL', 'CURSOR']
+        slot = context.scene.transform_orientation_slots[0]
+        if slot.custom_orientation and slot.custom_orientation.name not in orientations:
+            orientations.append(slot.custom_orientation.name)
+        return orientations
 
 
 class MESH_OT_Symmetrize(bpy.types.Operator):
@@ -464,110 +377,56 @@ class MESH_OT_Symmetrize(bpy.types.Operator):
         precision=5,
         min=0.0
     )
-
-    mouse_2d = None
-    mouse_3d = None
+    axis_name: bpy.props.EnumProperty(
+        name="Axis",
+        items=[('X', "X", ""), ('Y', "Y", ""), ('Z', "Z", "")],
+        default='X',
+    )
+    direction_name: bpy.props.EnumProperty(
+        name="Source Side",
+        description="Side that is copied onto the other one",
+        items=[('POSITIVE', "+", ""), ('NEGATIVE', "-", "")],
+        default='POSITIVE',
+    )
 
     @classmethod
     def poll(cls, context):
-        return context.mode == 'EDIT_MESH'
+        return context.mode == 'EDIT_MESH' and context.active_object is not None
 
     def invoke(self, context, event):
         obj = context.active_object
-        bm = bmesh.from_edit_mesh(obj.data)
-        
-        # Для отрисовки в центре выделения
-        # center_local = sum((v.co for v in selected_verts), Vector()) / len(selected_verts)
-        # self.start_3d_location = obj.matrix_world @ center_local
-
-        self.mouse_2d = Vector((event.mouse_region_x, event.mouse_region_y))
-        self.mouse_3d = draw_3d.get_mouse_3d_pos_camera_offset(context, self.mouse_2d)  # Точка на расстоянии от near plane
         self.mx = dev_tools.get_orientation_matrix(context, orientation_name='LOCAL')
-
-        # 2. Первичный просчет осей по текущему положению мыши
-        self.selected_axis_name, self.selected_direction = draw_3d.update_overlay_axes(
-            context, self.mouse_3d, self.mx, self.mouse_2d
+        self.pick = axis_pick.AxisPick(
+            context, event, obj.matrix_world.translation, self.mx, "Symmetrize", "Local  (flick toward the side to replace)"
         )
-
-        # 3. Настройка оверлея
-        sign_str = "+" if self.selected_direction == 'POSITIVE' else "-"
-        
-        screen_overlay.update_modal_overlay(
-            self.mouse_2d,
-            header=f"Symmetrize: {sign_str}{self.selected_axis_name}",
-        )
-
-        screen_overlay.set_offset(30, 30)
-
-        self._handle_2d = bpy.types.SpaceView3D.draw_handler_add(
-            screen_overlay.draw, (), 'WINDOW', 'POST_PIXEL'
-        )
-        
-        screen_overlay.show()
-
         context.window_manager.modal_handler_add(self)
-        context.area.tag_redraw()
-
         return {'RUNNING_MODAL'}
-    
+
     def execute(self, context):
         self.symmetrize_mesh(
-                context.active_object,
-                axis=self.selected_axis_name,
-                direction=self.selected_direction,
-                redundant_threshold=self.redundant_threshold,
-                remove_redundant_center=self.remove_redundant_center,
-
-            )
-
-        self.finish(context)
+            context.active_object,
+            axis=self.axis_name,
+            direction=self.direction_name,
+            redundant_threshold=self.redundant_threshold,
+            remove_redundant_center=self.remove_redundant_center,
+        )
         return {'FINISHED'}
 
     def modal(self, context, event):
-        context.area.tag_redraw()
-
-        if event.type == 'MOUSEMOVE':
-            self.mouse_2d_this_frame = Vector((event.mouse_region_x, event.mouse_region_y))
-
-            # Обновление осей и выбор направления ОДНОЙ строчкой
-            self.selected_axis_name, self.selected_direction = draw_3d.update_overlay_axes(
-                context, self.mouse_3d, self.mx, self.mouse_2d_this_frame
-            )
-
-            sign_str = "+" if self.selected_direction == 'POSITIVE' else "-"
-            
-            screen_overlay.update_modal_overlay(
-                self.mouse_2d,
-                header=f"Symmetrize: {sign_str}{self.selected_axis_name}",
-            )
-
-        elif event.type in {'LEFTMOUSE', 'RET', 'NUMPAD_ENTER'}:
-            axis_idx, dir_sign, world_vec = dev_tools.get_selected_axis_data(
-                self.mx, self.selected_axis_name, self.selected_direction
-            )
-
-            # Инвертируем выбранное направление
-            inv_direction = 'NEGATIVE' if self.selected_direction == 'POSITIVE' else 'POSITIVE'
-            self.axis_name = self.selected_axis_name
-            self.selected_direction = inv_direction
-
-            return self.execute(context)
-
-        elif event.type in {'RIGHTMOUSE', 'ESC'}:
-            self.finish(context)
+        result = self.pick.handle(context, event)
+        if result == axis_pick.PASS:
+            return {'PASS_THROUGH'}
+        if result == axis_pick.CANCEL:
+            self.pick.finish()
             return {'CANCELLED'}
-        
+        if result == axis_pick.APPLY:
+            self.pick.finish()
+            # Blender's symmetrize copies the given side onto the other one;
+            # the flicked side is replaced by the opposite one (as before).
+            self.axis_name = self.pick.axis
+            self.direction_name = 'NEGATIVE' if self.pick.direction == 'POSITIVE' else 'POSITIVE'
+            return self.execute(context)
         return {'RUNNING_MODAL'}
-    
-    def finish(self, context):
-        draw_3d.clear()
-        screen_overlay.clear()
-        screen_overlay.hide()
-        if hasattr(self, "_handle_2d") and self._handle_2d is not None:
-            bpy.types.SpaceView3D.draw_handler_remove(self._handle_2d, 'WINDOW')
-            self._handle_2d = None
-        context.area.tag_redraw()
-    
 
     def symmetrize_mesh(self, obj, axis='X', direction='POSITIVE', redundant_threshold=0.05, 
                     remove_redundant_center=True, threshold=0.0001, 

@@ -1,0 +1,55 @@
+"""Shared look of DNMT overlays: sizes in pixels (before UI scale) and colours."""
+
+import bpy
+
+# Axis gizmo -------------------------------------------------------------------
+AXIS_PIXELS = 70.0          # length of a half axis seen side-on
+AXIS_ACTIVE_SCALE = 1.18    # the picked half axis is a bit longer
+AXIS_WIDTH = 2.0
+AXIS_ACTIVE_WIDTH = 4.0
+AXIS_NEGATIVE_ALPHA = 0.35
+AXIS_MIN_SCREEN = 0.18      # axes shorter than this share of AXIS_PIXELS (pointing
+                            # at the viewer) cannot be picked
+FLICK_RADIUS = 90.0         # leaving this circle applies the action
+FLICK_DEADZONE = 6.0        # mouse moves shorter than this keep the last pick
+FLICK_RING_WIDTH = 1.5
+COLOR_FLICK_RING = (1.0, 1.0, 1.0, 0.22)
+COLOR_FLICK_VECTOR = (1.0, 1.0, 1.0, 0.35)
+COLOR_CENTRE = (1.0, 1.0, 1.0, 0.9)
+
+_AXIS_FALLBACK = {
+    "X": (1.0, 0.21, 0.32, 1.0),
+    "Y": (0.54, 0.86, 0.0, 1.0),
+    "Z": (0.17, 0.56, 1.0, 1.0),
+}
+
+# Viewport frame (focus / isolation) ------------------------------------------------
+FRAME_WIDTH = 2.0
+COLOR_FRAME = (1.0, 1.0, 1.0, 0.25)
+COLOR_FRAME_TEXT = (1.0, 1.0, 1.0, 0.8)
+
+# Mesh previews (POST_VIEW) ------------------------------------------------------
+COLOR_PREVIEW_WIRE = (0.38, 0.97, 0.56, 0.9)
+COLOR_PREVIEW_FACE = (0.38, 0.97, 0.56, 0.12)
+PREVIEW_OCCLUDED_ALPHA = 0.3   # wire behind other geometry is drawn this much dimmer
+PREVIEW_WIDTH = 1.5
+PREVIEW_EDGE_LIMIT = 200000    # above this the preview falls back to the bounding box
+
+
+def axis_color(name):
+    """Axis colour from the user's theme (falls back to Blender defaults)."""
+    try:
+        ui = bpy.context.preferences.themes[0].user_interface
+        color = getattr(ui, "axis_" + name.lower())
+        return (color[0], color[1], color[2], 1.0)
+    except Exception:
+        return _AXIS_FALLBACK.get(name.upper(), (1.0, 1.0, 1.0, 1.0))
+
+
+def ui_scale():
+    """Interface scale; 1.0 when unknown (background Blender reports 0)."""
+    try:
+        scale = float(bpy.context.preferences.system.ui_scale)
+    except Exception:
+        return 1.0
+    return scale if scale > 0.0 else 1.0

@@ -1,0 +1,2 @@
+Copied from DaSerbia/dimensions/dnmt_draw at f24386a v0.0.19: shared dnmt_draw package (view, prims, axis flick); fix pixel sizing in ortho
+Do not edit here: change DaSerbia and run tools/sync_dnmt_draw.py.

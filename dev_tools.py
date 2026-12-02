@@ -194,9 +194,9 @@ def align_selected_geometry(context, world_direction_vec, align_per_object=False
         if not selected_verts:
             continue
 
-        # Вектор направления в локальной системе конкретного объекта
-        world_to_local_rot = obj.matrix_world.to_quaternion().inverted()
-        local_dir_vec = (world_to_local_rot @ world_direction_vec).normalized()
+        # Мировой единичный сдвиг в локальных координатах объекта (с учётом scale),
+        # чтобы сдвиг на distance в мире был точным и для масштабированных объектов
+        local_dir_vec = obj.matrix_world.to_3x3().inverted_safe() @ world_direction_vec
 
         # Для корректного поиска глобального максимума нужно учитывать позицию объекта в мире
         # (v.co в локальных координатах -> переводим мировое положение для расчета общего Dot Product)

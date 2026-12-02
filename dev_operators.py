@@ -14,6 +14,7 @@ from .modules import bridge
 from . import screen_overlay
 from . import draw_3d
 from . import overlay_3d
+from . import axis_pick
 
 from . import mesh_set_length_core as core
 
@@ -548,14 +549,9 @@ class VIEW3D_OT_SymmetryByAxisModal(bpy.types.Operator):
         return context.mode == 'OBJECT' and context.selected_objects
 
     def invoke(self, context, event):
-        draw_3d.clear()
-
-        # 1. Ориентация и центр активного объекта
         self.mx, self.space_name = dev_tools.get_current_transform_matrix_and_info(context)
         obj = context.active_object or context.selected_objects[0]
-        self.start_3d_location = obj.location.copy()
 
-        # 2. Создаем/находим модификатор Mirror на выделенных объектах
         self._created_modifiers = {}
         for o in context.selected_objects:
             if o.type == 'MESH':
@@ -563,28 +559,17 @@ class VIEW3D_OT_SymmetryByAxisModal(bpy.types.Operator):
                 mod.show_expanded = False
                 self._created_modifiers[o] = mod
 
-        # 3. Вычисляем начальную ось по мыши
-        mouse_2d = Vector((event.mouse_region_x, event.mouse_region_y))
-        self.selected_axis_name, self.selected_direction = draw_3d.update_overlay_axes(
-            context, self.start_3d_location, self.mx, mouse_2d
+        self.pick = axis_pick.AxisPick(
+            context, event, obj.matrix_world.translation, self.mx, "Symmetry", self.space_name
         )
-
-        self._apply_symmetry_modifier()
-
-        # 4. Настройка оверлея
-        sign_str = "+" if self.selected_direction == 'POSITIVE' else "-"
-        screen_overlay.set_position(event.mouse_region_x, event.mouse_region_y)
-        screen_overlay.set_header(f"Symmetry: {sign_str}{self.selected_axis_name}")
-        screen_overlay.set_lines([f"Space: {self.space_name}"])
-        screen_overlay.show()
-
-        self._handle_2d = bpy.types.SpaceView3D.draw_handler_add(
-            screen_overlay.draw, (), 'WINDOW', 'POST_PIXEL'
-        )
-
+        self._sync_axis()
         context.window_manager.modal_handler_add(self)
-        context.area.tag_redraw()
         return {'RUNNING_MODAL'}
+
+    def _sync_axis(self):
+        self.selected_axis_name = self.pick.axis
+        self.selected_direction = self.pick.direction
+        self._apply_symmetry_modifier()
 
     def _apply_symmetry_modifier(self):
         """Включает нужную ось, Bisect и Flip в модификаторе Mirror"""
@@ -606,41 +591,22 @@ class VIEW3D_OT_SymmetryByAxisModal(bpy.types.Operator):
             mod.use_bisect_flip_axis = use_flip
 
     def modal(self, context, event):
-        context.area.tag_redraw()
-
-        if event.type == 'MOUSEMOVE':
-            mouse_2d = Vector((event.mouse_region_x, event.mouse_region_y))
-
-            # Пересчет ближайшей оси и отрисовка через единую функцию
-            self.selected_axis_name, self.selected_direction = draw_3d.update_overlay_axes(
-                context, self.start_3d_location, self.mx, mouse_2d
-            )
-
-            self._apply_symmetry_modifier()
-
-            sign_str = "+" if self.selected_direction == 'POSITIVE' else "-"
-            screen_overlay.set_position(event.mouse_region_x, event.mouse_region_y)
-            screen_overlay.set_header(f"Symmetry: {sign_str}{self.selected_axis_name}")
-
-        elif event.type in {'LEFTMOUSE', 'RET', 'NUMPAD_ENTER'}:
+        result = self.pick.handle(context, event)
+        if result == axis_pick.PASS:
+            return {'PASS_THROUGH'}
+        if result == axis_pick.CHANGED:
+            self._sync_axis()
+        elif result == axis_pick.APPLY:
+            self._sync_axis()
             self._finish(context, cancelled=False)
             return {'FINISHED'}
-
-        elif event.type in {'RIGHTMOUSE', 'ESC'}:
+        elif result == axis_pick.CANCEL:
             self._finish(context, cancelled=True)
             return {'CANCELLED'}
-
         return {'RUNNING_MODAL'}
 
     def _finish(self, context, cancelled=False):
-        draw_3d.clear()
-        screen_overlay.clear()
-        screen_overlay.hide()
-
-        if hasattr(self, "_handle_2d") and self._handle_2d is not None:
-            bpy.types.SpaceView3D.draw_handler_remove(self._handle_2d, 'WINDOW')
-            self._handle_2d = None
-
+        self.pick.finish()
         if cancelled:
             # При отмене убираем временные модификаторы
             for obj, mod in self._created_modifiers.items():

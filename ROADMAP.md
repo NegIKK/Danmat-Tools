@@ -11,7 +11,7 @@ Source task: `Danechka/Tasks/DNMTools 1.txt` (2026-12-02). Agreed spec below.
 - `draw_3d.py`, `overlay_3d.py` and the duplicates in `viewport_helpers.py` go away.
 
 ## Stages
-1. [ ] `dnmt_draw` + axis gizmo (Align, Symmetrize, Symmetry by Axis):
+1. [x] `dnmt_draw` + axis gizmo (Align, Symmetrize, Symmetry by Axis):
    centre = start mouse position unprojected at the depth of the selection / object;
    axes in pixels with perspective foreshortening (same in ortho and perspective);
    2D flick circle — leaving it applies; LMB/Enter apply; wheel = orientation; ESC/RMB cancel.
@@ -36,3 +36,7 @@ Source task: `Danechka/Tasks/DNMTools 1.txt` (2026-12-02). Agreed spec below.
 
 ## Process
 - Commits locally on `dev25`, no push until access is given; patch version bump per commit.
+
+## Checks
+- `tools/verify.sh` — headless tests (`tests/blender_smoke.py`) on every installed Blender 5.x.
+- `tools/sync_dnmt_draw.py` — refresh `dnmt_draw/` from DaSerbia before committing.
