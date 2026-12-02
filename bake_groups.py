@@ -8,7 +8,7 @@ Group = objects of the set whose names end in _low / _high (Blender's .001
 Modal keys:
     Wheel      next / previous group (isolated, camera frames it)
     V          LP display: Normal -> Translucent -> Wire -> Hidden
-    A          add mode: group hidden, the rest shown; select objects and press
+    A          add mode: group and every _low object hidden, the rest shown; select and press
                Enter / Space to add them as <Group>_high, Esc to go back
     LMB        leave, selecting the current group
     Esc / RMB  leave
@@ -323,7 +323,8 @@ V - LP display, A - add high poly to the group"""
     def show_add_mode(self, context):
         group = set(self.group.objects)
         for obj in context.view_layer.objects:
-            hide = obj in group or not self.state.originally_visible(obj)
+            # only high poly candidates: the group itself and anything named _low stays hidden
+            hide = obj in group or not self.state.originally_visible(obj) or name_role(obj.name) == "LOW"
             if obj.hide_get() != hide:
                 obj.hide_set(hide)
             obj.select_set(False)

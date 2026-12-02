@@ -99,7 +99,7 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
             ('WIRE', "Wire", "Wire only"),
             ('SILHOUETTE', "Silhouette", "Outline and sharp edges with translucent faces"),
         ],
-        default='FACES',
+        default='SILHOUETTE',
     ) # type: ignore
 
     focus_frame: bpy.props.BoolProperty(

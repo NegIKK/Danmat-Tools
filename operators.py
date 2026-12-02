@@ -177,7 +177,7 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
             return {'CANCELLED'}
 
         prefs = get_prefs()
-        self._mode = prefs.utility_preview_mode if prefs else 'FACES'
+        self._mode = prefs.utility_preview_mode if prefs else 'SILHOUETTE'
         self._previews = {}
         self._area = context.area
         self._fade_start = 0.0

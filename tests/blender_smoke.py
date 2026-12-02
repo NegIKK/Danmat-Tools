@@ -270,7 +270,7 @@ modes = []
 for _ in range(3):
     op.modal(ctx, event("V", 500, 400, "PRESS"))
     modes.append(op._mode)
-check(modes == ["WIRE", "SILHOUETTE", "FACES"], f"manage: V cycles preview modes {modes}")
+check(modes == ["FACES", "WIRE", "SILHOUETTE"], f"manage: V cycles preview modes {modes}")
 picked = op.active_obj
 r = op.modal(ctx, event("LEFTMOUSE", 500, 400, "PRESS"))
 check(r == {"FINISHED"} and not picked.hide_get() and op._view_handler is None, "manage: LMB confirms, shows the utility, removes handlers")
@@ -355,6 +355,7 @@ check(grip_low.display_type == "TEXTURED" and barrel_low.display_type == "WIRE" 
 op.modal(bctx, event("A", 300, 300, "PRESS"))
 visible = sorted(o.name for o in bpy.context.view_layer.objects if not o.hide_get())
 check("Barrel_low" not in visible and "Cutter" in visible and "Hidden_high" not in visible, f"bake: add mode inverts visibility {visible}")
+check(not any(bake_groups.name_role(n) == "LOW" for n in visible) and "Bolt_high" in visible, "bake: add mode shows no _low objects")
 check(op.modal(bctx, event("LEFTMOUSE", 300, 300, "PRESS")) == {"PASS_THROUGH"}, "bake: add mode passes clicks to selection")
 cutter.select_set(True)
 op.modal(bctx, event("RET", 300, 300, "PRESS"))
