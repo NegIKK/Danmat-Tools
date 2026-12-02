@@ -40,7 +40,7 @@ Source task: `Danechka/Tasks/DNMTools 1.txt` (2026-12-02). Agreed spec below.
   `dev_operators.py` (test1, debug line/axis tools); remove them together with those
   operators or port the operators to `dnmt_draw`.
 - GPU drawing cannot run headless: preview modes, gizmo and frame need a manual check
-  (see TESTING below).
+  (see TESTING.md).
 
 ## Process
 - Commits locally on `dev25`, no push until access is given; patch version bump per commit.
