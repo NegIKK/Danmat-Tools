@@ -192,7 +192,7 @@ class DNMTMODS_OT_bevel(bpy.types.Operator):
     # Modal ------------------------------------------------------------------------------
     def _start(self, context, event, name):
         scene = context.scene
-        self.name = name
+        self.bevel = name
         self.objects = [o.name for o in bevel_data.group_objects(scene, name)]
         if not self.objects:
             if self.change is not None:
@@ -238,7 +238,7 @@ class DNMTMODS_OT_bevel(bpy.types.Operator):
         result = []
         for obj_name in self.objects:
             obj = bpy.data.objects.get(obj_name)
-            mod = bevel_data.find_mod(obj, self.name) if obj is not None else None
+            mod = bevel_data.find_mod(obj, self.bevel) if obj is not None else None
             if mod is not None:
                 result.append(mod)
         return result
@@ -427,7 +427,7 @@ class DNMTMODS_OT_bevel(bpy.types.Operator):
     def _cancel(self, context):
         for obj_name, params in self.before.items():
             obj = bpy.data.objects.get(obj_name)
-            mod = bevel_data.find_mod(obj, self.name) if obj is not None else None
+            mod = bevel_data.find_mod(obj, self.bevel) if obj is not None else None
             if mod is not None:
                 bevel_data.write_params(mod, params)
         if self.change is not None:
@@ -435,8 +435,8 @@ class DNMTMODS_OT_bevel(bpy.types.Operator):
         self._cleanup(context)
 
     def _delete(self, context):
-        count = bevel_data.remove_bevel(context.scene, self.name)
-        self.report({"INFO"}, f"{pure.display_name(self.name)} removed from {count} object(s)")
+        count = bevel_data.remove_bevel(context.scene, self.bevel)
+        self.report({"INFO"}, f"{pure.display_name(self.bevel)} removed from {count} object(s)")
         self._cleanup(context)
         return {"FINISHED"}
 

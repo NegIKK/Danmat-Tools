@@ -38,6 +38,34 @@ from dnmtools.dnmt_draw import style as draw_style  # noqa: E402
 addon.register()
 check(True, "register")
 
+
+# --- No writes to built-in RNA attributes (self.name in an operator is read-only) -------
+def reserved_writes():
+    import ast
+
+    reserved = {}
+    for kind in ("Operator", "Gizmo", "GizmoGroup", "Panel", "Menu"):
+        reserved[kind] = {p.identifier for p in getattr(bpy.types, kind).bl_rna.properties} | {"bl_rna", "id_data"}
+    found = []
+    for path in ROOT.rglob("*.py"):
+        if "tests" in path.parts or path.name.startswith("_"):
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for cls in (n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)):
+            kinds = [k for k in reserved if any(ast.unparse(b).endswith(k) for b in cls.bases)]
+            if not kinds:
+                continue
+            declared = {t.target.id for t in cls.body if isinstance(t, ast.AnnAssign) and isinstance(t.target, ast.Name)}
+            for node in ast.walk(cls):
+                if (isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store) and isinstance(node.value, ast.Name)
+                        and node.value.id == "self" and node.attr in reserved[kinds[0]] and node.attr not in declared):
+                    found.append(f"{path.relative_to(ROOT)}:{node.lineno} {cls.name}.{node.attr}")
+    return found
+
+
+bad = reserved_writes()
+check(not bad, f"no writes to read-only RNA attributes of operators / gizmos / panels {bad}")
+
 # --- N-panel category moves right away ------------------------------------------------
 panels.apply_category("DNMT Test")
 moved = [cls.__name__ for cls in panels._panels() if getattr(bpy.types, cls.__name__, None) is not None and getattr(bpy.types, cls.__name__).bl_category == "DNMT Test"]

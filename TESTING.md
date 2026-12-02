@@ -1,4 +1,4 @@
-# Manual checks (v0.7.13)
+# Manual checks (v0.7.14)
 
 Headless tests (`tools/verify.sh`) cover the logic; these need a real viewport.
 
