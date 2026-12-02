@@ -31,7 +31,9 @@ tmp = pathlib.Path(tempfile.mkdtemp())
 os.symlink(ROOT, tmp / "dnmtools")
 sys.path.insert(0, str(tmp))
 import dnmtools as addon  # noqa: E402
-from dnmtools import axis_pick, bake_groups, dev_operators, focus_frame, main_tools, operators, panels, preferences  # noqa: E402
+from dnmtools import axis_pick, bake_groups, dev_operators, focus_frame, main_tools, operators, panels, preferences, theme  # noqa: E402
+from dnmtools.config_visual import OverlayConfig  # noqa: E402
+from dnmtools.dnmt_draw import style as draw_style  # noqa: E402
 
 addon.register()
 check(True, "register")
@@ -257,8 +259,14 @@ ctx = fake_view()
 ctx.active_object = base
 ctx.mode = "OBJECT"
 ctx.evaluated_depsgraph_get = bpy.context.evaluated_depsgraph_get
+fade_prefs = types.SimpleNamespace(utility_preview_mode="SILHOUETTE", utility_fade=True, utility_fade_distance=0.3, utility_fade_min=0.1)
+original_get_prefs = operators.get_prefs
+operators.get_prefs = lambda: fade_prefs
 op = fake_operator(operators.VIEW3D_OT_OverlayManageUtils)
 r = op.invoke(ctx, event("MOUSEMOVE", 500, 400))
+operators.get_prefs = original_get_prefs
+first = op._previews[op.active_obj.name]
+check(first.weights is not None and 0.1 - 1e-6 <= float(first.weights.min()) and float(first.weights.max()) <= 1.0 + 1e-6, "manage: distance fade weights computed for the preview")
 check(r == {"RUNNING_MODAL"} and op.active_obj is not None, "manage: invoke shows the first utility right away")
 check(op.active_obj.name in op._previews, "manage: preview cached for the first utility")
 op.modal(ctx, event("WHEELDOWNMOUSE", 500, 400, "PRESS"))
@@ -415,6 +423,18 @@ plain = bpy.context.active_object
 r = mirror_run(plain, ("X", 1), cancel=True)
 check(r == {"CANCELLED"} and not len(plain.modifiers), "mirror: RMB removes a Mirror the modal created")
 
+# --- Theme preferences -------------------------------------------------------------------
+check(set(theme.annotations()) <= set(preferences.DNMTools_prefs.__annotations__), "theme: every entry is a preference")
+values = dict(theme._DEFAULTS)
+values.update(theme_preview_wire=(1.0, 0.0, 0.0, 1.0), theme_hud_header=(0.0, 0.0, 1.0, 1.0), theme_gizmo_radius=120.0,
+              theme_axis_use_blender=False, theme_axis_x=(0.1, 0.2, 0.3, 1.0), theme_bake_translucent=0.5)
+theme.apply(types.SimpleNamespace(**values))
+check(draw_style.COLOR_PREVIEW_WIRE == (1.0, 0.0, 0.0, 1.0) and OverlayConfig.COLOR_HEADER == (0.0, 0.0, 1.0, 1.0), "theme: colours reach dnmt_draw and the HUD")
+check(draw_style.FLICK_RADIUS == 120.0 and bake_groups.TRANSLUCENT_ALPHA == 0.5, "theme: sizes and bake opacity applied")
+check(draw_style.axis_color("X") == (0.1, 0.2, 0.3, 1.0), "theme: custom axis colours override Blender's")
+theme.apply(types.SimpleNamespace(**theme._DEFAULTS))
+check(draw_style.AXIS_COLOR_OVERRIDE is None and draw_style.FLICK_RADIUS == theme._DEFAULTS["theme_gizmo_radius"], "theme: defaults restore everything")
+
 # --- Focus frame: only for our Focus ---------------------------------------------------
 fctx = types.SimpleNamespace(scene=bpy.context.scene, space_data=types.SimpleNamespace(type="VIEW_3D", local_view=None))
 check(focus_frame.focus_level(fctx) == 0, "focus frame: no local view -> no frame")
@@ -426,5 +446,22 @@ check(focus_frame._handle is not None, "focus frame: draw handler registered")
 addon.unregister()
 check(focus_frame._handle is None, "focus frame: handler removed on unregister")
 check(True, "unregister")
+
+# --- Enabled as a real add-on: preferences, theme, panel category ------------------------
+import addon_utils  # noqa: E402
+
+mod = addon_utils.enable("dnmtools", default_set=True)
+prefs = preferences.get_prefs()
+check(mod is not None and prefs is not None, "addon: enabled with preferences")
+if prefs is not None:
+    check(prefs.utility_preview_mode == "SILHOUETTE" and prefs.utility_fade, "addon: defaults (silhouette, distance fade)")
+    prefs.theme_preview_wire = (0.0, 1.0, 1.0, 1.0)
+    check(tuple(draw_style.COLOR_PREVIEW_WIRE) == (0.0, 1.0, 1.0, 1.0), "addon: theme change applies immediately")
+    bpy.ops.dnmtools.reset_theme()
+    check(tuple(round(c, 4) for c in draw_style.COLOR_PREVIEW_WIRE) == tuple(round(c, 4) for c in theme._DEFAULTS["theme_preview_wire"]), "addon: Reset Theme restores defaults")
+    prefs.panel_category = "DNMT"
+    check(bpy.types.VIEW3D_PT_Main.bl_category == "DNMT", "addon: panel category update moves the panel")
+    prefs.panel_category = "Tool"
+addon_utils.disable("dnmtools", default_set=True)
 print("\n%d failed" % len(FAILS))
 sys.exit(1 if FAILS else 0)

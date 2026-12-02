@@ -17,6 +17,10 @@ COLOR_FLICK_RING = (1.0, 1.0, 1.0, 0.22)
 COLOR_FLICK_VECTOR = (1.0, 1.0, 1.0, 0.35)
 COLOR_CENTRE = (1.0, 1.0, 1.0, 0.9)
 
+# {"X": rgba, ...} set by an add-on's theme settings; None = Blender theme colours
+AXIS_COLOR_OVERRIDE = None
+COLOR_FRAME_TEXT_OVERRIDE = None
+
 _AXIS_FALLBACK = {
     "X": (1.0, 0.21, 0.32, 1.0),
     "Y": (0.54, 0.86, 0.0, 1.0),
@@ -37,7 +41,9 @@ PREVIEW_EDGE_LIMIT = 200000    # above this the preview falls back to the boundi
 
 
 def axis_color(name):
-    """Axis colour from the user's theme (falls back to Blender defaults)."""
+    """Axis colour: add-on override, else the user's Blender theme, else defaults."""
+    if AXIS_COLOR_OVERRIDE and name.upper() in AXIS_COLOR_OVERRIDE:
+        return tuple(AXIS_COLOR_OVERRIDE[name.upper()])
     try:
         ui = bpy.context.preferences.themes[0].user_interface
         color = getattr(ui, "axis_" + name.lower())

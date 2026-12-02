@@ -1,4 +1,4 @@
-# Manual checks (v0.7.7)
+# Manual checks (v0.7.11)
 
 Headless tests (`tools/verify.sh`) cover the logic; these need a real viewport.
 
@@ -12,6 +12,12 @@ Headless tests (`tools/verify.sh`) cover the logic; these need a real viewport.
 - [ ] Symmetrize: flicking toward +X replaces the +X side with the -X side (as before);
       Adjust Last Operation panel works.
 
+## Mirror by axis (0.7.10)
+- [ ] Object with a Mirror: Shift + flick adds the axis; Shift + flick on an enabled axis removes it.
+- [ ] HUD shows "(add)" / "(remove)" while Shift is held.
+- [ ] RMB on an object that had a Mirror: modifier stays, axes as before the modal.
+- [ ] RMB on an object without one: the created Mirror is removed.
+
 ## Manage Utilities
 - [ ] Scrolling is smooth on a heavy object with booleans.
 - [ ] Preview shows geometry after modifiers; hidden parts are dim, visible ones bright.
@@ -19,16 +25,27 @@ Headless tests (`tools/verify.sh`) cover the logic; these need a real viewport.
 - [ ] Silhouette follows the camera while orbiting (MMB) without lag.
 - [ ] Prefs default preview mode is used on start.
 - [ ] Prefs → Modifiers / Geo Nodes masks remove utilities; Whitelist inverts.
+- [ ] Silhouette is the default (new install / reset prefs).
+- [ ] Empties (each display type), lattices and curves show as wire. Check that the empty
+      Circle and Cone shapes match Blender's (orientation guessed: circle in XY, cone along +Y).
+- [ ] Fade by Distance: far parts of a utility are transparent, parts inside the object are
+      solid; Fade Distance / Minimum Opacity in prefs change it. Is it worth keeping?
+- [ ] Opening the modal on a heavy utility is not noticeably slower with the fade on.
 
 ## Focus frame
 - [ ] Our Focus: frame + "Focus Level N" under the header; level grows with nested focus.
 - [ ] Native `/` local view: no frame.
 - [ ] Prefs toggle and colour work; hidden when overlays are off.
 
+## Preferences
+- [ ] Changing N-Panel Category moves the panels at once (no restart).
+- [ ] Theme (collapsed box): every colour / size changes the drawing live; Reset Theme works.
+- [ ] "Use Blender Axis Colours" off → custom X/Y/Z colours in the gizmo.
+
 ## Browse Bake Groups (Naming panel)
 - [ ] Starts on the active object's group, only that group visible, camera framed.
 - [ ] Wheel goes through the groups of the same top-level collection only.
 - [ ] `V`: Normal → Translucent (solid shading switches to Object colour) → Wire → Hidden.
-- [ ] `A`: group hidden, rest shown; select objects, Enter → renamed `<Group>_high`, moved
+- [ ] `A`: group and every `_low` object hidden, rest shown; select objects, Enter → renamed `<Group>_high`, moved
       next to the group's high poly; Esc leaves add mode.
 - [ ] Esc / RMB: visibility, selection, camera, shading all as before; LMB selects the group.

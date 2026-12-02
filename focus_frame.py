@@ -2,7 +2,7 @@
 
 import bpy
 
-from .dnmt_draw import frame
+from .dnmt_draw import frame, style
 from .preferences import get_prefs
 
 _handle = None
@@ -44,7 +44,7 @@ def _draw():
     level = focus_level(context)
     if level:
         color = tuple(prefs.focus_frame_color) if prefs is not None else None
-        frame.draw(context, color=color, title=f"Focus Level {level}")
+        frame.draw(context, color=color, title=f"Focus Level {level}", title_color=style.COLOR_FRAME_TEXT_OVERRIDE)
 
 
 def register():

@@ -1,2 +1,2 @@
-Copied from DaSerbia/dimensions/dnmt_draw at 76fb83e v0.0.21: dnmt_draw.frame - viewport frame with title
+Copied from DaSerbia/dimensions/dnmt_draw at 465f331 v0.0.22: dnmt_draw - previews for empties, lattices, curves; distance fade; axis colour override
 Do not edit here: change DaSerbia and run tools/sync_dnmt_draw.py.

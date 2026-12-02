@@ -3,7 +3,10 @@
 Geometry is read once with numpy ``foreach_get`` from the evaluated mesh
 (after modifiers) and turned into GPU batches lazily on the first draw; a
 modal can keep one ``MeshPreview`` per object and switch between them for free.
-Meshes above ``edge_limit`` edges fall back to their bounding box.
+Meshes above ``edge_limit`` edges fall back to their bounding box. Empties
+(their display shape), lattices (point grid) and curves / text / surfaces
+(through to_mesh) are supported too. ``set_fade`` with ``SurfaceDistance``
+makes parts far from a host object's surface more transparent.
 
 Modes:
 - ``FACES``      wire + translucent faces
@@ -33,6 +36,85 @@ _BOX_TRIS = np.array(
     [(0, 1, 2), (0, 2, 3), (4, 6, 5), (4, 7, 6), (0, 4, 5), (0, 5, 1), (1, 5, 6), (1, 6, 2), (2, 6, 7), (2, 7, 3), (3, 7, 4), (3, 4, 0)],
     dtype=np.int32,
 )
+
+
+def _circle(axis_a, axis_b, segments=32, radius=1.0, centre=(0.0, 0.0, 0.0)):
+    angles = np.linspace(0.0, 2.0 * math.pi, segments, endpoint=False)
+    pts = np.tile(np.asarray(centre, np.float64), (segments, 1))
+    pts[:, axis_a] += np.cos(angles) * radius
+    pts[:, axis_b] += np.sin(angles) * radius
+    idx = np.arange(segments)
+    return pts, np.stack([idx, (idx + 1) % segments], axis=1)
+
+
+def _join(parts):
+    """[(points, edges), ...] -> one (points, edges) with shifted indices."""
+    points, edges, offset = [], [], 0
+    for pts, eds in parts:
+        points.append(np.asarray(pts, np.float64))
+        edges.append(np.asarray(eds, np.int64) + offset)
+        offset += len(pts)
+    if not points:
+        return np.zeros((0, 3)), np.zeros((0, 2), np.int32)
+    return np.concatenate(points), np.concatenate(edges).astype(np.int32)
+
+
+def _segments(pairs):
+    pts = np.asarray([p for pair in pairs for p in pair], np.float64)
+    idx = np.arange(len(pairs) * 2).reshape(-1, 2)
+    return pts, idx
+
+
+def empty_shape(display_type):
+    """Wire of an empty in its local space at display size 1 (like Blender's)."""
+    if display_type == "PLAIN_AXES":
+        return _join([_segments([((-1, 0, 0), (1, 0, 0)), ((0, -1, 0), (0, 1, 0)), ((0, 0, -1), (0, 0, 1))])])
+    if display_type == "ARROWS":
+        parts = []
+        for axis in range(3):
+            tip = [0.0, 0.0, 0.0]
+            tip[axis] = 1.0
+            side = (axis + 1) % 3
+            a = list(tip); a[axis] = 0.85; a[side] = 0.05
+            b = list(tip); b[axis] = 0.85; b[side] = -0.05
+            parts.append(_segments([((0, 0, 0), tuple(tip)), (tuple(tip), tuple(a)), (tuple(tip), tuple(b))]))
+        return _join(parts)
+    if display_type == "SINGLE_ARROW":
+        return _join([_segments([((0, 0, 0), (0, 0, 1)), ((0, 0, 1), (0.05, 0, 0.85)), ((0, 0, 1), (-0.05, 0, 0.85)),
+                                 ((0, 0, 1), (0, 0.05, 0.85)), ((0, 0, 1), (0, -0.05, 0.85))])])
+    if display_type == "CIRCLE":
+        return _join([_circle(0, 1)])
+    if display_type == "CUBE":
+        corners = np.array([(-1, -1, -1), (-1, 1, -1), (1, 1, -1), (1, -1, -1),
+                            (-1, -1, 1), (-1, 1, 1), (1, 1, 1), (1, -1, 1)], np.float64)
+        return corners, _BOX_EDGES.copy()
+    if display_type == "SPHERE":
+        return _join([_circle(0, 1), _circle(0, 2), _circle(1, 2)])
+    if display_type == "CONE":
+        base, base_edges = _circle(0, 2, segments=16)
+        apex = len(base)
+        spokes = [(i * 4, apex) for i in range(4)]
+        pts = np.vstack([base, [(0.0, 2.0, 0.0)]])
+        return pts, np.vstack([base_edges, spokes]).astype(np.int32)
+    if display_type == "IMAGE":
+        corners = np.array([(-0.5, -0.5, 0), (0.5, -0.5, 0), (0.5, 0.5, 0), (-0.5, 0.5, 0)], np.float64)
+        return corners, np.array([(0, 1), (1, 2), (2, 3), (3, 0)], np.int32)
+    return _join([_segments([((-1, 0, 0), (1, 0, 0)), ((0, -1, 0), (0, 1, 0)), ((0, 0, -1), (0, 0, 1))])])
+
+
+def lattice_wire(points_u, points_v, points_w, coords):
+    """Edges between neighbouring lattice points (index = u + v*U + w*U*V)."""
+    u, v, w = np.meshgrid(np.arange(points_u), np.arange(points_v), np.arange(points_w), indexing="ij")
+    index = u + v * points_u + w * points_u * points_v
+    edges = []
+    if points_u > 1:
+        edges.append(np.stack([index[:-1, :, :].ravel(), index[1:, :, :].ravel()], axis=1))
+    if points_v > 1:
+        edges.append(np.stack([index[:, :-1, :].ravel(), index[:, 1:, :].ravel()], axis=1))
+    if points_w > 1:
+        edges.append(np.stack([index[:, :, :-1].ravel(), index[:, :, 1:].ravel()], axis=1))
+    edges = np.concatenate(edges).astype(np.int32) if edges else np.zeros((0, 2), np.int32)
+    return coords, edges
 
 
 def next_mode(mode):
@@ -79,6 +161,7 @@ class MeshPreview:
         self._silhouette_key = None
         self._silhouette = None
         self._loops = None
+        self.weights = None          # per-vertex opacity (distance fade) or None
         self._read(obj, depsgraph)
 
     # -- reading -----------------------------------------------------------------
@@ -97,6 +180,12 @@ class MeshPreview:
                 mesh, temporary = eval_obj.to_mesh(), True
             except Exception:
                 mesh = None
+        if obj.type == "EMPTY":
+            self._read_empty(obj, matrix)
+            return
+        if obj.type == "LATTICE":
+            self._read_lattice(eval_obj, matrix)
+            return
         try:
             if mesh is None or len(mesh.edges) > self.edge_limit or not len(mesh.vertices):
                 self._read_bbox(eval_obj, matrix)
@@ -108,6 +197,30 @@ class MeshPreview:
                     eval_obj.to_mesh_clear()
                 except Exception:
                     pass
+
+    def _set_wire(self, local_points, edges, matrix):
+        """Wire-only geometry (no faces): every edge counts as sharp."""
+        self.coords = _world(np.asarray(local_points, np.float64), matrix)
+        self.edges = np.asarray(edges, np.int32).reshape(-1, 2)
+        self.tris = np.zeros((0, 3), np.int32)
+        self.edge_faces = np.full((len(self.edges), 2), -1, np.int64)
+        self.sharp = np.ones(len(self.edges), bool)
+
+    def _read_empty(self, obj, matrix):
+        points, edges = empty_shape(getattr(obj, "empty_display_type", "PLAIN_AXES"))
+        points = points * float(getattr(obj, "empty_display_size", 1.0) or 1.0)
+        self._set_wire(points, edges, matrix)
+
+    def _read_lattice(self, obj, matrix):
+        lattice = obj.data
+        try:
+            count = len(lattice.points)
+            co = np.empty(count * 3, np.float32)
+            lattice.points.foreach_get("co_deform", co)
+            points, edges = lattice_wire(lattice.points_u, lattice.points_v, lattice.points_w, co.reshape(count, 3))
+            self._set_wire(points, edges, matrix)
+        except Exception:
+            self._read_bbox(obj, matrix)
 
     def _read_bbox(self, obj, matrix):
         self.is_bbox = True
@@ -230,70 +343,95 @@ class MeshPreview:
         outline[two] = facing[f0[two]] != facing[f1[two]]
         return self.edges[outline | self.sharp]
 
+    # -- distance fade -----------------------------------------------------------
+    def set_fade(self, distances, falloff, floor):
+        """Per-vertex opacity: 1 on the host surface, ``floor`` at ``falloff`` and beyond."""
+        if distances is None or falloff <= 0.0 or len(distances) != len(self.coords):
+            self.weights = None
+        else:
+            t = np.clip(np.asarray(distances, np.float32) / float(falloff), 0.0, 1.0)
+            self.weights = (1.0 - t) * (1.0 - float(floor)) + float(floor)
+        self._gpu.clear()
+
     # -- drawing -----------------------------------------------------------------
     def _view_key(self, rv3d):
         m = rv3d.view_matrix
         return (bool(rv3d.is_perspective),) + tuple(round(m[i][j], 4) for i in range(3) for j in range(4))
 
-    def _silhouette_batch(self, shader, rv3d):
-        from gpu_extras.batch import batch_for_shader
-
+    def _silhouette_indices(self, rv3d):
         key = self._view_key(rv3d)
-        if key != self._silhouette_key or self._silhouette is None:
+        if key != self._silhouette_key:
             if rv3d.is_perspective:
-                edges = self.silhouette_edges(rv3d.view_matrix.inverted().translation)
+                self._silhouette = self.silhouette_edges(rv3d.view_matrix.inverted().translation)
             else:
-                edges = self.silhouette_edges(None, rv3d.view_rotation @ Vector((0.0, 0.0, -1.0)))
-            self._silhouette = batch_for_shader(shader, "LINES", {"pos": self.coords}, indices=edges) if len(edges) else None
+                self._silhouette = self.silhouette_edges(None, rv3d.view_rotation @ Vector((0.0, 0.0, -1.0)))
             self._silhouette_key = key
+            for cache_key in [k for k in self._gpu if k[0] == "SIL"]:
+                del self._gpu[cache_key]
         return self._silhouette
 
-    def _batch(self, kind, shader):
+    def _get(self, kind, shader, indices, color=None, factor=None):
+        """Cached batch. With per-vertex fade the colour is baked into the batch."""
         from gpu_extras.batch import batch_for_shader
 
-        batch = self._gpu.get(kind)
+        if indices is None or not len(indices):
+            return None
+        key = (kind, None if color is None else tuple(round(c, 3) for c in color), factor)
+        batch = self._gpu.get(key)
         if batch is None:
-            if kind == "LINES":
-                if not len(self.edges):
-                    return None
-                batch = batch_for_shader(shader, "LINES", {"pos": self.coords}, indices=self.edges)
-            else:
-                if not len(self.tris):
-                    return None
-                batch = batch_for_shader(shader, "TRIS", {"pos": self.coords}, indices=self.tris)
-            self._gpu[kind] = batch
+            prim = "TRIS" if kind == "TRIS" else "LINES"
+            attrs = {"pos": self.coords}
+            if color is not None:
+                colors = np.empty((len(self.coords), 4), np.float32)
+                colors[:, :3] = color[:3]
+                colors[:, 3] = color[3] * factor * self.weights
+                attrs["color"] = colors
+            batch = batch_for_shader(shader, prim, attrs, indices=indices)
+            self._gpu[key] = batch
         return batch
 
-    def draw(self, context, mode="FACES", wire_color=None, face_color=None, alpha=1.0, width=None):
-        """Draw from a POST_VIEW handler. ``alpha`` scales both colours (fades)."""
+    def draw(self, context, mode="FACES", wire_color=None, face_color=None, alpha=1.0, width=None, occluded_alpha=None):
+        """Draw from a POST_VIEW handler. ``alpha`` scales both colours (fades);
+        with a distance fade (``set_fade``) it is ignored."""
         import gpu
 
         rv3d = context.region_data
-        wire_color = wire_color or style.COLOR_PREVIEW_WIRE
-        face_color = face_color or style.COLOR_PREVIEW_FACE
+        wire_color = tuple(wire_color or style.COLOR_PREVIEW_WIRE)
+        face_color = tuple(face_color or style.COLOR_PREVIEW_FACE)
         width = (width or style.PREVIEW_WIDTH) * style.ui_scale()
+        occluded = style.PREVIEW_OCCLUDED_ALPHA if occluded_alpha is None else occluded_alpha
+        faded = self.weights is not None
 
-        line_shader = gpu.shader.from_builtin("POLYLINE_UNIFORM_COLOR")
-        face_shader = gpu.shader.from_builtin("UNIFORM_COLOR")
-        if mode == "SILHOUETTE":
-            lines = self._silhouette_batch(line_shader, rv3d)
-        else:
-            lines = self._batch("LINES", line_shader)
-        faces = self._batch("TRIS", face_shader) if mode in {"FACES", "SILHOUETTE"} else None
+        line_shader = gpu.shader.from_builtin("POLYLINE_SMOOTH_COLOR" if faded else "POLYLINE_UNIFORM_COLOR")
+        face_shader = gpu.shader.from_builtin("SMOOTH_COLOR" if faded else "UNIFORM_COLOR")
+        line_kind = "SIL" if mode == "SILHOUETTE" else "LINES"
+        line_indices = self._silhouette_indices(rv3d) if mode == "SILHOUETTE" else self.edges
+        show_faces = mode in {"FACES", "SILHOUETTE"}
 
         gpu.state.blend_set("ALPHA")
         gpu.state.depth_mask_set(False)
         viewport = gpu.state.viewport_get()[2:]
         try:
-            for depth, factor in (("NONE", style.PREVIEW_OCCLUDED_ALPHA), ("LESS_EQUAL", 1.0)):
+            for depth, factor in (("NONE", occluded), ("LESS_EQUAL", 1.0)):
                 gpu.state.depth_test_set(depth)
-                if faces is not None:
-                    face_shader.bind()
-                    face_shader.uniform_float("color", (*face_color[:3], face_color[3] * alpha * factor))
-                    faces.draw(face_shader)
+                if show_faces:
+                    if faded:
+                        faces = self._get("TRIS", face_shader, self.tris, face_color, factor)
+                    else:
+                        faces = self._get("TRIS", face_shader, self.tris)
+                    if faces is not None:
+                        face_shader.bind()
+                        if not faded:
+                            face_shader.uniform_float("color", (*face_color[:3], face_color[3] * alpha * factor))
+                        faces.draw(face_shader)
+                if faded:
+                    lines = self._get(line_kind, line_shader, line_indices, wire_color, factor)
+                else:
+                    lines = self._get(line_kind, line_shader, line_indices)
                 if lines is not None:
                     line_shader.bind()
-                    line_shader.uniform_float("color", (*wire_color[:3], wire_color[3] * alpha * factor))
+                    if not faded:
+                        line_shader.uniform_float("color", (*wire_color[:3], wire_color[3] * alpha * factor))
                     line_shader.uniform_float("lineWidth", width)
                     line_shader.uniform_float("viewportSize", viewport)
                     lines.draw(line_shader)
@@ -301,3 +439,52 @@ class MeshPreview:
             gpu.state.depth_test_set("NONE")
             gpu.state.depth_mask_set(True)
             gpu.state.blend_set("NONE")
+
+
+class SurfaceDistance:
+    """Distance from world points to the surface of a host object.
+
+    Points inside the host count as distance 0. Exact (BVH nearest) up to ``vertex_limit`` points, distance to the host's
+    world bounding box above that (vectorised, much cheaper).
+    """
+
+    VERTEX_LIMIT = 60000
+
+    def __init__(self, host, depsgraph):
+        from mathutils.bvhtree import BVHTree
+
+        self.matrix = np.array(host.matrix_world, np.float64)
+        self.inverse = np.linalg.inv(self.matrix)
+        self.bvh = None
+        try:
+            self.bvh = BVHTree.FromObject(host, depsgraph)
+        except Exception:
+            self.bvh = None
+        corners = np.array([tuple(c) for c in host.bound_box], np.float64)
+        world = corners @ self.matrix[:3, :3].T + self.matrix[:3, 3]
+        self.lo, self.hi = world.min(axis=0), world.max(axis=0)
+        self.size = float(np.linalg.norm(self.hi - self.lo))
+
+    def distances(self, points):
+        points = np.asarray(points, np.float64)
+        if not len(points):
+            return np.zeros(0, np.float32)
+        if self.bvh is None or len(points) > self.VERTEX_LIMIT:
+            outside = np.maximum(self.lo - points, 0.0) + np.maximum(points - self.hi, 0.0)
+            return np.linalg.norm(outside, axis=1).astype(np.float32)
+        local = points @ self.inverse[:3, :3].T + self.inverse[:3, 3]
+        nearest = np.empty_like(local)
+        inside = np.zeros(len(local), bool)
+        find = self.bvh.find_nearest
+        for index, co in enumerate(local.tolist()):
+            location, normal, _face, _dist = find(Vector(co))
+            if location is None:
+                nearest[index] = co
+                continue
+            nearest[index] = location
+            # behind the nearest face = inside the host: counts as on the surface
+            inside[index] = (Vector(co) - location).dot(normal) < 0.0
+        world = nearest @ self.matrix[:3, :3].T + self.matrix[:3, 3]
+        result = np.linalg.norm(world - points, axis=1)
+        result[inside] = 0.0
+        return result.astype(np.float32)

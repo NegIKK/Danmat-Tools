@@ -179,6 +179,11 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         prefs = get_prefs()
         self._mode = prefs.utility_preview_mode if prefs else 'SILHOUETTE'
         self._previews = {}
+        self._fade = None
+        if prefs is not None and prefs.utility_fade:
+            # (distance field of the edited object, falloff, minimum opacity)
+            field = meshview.SurfaceDistance(obj, context.evaluated_depsgraph_get())
+            self._fade = (field, prefs.utility_fade_distance * max(field.size, 1e-6), prefs.utility_fade_min)
         self._area = context.area
         self._fade_start = 0.0
         self._timer = None
@@ -216,6 +221,9 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         preview = self._previews.get(obj.name)
         if preview is None:
             preview = meshview.MeshPreview(obj, context.evaluated_depsgraph_get())
+            if self._fade is not None:
+                field, falloff, floor = self._fade
+                preview.set_fade(field.distances(preview.coords), falloff, floor)
             self._previews[obj.name] = preview
         return preview
 

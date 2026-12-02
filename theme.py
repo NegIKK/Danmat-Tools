@@ -1,0 +1,143 @@
+"""Theme settings for everything DNMTools draws.
+
+Each entry becomes a property of the add-on preferences (``theme_*``) whose
+default is the current built-in value; changing it writes the value into the
+drawing modules (dnmt_draw.style, screen_overlay's OverlayConfig, bake groups)
+so the next redraw uses it. "Reset Theme" puts every value back.
+"""
+
+import bpy
+
+from . import bake_groups
+from .config_visual import OverlayConfig
+from .dnmt_draw import style
+
+# (property, section, label, target module, target attribute)
+_TARGETS = {"style": style, "overlay": OverlayConfig, "bake": bake_groups}
+ENTRIES = [
+    ("theme_axis_use_blender", "Axis Gizmo", "Use Blender Axis Colours", None, None),
+    ("theme_axis_x", "Axis Gizmo", "X", None, None),
+    ("theme_axis_y", "Axis Gizmo", "Y", None, None),
+    ("theme_axis_z", "Axis Gizmo", "Z", None, None),
+    ("theme_gizmo_ring", "Axis Gizmo", "Flick Circle", "style", "COLOR_FLICK_RING"),
+    ("theme_gizmo_vector", "Axis Gizmo", "Mouse Line", "style", "COLOR_FLICK_VECTOR"),
+    ("theme_gizmo_centre", "Axis Gizmo", "Centre", "style", "COLOR_CENTRE"),
+    ("theme_gizmo_negative_alpha", "Axis Gizmo", "Negative Axis Opacity", "style", "AXIS_NEGATIVE_ALPHA"),
+    ("theme_gizmo_axis_pixels", "Axis Gizmo", "Axis Length (px)", "style", "AXIS_PIXELS"),
+    ("theme_gizmo_radius", "Axis Gizmo", "Flick Radius (px)", "style", "FLICK_RADIUS"),
+    ("theme_preview_wire", "Utility Preview", "Wire", "style", "COLOR_PREVIEW_WIRE"),
+    ("theme_preview_face", "Utility Preview", "Faces", "style", "COLOR_PREVIEW_FACE"),
+    ("theme_preview_occluded", "Utility Preview", "Hidden Parts Opacity", "style", "PREVIEW_OCCLUDED_ALPHA"),
+    ("theme_preview_width", "Utility Preview", "Line Width", "style", "PREVIEW_WIDTH"),
+    ("theme_frame_width", "Focus Frame", "Frame Width", "style", "FRAME_WIDTH"),
+    ("theme_frame_text", "Focus Frame", "Title", "style", "COLOR_FRAME_TEXT_OVERRIDE"),
+    ("theme_hud_header", "HUD Text", "Header", "overlay", "COLOR_HEADER"),
+    ("theme_hud_description", "HUD Text", "Description", "overlay", "COLOR_DESCRIPTION"),
+    ("theme_hud_text", "HUD Text", "List", "overlay", "COLOR_TEXT"),
+    ("theme_hud_active", "HUD Text", "Active Item", "overlay", "COLOR_ACTIVE"),
+    ("theme_hud_outline", "HUD Text", "Outline", "overlay", "COLOR_OUTLINE"),
+    ("theme_hud_header_size", "HUD Text", "Header Size", "overlay", "FONT_SIZE_HEADER"),
+    ("theme_hud_text_size", "HUD Text", "List Size", "overlay", "FONT_SIZE_MAIN"),
+    ("theme_hud_description_size", "HUD Text", "Description Size", "overlay", "FONT_SIZE_DESCRIPTION"),
+    ("theme_bake_translucent", "Bake Groups", "Translucent LP Opacity", "bake", "TRANSLUCENT_ALPHA"),
+]
+
+_DEFAULTS = {
+    "theme_axis_use_blender": True,
+    "theme_axis_x": style._AXIS_FALLBACK["X"],
+    "theme_axis_y": style._AXIS_FALLBACK["Y"],
+    "theme_axis_z": style._AXIS_FALLBACK["Z"],
+    "theme_frame_text": (1.0, 1.0, 1.0, 0.8),
+}
+for _name, _section, _label, _target, _attr in ENTRIES:
+    if _target is not None and _name not in _DEFAULTS:
+        _DEFAULTS[_name] = getattr(_TARGETS[_target], _attr)
+
+
+def _update(self, context):
+    apply(self)
+
+
+def annotations():
+    """Property definitions to add to the AddonPreferences class."""
+    result = {}
+    for name, _section, label, _target, _attr in ENTRIES:
+        default = _DEFAULTS[name]
+        if isinstance(default, bool):
+            prop = bpy.props.BoolProperty(name=label, default=default, update=_update)
+        elif isinstance(default, int):
+            prop = bpy.props.IntProperty(name=label, default=default, min=6, max=72, update=_update)
+        elif isinstance(default, float):
+            soft_max = 1.0 if "alpha" in name or "opacity" in label.lower() or "occluded" in name or "translucent" in name else 400.0
+            prop = bpy.props.FloatProperty(name=label, default=default, min=0.0, soft_max=soft_max, update=_update)
+        else:
+            prop = bpy.props.FloatVectorProperty(
+                name=label, default=tuple(default), size=4, subtype='COLOR_GAMMA', min=0.0, max=1.0, update=_update
+            )
+        result[name] = prop
+    return result
+
+
+def apply(prefs):
+    """Write the preference values into the drawing modules."""
+    if prefs is None:
+        return
+    for name, _section, _label, target, attr in ENTRIES:
+        if target is None:
+            continue
+        value = getattr(prefs, name)
+        if not isinstance(value, (bool, int, float)):
+            value = tuple(value)
+        setattr(_TARGETS[target], attr, value)
+    if prefs.theme_axis_use_blender:
+        style.AXIS_COLOR_OVERRIDE = None
+    else:
+        style.AXIS_COLOR_OVERRIDE = {axis: tuple(getattr(prefs, "theme_axis_" + axis.lower())) for axis in "XYZ"}
+    for window in getattr(bpy.context.window_manager, "windows", []):
+        for area in window.screen.areas:
+            if area.type == 'VIEW_3D':
+                area.tag_redraw()
+
+
+def draw(prefs, layout):
+    current = None
+    box = None
+    for name, section, _label, _target, _attr in ENTRIES:
+        if section != current:
+            current = section
+            box = layout.box()
+            box.label(text=section)
+            col = box.column(align=True)
+        if name in {"theme_axis_x", "theme_axis_y", "theme_axis_z"}:
+            row = col.row(align=True)
+            row.active = not prefs.theme_axis_use_blender
+            row.prop(prefs, name)
+        else:
+            col.prop(prefs, name)
+    layout.operator("dnmtools.reset_theme", icon='LOOP_BACK')
+
+
+class DNMTOOLS_OT_reset_theme(bpy.types.Operator):
+    """Put every DNMTools theme colour and size back to the built-in value"""
+    bl_idname = "dnmtools.reset_theme"
+    bl_label = "Reset Theme"
+    bl_options = {'INTERNAL'}
+
+    def execute(self, context):
+        from .preferences import get_prefs
+
+        prefs = get_prefs()
+        if prefs is None:
+            return {'CANCELLED'}
+        for name, *_rest in ENTRIES:
+            prefs.property_unset(name)
+        apply(prefs)
+        return {'FINISHED'}
+
+
+def register():
+    bpy.utils.register_class(DNMTOOLS_OT_reset_theme)
+
+
+def unregister():
+    bpy.utils.unregister_class(DNMTOOLS_OT_reset_theme)

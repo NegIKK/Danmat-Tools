@@ -35,6 +35,13 @@ Source task: `Danechka/Tasks/DNMTools 1.txt` (2026-12-02). Agreed spec below.
    - any exit restores visibility, selection, camera, shading; renames stay (Undo reverts);
      LMB on exit only selects the current group.
 
+## Task 2 (2026-12-02, `Tasks/archive/2026-12-02/DNMTools 2.txt`)
+- [x] Silhouette default; previews for empties / lattices / curves; distance fade (prefs).
+- [x] Mirror by axis: Shift adds / removes axes on an existing Mirror; RMB restores it.
+- [x] Bake add mode hides `_low` objects.
+- [x] Theme section in prefs for everything drawn (+ Reset Theme); defaults to be chosen.
+- [x] N-panel category change applies immediately.
+
 ## Left over
 - `draw_3d.py` / `overlay_3d.py` are now used only by dev debug operators in
   `dev_operators.py` (test1, debug line/axis tools); remove them together with those

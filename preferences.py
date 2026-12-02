@@ -2,6 +2,8 @@ import fnmatch
 
 import bpy
 
+from . import theme
+
 
 def update_panel_category(self, context):
     from . import panels
@@ -102,6 +104,28 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
         default='SILHOUETTE',
     ) # type: ignore
 
+    utility_fade: bpy.props.BoolProperty(
+        name="Fade by Distance",
+        description="Utility preview gets more transparent further from the surface of the object being edited",
+        default=True,
+    ) # type: ignore
+    utility_fade_distance: bpy.props.FloatProperty(
+        name="Fade Distance",
+        description="Distance (share of the object's size) at which the preview reaches the minimum opacity",
+        default=0.3,
+        min=0.01,
+        soft_max=2.0,
+    ) # type: ignore
+    utility_fade_min: bpy.props.FloatProperty(
+        name="Minimum Opacity",
+        description="Opacity of the preview far from the object",
+        default=0.08,
+        min=0.0,
+        max=1.0,
+    ) # type: ignore
+
+    show_theme: bpy.props.BoolProperty(name="Theme", default=False) # type: ignore
+
     focus_frame: bpy.props.BoolProperty(
         name="Focus Frame",
         description="Draw a frame around the viewport while Focus isolates objects",
@@ -127,6 +151,12 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
             row.prop(self, prop)
             row.prop(self, prop + "_whitelist", toggle=True)
         box.prop(self, "utility_preview_mode")
+        row = box.row(align=True)
+        row.prop(self, "utility_fade")
+        sub = row.row(align=True)
+        sub.active = self.utility_fade
+        sub.prop(self, "utility_fade_distance")
+        sub.prop(self, "utility_fade_min")
 
         box = layout.box()
         row = box.row()
@@ -135,6 +165,13 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
         sub.active = self.focus_frame
         sub.prop(self, "focus_frame_color", text="")
 
+        box = layout.box()
+        box.prop(self, "show_theme", icon='TRIA_DOWN' if self.show_theme else 'TRIA_RIGHT', emboss=False)
+        if self.show_theme:
+            theme.draw(self, box)
+
+
+DNMTools_prefs.__annotations__.update(theme.annotations())
 
 classes_to_register = [
     DNMTools_prefs
@@ -143,7 +180,10 @@ classes_to_register = [
 def register():
     for cls in classes_to_register:
         bpy.utils.register_class(cls)
+    theme.register()
+    theme.apply(get_prefs())
 
 def unregister():
+    theme.unregister()
     for cls in reversed(classes_to_register):
         bpy.utils.unregister_class(cls)
