@@ -31,10 +31,16 @@ tmp = pathlib.Path(tempfile.mkdtemp())
 os.symlink(ROOT, tmp / "dnmtools")
 sys.path.insert(0, str(tmp))
 import dnmtools as addon  # noqa: E402
-from dnmtools import axis_pick, bake_groups, focus_frame, main_tools, operators, preferences  # noqa: E402
+from dnmtools import axis_pick, bake_groups, focus_frame, main_tools, operators, panels, preferences  # noqa: E402
 
 addon.register()
 check(True, "register")
+
+# --- N-panel category moves right away ------------------------------------------------
+panels.apply_category("DNMT Test")
+moved = [cls.__name__ for cls in panels._panels() if getattr(bpy.types, cls.__name__, None) is not None and getattr(bpy.types, cls.__name__).bl_category == "DNMT Test"]
+check(len(moved) == len(panels._panels()), f"panels: all moved to the new category ({len(moved)}/{len(panels._panels())})")
+panels.apply_category("Tool")
 
 
 def fake_view(ortho=False):

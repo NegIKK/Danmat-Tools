@@ -3,8 +3,11 @@ from . import operators
 from . import dev_operators
 
 def get_panel_category():
-    prefs = bpy.context.preferences.addons[__package__].preferences
-    return prefs.panel_category
+    try:
+        prefs = bpy.context.preferences.addons[__package__].preferences
+        return prefs.panel_category.strip() or "Tool"
+    except Exception:
+        return "Tool"
 
 
 
@@ -16,7 +19,6 @@ class VIEW3D_PT_DanmatPanel:
     
     @classmethod
     def poll(cls, context):
-        cls.bl_category = get_panel_category()
         return True
 
         
@@ -203,7 +205,31 @@ classes_to_register = [
     VIEW3D_MT_MainPieMenu
 ]
 
+def _panels():
+    """Our N-panel classes, parents before children."""
+    return [cls for cls in classes_to_register if issubclass(cls, VIEW3D_PT_DanmatPanel)]
+
+
+def apply_category(category=None):
+    """Move every add-on panel to ``category`` right away.
+
+    bl_category is read only at registration, so the panels are re-registered
+    (children first out, parents first in).
+    """
+    category = (category or get_panel_category()).strip() or "Tool"
+    panels = _panels()
+    for cls in reversed(panels):
+        if getattr(cls, "is_registered", False):
+            bpy.utils.unregister_class(cls)
+    for cls in panels:
+        cls.bl_category = category
+        bpy.utils.register_class(cls)
+
+
 def register():
+    category = get_panel_category()
+    for cls in _panels():
+        cls.bl_category = category
     for cls in classes_to_register:
         bpy.utils.register_class(cls)
 
