@@ -17,7 +17,42 @@ ASSETS = pathlib.Path(__file__).resolve().parent / "assets"
 FONT_PATH = ASSETS / "dnmt_symbols.ttf"
 DIM_ALPHA = 0.35      # icon / text opacity of a modifier hidden in the viewport
 
-_state = {"font": None, "index": None, "pixels": None, "texture": None, "shader": None}
+_state = {"font": None, "index": None, "pixels": None, "texture": None, "shader": None, "text_fonts": {}}
+
+# HUD text fonts (SIL OFL, built by tools/build_hud_assets.py): id -> (label, file)
+TEXT_FONTS = {
+    'DEFAULT': ("Blender", None),
+    'INTER_TIGHT': ("Inter Tight", "hud_inter_tight.ttf"),
+    'ROBOTO_CONDENSED': ("Roboto Condensed", "hud_roboto_condensed.ttf"),
+    'PLEX_CONDENSED': ("IBM Plex Sans Condensed", "hud_plex_condensed.ttf"),
+    'BARLOW_SEMI': ("Barlow Semi Condensed", "hud_barlow_semi.ttf"),
+    'JETBRAINS_MONO': ("JetBrains Mono", "hud_jetbrains_mono.ttf"),
+}
+
+
+def text_font_items():
+    return [(key, label, f"HUD text in {label}") for key, (label, _f) in TEXT_FONTS.items()
+            if _f is None or (ASSETS / _f).exists()]
+
+
+def text_font_id(choice=None):
+    """blf id of the HUD text font from prefs (0 = Blender's font)."""
+    if choice is None:
+        from .preferences import get_prefs
+
+        prefs = get_prefs()
+        choice = getattr(prefs, "hud_font", 'DEFAULT') if prefs is not None else 'DEFAULT'
+    _label, name = TEXT_FONTS.get(choice, (None, None))
+    if not name:
+        return 0
+    cache = _state["text_fonts"]
+    if name not in cache:
+        import blf
+
+        path = ASSETS / name
+        fid = blf.load(str(path)) if path.exists() else -1
+        cache[name] = fid if fid != -1 else 0
+    return cache[name]
 
 
 # --- icons ----------------------------------------------------------------------------------
@@ -133,7 +168,7 @@ def glyph(role):
     from .preferences import get_prefs
 
     prefs = get_prefs()
-    set_id = getattr(prefs, "hud_glyph_set", 'CODICONS') if prefs is not None else 'CODICONS'
+    set_id = getattr(prefs, "hud_glyph_set", 'MATERIAL') if prefs is not None else 'MATERIAL'
     text, symbol = hud_glyphs.glyph(set_id, role)
     fid = font_id() if symbol else None
     if symbol and fid is None:
@@ -149,4 +184,12 @@ def unregister():
             blf.unload(str(FONT_PATH))
         except Exception:
             pass
-    _state.update(font=None, texture=None, shader=None)
+    import blf
+
+    for name, fid in _state["text_fonts"].items():
+        if fid:
+            try:
+                blf.unload(str(ASSETS / name))
+            except Exception:
+                pass
+    _state.update(font=None, texture=None, shader=None, text_fonts={})

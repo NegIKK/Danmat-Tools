@@ -9,6 +9,7 @@ import time
 
 import bpy
 
+from . import bools
 from . import hud_assets
 from . import main_tools
 from . import screen_overlay
@@ -159,24 +160,33 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         names = [self._root.name] + [row.obj.name for row in self._path]
         if self._confirm is not None:
             screen_overlay.set_header("Delete with the whole subtree?")
-            screen_overlay.set_description(utility_tree.describe_plan(self._confirm)
-                                           + ["Shift+X / Enter - delete   Esc / RMB - keep"])
+            screen_overlay.set_description(utility_tree.describe_plan(self._confirm))
+            screen_overlay.set_hints([("Shift+X / Enter", "delete"), ("Esc / RMB", "keep")], columns=2)
             return
         if self._rename is not None:
             screen_overlay.set_header("Rename")
-            screen_overlay.set_description(["Enter / LMB - apply   Esc / RMB - back",
-                                            "Arrows / Home / End - cursor   Ctrl+Backspace - clear"])
+            screen_overlay.set_description([])
+            screen_overlay.set_hints([("Enter / LMB", "apply"), ("Esc / RMB", "back"),
+                                      ("\u2190 \u2192 Home End", "cursor"), ("Ctrl+Backspace", "clear")], columns=2)
             return
-        screen_overlay.set_header(" › ".join(names))
+        screen_overlay.set_header(" \u203a ".join(names))
+        screen_overlay.set_description([])
+        screen_overlay.set_hints(self.hints(), columns=3)
+
+    def hints(self):
+        """(key, action) pairs for the shortcut grid; only what applies to the current row."""
         row = self.active_row
-        lines = ["Wheel - navigate   Tab - into   Shift+Tab - up   LMB - confirm",
-                 f"V - preview: {meshview.MODE_LABELS[self._mode]}   R - rename"
-                 + (f"   T - solver: {row.mod.solver.title()}" if row is not None and row.mod.type == 'BOOLEAN' else ""),
-                 f"F - fill: {patterns.PATTERN_LABELS[self._pattern]}   H - highlight: {self._highlight.title()}",
-                 "X - remove modifier   Shift+X - delete with subtree",
-                 "P - print offset" + ("   U - make unique" if row is not None and row.obj.data is not None
-                                        and getattr(row.obj.data, "users", 1) > 1 else "")]
-        screen_overlay.set_description(lines)
+        pairs = [("Wheel", "navigate"), ("Tab", "into"), ("Shift+Tab", "up"),
+                 ("LMB", "confirm"), ("Esc", "close"), ("R", "rename"),
+                 ("V", meshview.MODE_LABELS[self._mode]), ("F", "fill: " + patterns.PATTERN_LABELS[self._pattern]),
+                 ("H", "highlight: " + self._highlight.title())]
+        if row is not None and row.mod.type == 'BOOLEAN':
+            pairs.append(("T", "solver: " + row.mod.solver.title()))
+        pairs += [("X", "remove modifier"), ("Shift+X", "delete subtree"), ("P", "print offset")]
+        if row is not None and (bools.proxy_source(row.obj) is not None
+                                or (row.obj.data is not None and getattr(row.obj.data, "users", 1) > 1)):
+            pairs.append(("U", "make unique"))
+        return pairs
 
     # -- preview ---------------------------------------------------------------------
     def _field(self, host):

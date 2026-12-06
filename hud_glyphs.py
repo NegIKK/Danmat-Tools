@@ -33,6 +33,6 @@ def enum_items():
 
 def glyph(set_id, role):
     """(text, from_symbol_font)"""
-    table = GLYPH_SETS.get(set_id, GLYPH_SETS['CODICONS'])[1]
+    table = GLYPH_SETS.get(set_id, GLYPH_SETS['MATERIAL'])[1]
     cp = table.get(role)
     return (chr(cp), True) if cp is not None else (FALLBACK.get(role, "?"), False)

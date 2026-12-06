@@ -106,6 +106,12 @@ check(texts() == [(0, "D_Hole", True), (0, "D_Screw_proxy", True)], f"tree: root
 rows = screen_overlay._state["rows"]
 check(rows[0]["marker"] == "children" and rows[1]["marker"] is None, "tree: row with own utilities is marked")
 check("proxy" in rows[1]["flags"], "tree: proxy flagged")
+keys = [k for k, _v in op.hints()]
+check("T" in keys and "U" not in keys and screen_overlay._state["hints"], f"hints: grid of shortcuts for a boolean row ({keys})")
+from dnmtools import hud_assets  # noqa: E402
+fonts = [k for k, _l, _d in hud_assets.text_font_items()]
+check(len(fonts) == 6 and hud_assets.text_font_id('INTER_TIGHT') not in (0, -1) and hud_assets.text_font_id('DEFAULT') == 0,
+      f"fonts: bundled HUD fonts load ({fonts})")
 op.modal(ctx, key("TAB"))
 check(op._host is hole and op.active_obj is notch, "tree: Tab goes into the utility's own utilities")
 check(texts() == [(0, "D_Hole", False), (1, "D_Notch", True), (0, "D_Screw_proxy", False)], f"tree: path open, focus on level 2 {texts()}")

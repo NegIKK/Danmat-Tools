@@ -133,6 +133,9 @@ Agreed spec (grill 2026-12-06):
 - [x] Booleans / panels: contact highlight only (cutter hidden; silhouette when nothing touches);
   other modifiers: silhouette only (Diff removed). Host preview cached per host.
 - [x] Lattice preview visible: the draw handler raised on non-contiguous index arrays (fixed in dnmt_draw 0.0.26); silhouette + points, Wire = full grid.
-- [ ] Hints in columns, keys in their own colour.
-- [ ] Material Design glyphs by default.
-- [ ] HUD font choice (bundled compact fonts, Latin + Cyrillic subsets) + text size.
+- [x] Hints in columns, keys in their own colour.
+- [x] Material Design glyphs by default.
+- [x] HUD font choice (bundled compact fonts, Latin + Cyrillic subsets) + text size.
+- Fonts: Blender / Inter Tight / Roboto Condensed / IBM Plex Sans Condensed / Barlow Semi Condensed /
+  JetBrains Mono (`assets/hud_*.ttf`, 27-45 KB each, Medium, OFL in `assets/LICENSE-hud-fonts-OFL.txt`).
+  Sizes, line spacing and the key colour are in Theme > HUD Text.

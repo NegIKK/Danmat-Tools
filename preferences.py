@@ -58,6 +58,17 @@ def modifier_is_utility_source(mod, prefs=None):
     return hit if whitelist else not hit
 
 
+_FONT_ITEMS = []
+
+
+def _hud_font_items():
+    # dynamic enum items must stay referenced from Python
+    from . import hud_assets
+
+    _FONT_ITEMS[:] = hud_assets.text_font_items()
+    return _FONT_ITEMS
+
+
 class DNMTools_prefs(bpy.types.AddonPreferences):
     bl_idname = __package__
 
@@ -145,11 +156,17 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
         default='CONTACT',
     ) # type: ignore
 
+    hud_font: bpy.props.EnumProperty(
+        name="HUD Font",
+        description="Font of the HUD text (compact fonts bundled with the add-on); sizes and line spacing in Theme",
+        items=lambda self, context: _hud_font_items(),
+    ) # type: ignore
+
     hud_glyph_set: bpy.props.EnumProperty(
         name="HUD Glyphs",
         description="Nerd Font glyph set for the Manage Utilities tree (markers, proxy, print offset, hidden)",
         items=hud_glyphs.enum_items(),
-        default='CODICONS',
+        default='MATERIAL',
     ) # type: ignore
 
     utility_fade: bpy.props.BoolProperty(
@@ -202,6 +219,7 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
         box.prop(self, "utility_preview_mode")
         box.prop(self, "utility_fill_pattern")
         box.prop(self, "utility_highlight")
+        box.prop(self, "hud_font")
         box.prop(self, "hud_glyph_set")
         row = box.row(align=True)
         row.prop(self, "utility_fade")

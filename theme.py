@@ -36,6 +36,8 @@ ENTRIES = [
     ("theme_hud_text", "HUD Text", "List", "overlay", "COLOR_TEXT"),
     ("theme_hud_active", "HUD Text", "Active Item", "overlay", "COLOR_ACTIVE"),
     ("theme_hud_outline", "HUD Text", "Outline", "overlay", "COLOR_OUTLINE"),
+    ("theme_hud_key", "HUD Text", "Shortcut Key", "overlay", "COLOR_KEY"),
+    ("theme_hud_line_spacing", "HUD Text", "Line Spacing", "overlay", "LINE_SPACING"),
     ("theme_hud_header_size", "HUD Text", "Header Size", "overlay", "FONT_SIZE_HEADER"),
     ("theme_hud_text_size", "HUD Text", "List Size", "overlay", "FONT_SIZE_MAIN"),
     ("theme_hud_description_size", "HUD Text", "Description Size", "overlay", "FONT_SIZE_DESCRIPTION"),

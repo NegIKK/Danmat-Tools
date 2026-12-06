@@ -101,3 +101,13 @@ Tests: `tests/manage_smoke.py`. HUD can be rendered headless with `gpu.init()` (
 - [ ] Fade Method Field vs Vertex on a low-poly cutter (cylinder with long sides): Field fades smoothly along the side.
 - [ ] Highlight (H): orange faces on the host where the boolean cut; Mirror row - Diff shows the mirrored half.
 - [ ] No flicker (z-fighting) of the highlight on the host surface.
+
+## Task 5 (0.7.18 - 0.7.22)
+- [ ] Panel inward on your problem objects (closed meshes): recess; on a half before Mirror move the panel after Mirror.
+- [ ] Shift+Boolean: proxy shows the original's shape, follows its edits; U bakes it for editing.
+- [ ] Boolean with a text: letters cut, text shown as bounds under the host; Tab into the text edits the cut.
+- [ ] Toggle Utils hides every level; again shows direct ones; Shift shows all.
+- [ ] Manage Utilities LMB: the utility is active (Properties show it).
+- [ ] Boolean rows: only orange contact faces, no lag while scrolling; Mirror rows: silhouette.
+- [ ] Lattice rows visible (silhouette + points, V Wire = grid).
+- [ ] Hints in columns, keys amber (Theme > HUD Text > Shortcut Key); Prefs > HUD Font: pick one.

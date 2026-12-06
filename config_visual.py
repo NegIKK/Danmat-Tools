@@ -31,6 +31,7 @@ class OverlayConfig:
 
     # Верстка
     LINE_HEIGHT = 20
+    LINE_SPACING = 1.3            # line height = font size * this (compact HUD fonts stay readable)
     DESCRIPTION_OFFSET = 10
     MOUSE_OFFSET = mathutils.Vector((20.0, -20.0))
 
@@ -41,6 +42,7 @@ class OverlayConfig:
     COLOR_ACTIVE_HEX = "#61F88E"
     COLOR_OUTLINE_HEX = "#222E25"
     COLOR_INFO_HEX = "#9BCEAA"
+    COLOR_KEY_HEX = "#F5C062"     # shortcut keys in the hint grid
 
     COLOR_HEADER = hex_to_rgba(COLOR_HEADER_HEX)
     COLOR_DESCRIPTION = hex_to_rgba(COLOR_DESCRIPTION_HEX)
@@ -48,6 +50,7 @@ class OverlayConfig:
     COLOR_ACTIVE = hex_to_rgba(COLOR_ACTIVE_HEX)
     COLOR_OUTLINE = hex_to_rgba(COLOR_OUTLINE_HEX)
     COLOR_INFO = hex_to_rgba(COLOR_INFO_HEX)
+    COLOR_KEY = hex_to_rgba(COLOR_KEY_HEX)
 
     OUTLINE_WIDTH = 1
 

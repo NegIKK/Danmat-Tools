@@ -33,6 +33,8 @@ _state = {
     "lines": [],                  # список строк
     "active_index": None,         # индекс активной строки
     "rows": [],                   # дерево (Manage Utilities): см. set_rows
+    "hints": [],                  # [(клавиша, действие)] - сетка подсказок под заголовком
+    "hint_columns": 3,
     "visible": True,
 }
 
@@ -70,6 +72,52 @@ def set_rows(rows):
     _state["rows"] = [dict(r) for r in rows]
 
 
+def set_hints(pairs, columns=3):
+    """pairs: [(key, label)] - shortcuts drawn as a grid, keys in their own colour."""
+    _state["hints"] = [(str(k), str(v)) for k, v in pairs]
+    _state["hint_columns"] = max(1, int(columns))
+
+
+def font_id():
+    """blf font of the HUD text (prefs: HUD Font), Blender's own when not set / missing."""
+    from . import hud_assets
+
+    return hud_assets.text_font_id()
+
+
+def line_height(size):
+    return max(size + 2, round(size * OverlayConfig.LINE_SPACING))
+
+
+def _hint_rows():
+    hints, columns = _state["hints"], _state["hint_columns"]
+    return [hints[i:i + columns] for i in range(0, len(hints), columns)]
+
+
+def _draw_hints(fid, x, y, line_h):
+    """Grid of shortcuts: columns as wide as their widest cell; returns the y below it."""
+    rows = _hint_rows()
+    if not rows:
+        return y
+    size = OverlayConfig.FONT_SIZE_DESCRIPTION
+    blf.size(fid, size)
+    gap, pad = size * 0.45, size * 1.6
+    columns = _state["hint_columns"]
+    widths = [0.0] * columns
+    for row in rows:
+        for c, (key, label) in enumerate(row):
+            widths[c] = max(widths[c], blf.dimensions(fid, key)[0] + gap + blf.dimensions(fid, label)[0])
+    for row in rows:
+        cx = x
+        for c, (key, label) in enumerate(row):
+            draw_text_with_outline(fid, key, cx, y, OverlayConfig.COLOR_KEY, OverlayConfig.COLOR_OUTLINE)
+            kx = cx + blf.dimensions(fid, key)[0] + gap
+            draw_text_with_outline(fid, label, kx, y, OverlayConfig.COLOR_DESCRIPTION, OverlayConfig.COLOR_OUTLINE)
+            cx += widths[c] + pad
+        y -= line_h
+    return y
+
+
 def set_active(index):
     """
     index: int | None
@@ -105,6 +153,7 @@ def clear():
     _state["lines"].clear()
     _state["active_index"] = None
     _state["rows"] = []
+    _state["hints"] = []
     # _state["direction_info"] = ""
 
 
@@ -120,37 +169,41 @@ def draw():
     lines = _state["lines"]
     # Убираем или меняем проверку "if not lines: return"
 
-    font_id = OverlayConfig.FONT_ID
+    fid = font_id()
+    desc_h = line_height(OverlayConfig.FONT_SIZE_DESCRIPTION)
     if _state["offset"] == Vector((0, 0)):
         base_x, base_y = _state["position"] + OverlayConfig.MOUSE_OFFSET
     else:
         base_x, base_y = _state["position"] + _state["offset"]
         
     # --- Header ---
-    blf.size(font_id, OverlayConfig.FONT_SIZE_HEADER)
-    y = base_y + OverlayConfig.DESCRIPTION_OFFSET + OverlayConfig.LINE_HEIGHT * (len(_state["description"]) + 1)
-    
-    if _state["header"]:
-        draw_text_with_outline(font_id, str(_state["header"]), base_x, y, 
-                               OverlayConfig.COLOR_HEADER, OverlayConfig.COLOR_OUTLINE ,outline_width=2)
-        y -= OverlayConfig.LINE_HEIGHT
+    blf.size(fid, OverlayConfig.FONT_SIZE_HEADER)
+    below = len(_state["description"]) + len(_hint_rows())
+    y = base_y + OverlayConfig.DESCRIPTION_OFFSET + desc_h * below + line_height(OverlayConfig.FONT_SIZE_MAIN)
 
-    # --- Description ---
-    blf.size(font_id, OverlayConfig.FONT_SIZE_DESCRIPTION)
+    if _state["header"]:
+        draw_text_with_outline(fid, str(_state["header"]), base_x, y,
+                               OverlayConfig.COLOR_HEADER, OverlayConfig.COLOR_OUTLINE, outline_width=2)
+        y -= line_height(OverlayConfig.FONT_SIZE_HEADER) * 0.85
+
+    # --- Description, then the shortcut grid ---
+    blf.size(fid, OverlayConfig.FONT_SIZE_DESCRIPTION)
     for description in _state["description"]:
-        draw_text_with_outline(font_id, str(description), base_x, y, 
+        draw_text_with_outline(fid, str(description), base_x, y,
                                OverlayConfig.COLOR_DESCRIPTION, OverlayConfig.COLOR_OUTLINE)
-        y -= OverlayConfig.LINE_HEIGHT
+        y -= desc_h
+    y = _draw_hints(fid, base_x, y, desc_h)
 
     if _state["rows"]:
         _draw_rows(_state["rows"], base_x, base_y)
         return
 
     # --- Lines ---
-    blf.size(font_id, OverlayConfig.FONT_SIZE_MAIN)
+    blf.size(fid, OverlayConfig.FONT_SIZE_MAIN)
+    line_h = line_height(OverlayConfig.FONT_SIZE_MAIN)
     for i, text in enumerate(lines):
         color = OverlayConfig.COLOR_ACTIVE if i == _state["active_index"] else OverlayConfig.COLOR_TEXT
-        draw_text_with_outline(font_id, str(text), base_x, base_y - i * OverlayConfig.LINE_HEIGHT, color)
+        draw_text_with_outline(fid, str(text), base_x, base_y - i * line_h, color)
 
     # --- Direction Info ---
     # if _state["direction_info"]:
@@ -176,9 +229,9 @@ def _draw_rows(rows, base_x, base_y):
     from . import hud_assets
     from .dnmt_draw import prims
 
-    font_id = OverlayConfig.FONT_ID
+    fid = font_id()
     size = OverlayConfig.FONT_SIZE_MAIN
-    line_h = OverlayConfig.LINE_HEIGHT
+    line_h = line_height(size)
     slot = size * 0.9
     guides = prims.Batches()
     icons, texts, glyphs, carets = [], [], [], []
@@ -213,11 +266,11 @@ def _draw_rows(rows, base_x, base_y):
         text_x = x0 + 2 * slot + 6
         text = row.get("prefix", "") + row.get("text", "")
         texts.append((text, text_x, y, color))
-        blf.size(font_id, size)
-        x_end = text_x + blf.dimensions(font_id, text)[0]
+        blf.size(fid, size)
+        x_end = text_x + blf.dimensions(fid, text)[0]
         if row.get("cursor") is not None:
             before = row.get("prefix", "") + row.get("text", "")[:row["cursor"]]
-            cx = text_x + blf.dimensions(font_id, before)[0] + 1
+            cx = text_x + blf.dimensions(fid, before)[0] + 1
             carets.append((cx, y - size * 0.2, y + size * 0.9))
             guides.line(_fade(color, 0.5), Vector((text_x, y - size * 0.3)), Vector((x_end, y - size * 0.3)), 1.0)
         fx = x_end + 8
@@ -230,13 +283,13 @@ def _draw_rows(rows, base_x, base_y):
     guides.draw()
     hud_assets.draw_icons(icons, slot)
     for text, x, y, color in texts:
-        blf.size(font_id, size)
+        blf.size(fid, size)
         outline = _fade(OverlayConfig.COLOR_OUTLINE, color[3])
-        draw_text_with_outline(font_id, text, x, y, color, outline)
+        draw_text_with_outline(fid, text, x, y, color, outline)
     for role, x, y, color in glyphs:
-        text, fid = hud_assets.glyph(role)
-        blf.size(fid, slot)
-        draw_text_with_outline(fid, text, x, y, color, _fade(OverlayConfig.COLOR_OUTLINE, color[3]))
+        text, glyph_font = hud_assets.glyph(role)
+        blf.size(glyph_font, slot)
+        draw_text_with_outline(glyph_font, text, x, y, color, _fade(OverlayConfig.COLOR_OUTLINE, color[3]))
 
 
 def update_modal_overlay(mouse_2d, header=None, description=None, lines=None, active_index=0):
