@@ -237,8 +237,10 @@ near = field.sample(np.array([[0.3, 0.0, 0.9]]))[0]      # on the wall of the cu
 far = field.sample(np.array([[0.0, 0.0, 2.15]]))[0]
 check(near < 0.1 and far > 0.9 and max(field.shape) <= 24, f"field: 0 on the surface, 1 far away ({near:.2f}, {far:.2f}, {field.shape})")
 row = utility_tree.rows(body)[0]
-hl = utility_highlight.Highlight(row, 'AUTO', dg)
-check(hl.method == 'CONTACT' and hl.preview is not None and hl.count > 0, "highlight: boolean -> contact faces found")
+host_preview = meshview.MeshPreview(body, dg)
+hl = utility_highlight.Highlight(row, dg, host_preview)
+check(hl.preview is not None and hl.count > 0, "highlight: boolean -> contact faces found")
+check(len(host_preview.tris) > len(hl.preview.tris) and host_preview._gpu == {}, "highlight: shared host preview left intact")
 centres = hl.preview.coords[hl.preview.tris].mean(axis=1)
 on_pin = meshview.SurfaceDistance(pin, dg).distances(centres)
 check(float(on_pin.max()) < 0.01, f"highlight: contact faces lie on the pin ({float(on_pin.max()):.4f})")
@@ -250,10 +252,8 @@ body = cube("Body", (1.5, 0, 0), 2.0)
 axis = cube("Axis", (0, 0, 0), 0.2)
 mirror = body.modifiers.new("Mirror", 'MIRROR'); mirror.mirror_object = axis
 dg = bpy.context.evaluated_depsgraph_get()
-hl = utility_highlight.Highlight(utility_tree.rows(body)[0], 'AUTO', dg)
-centres = hl.preview.coords[hl.preview.tris].mean(axis=1) if hl.preview is not None else np.zeros((0, 3))
-check(hl.method == 'DIFF' and hl.preview is not None and np.all(centres[:, 0] < 0.0), f"highlight: mirror -> diff finds the mirrored half ({hl.method})")
-check(mirror.show_viewport, "highlight: diff restores the modifier")
+hl = utility_highlight.Highlight(utility_tree.rows(body)[0], dg)
+check(hl.preview is None, "highlight: none for a mirror (silhouette instead)")
 
 op, ctx, r = start(body)
 pat0 = op._pattern
@@ -286,6 +286,19 @@ if gpu_ok:
     proj = Matrix(((4.0, 0, 0, 0), (0, 4.0, 0, 0), (0, 0, -1, -0.2), (0, 0, -1, 0)))
     fake_ctx = types.SimpleNamespace(region_data=types.SimpleNamespace(view_matrix=view, is_perspective=True, view_rotation=view.to_quaternion()))
 
+    def render_mode(mode):
+        off = gpu.types.GPUOffScreen(W, H)
+        with off.bind():
+            fb = gpu.state.active_framebuffer_get()
+            fb.clear(color=(0, 0, 0, 1), depth=1.0)
+            with gpu.matrix.push_pop(), gpu.matrix.push_pop_projection():
+                gpu.matrix.load_matrix(view)
+                gpu.matrix.load_projection_matrix(proj)
+                preview.draw(fake_ctx, mode, face_color=(1, 1, 1, 0.2), wire_color=(1, 1, 1, 1))
+            buf = fb.read_color(0, 0, W, H, 4, 0, 'FLOAT')
+        off.free()
+        return np.array(buf.to_list(), np.float32).reshape(H, W, 4)[..., 0]
+
     def render(**kw):
         off = gpu.types.GPUOffScreen(W, H)
         with off.bind():
@@ -314,6 +327,19 @@ if gpu_ok:
     np.save(OUT / "faded.npy", faded); np.save(OUT / "solid.npy", solid); np.save(OUT / "hatch.npy", hatch)
     centre, corner = faded[H // 2, W // 2], faded[H // 2 + 30, W // 2 + 30]
     check(centre > 0.1 and corner < centre * 0.2, f"gpu: field shows the part near the host, fades the rest ({centre:.3f}, {corner:.3f})")
+    # lattice: index arrays from grid slicing are not contiguous - used to raise in the draw handler
+    bpy.ops.object.add(type='LATTICE')
+    lat = bpy.context.active_object
+    lat.data.points_u = lat.data.points_v = lat.data.points_w = 3
+    bpy.context.view_layer.update()
+    preview = meshview.MeshPreview(lat, bpy.context.evaluated_depsgraph_get())
+    lit = {}
+    for mode in ("SILHOUETTE", "WIRE"):
+        try:
+            lit[mode] = float(render_mode(mode).max())
+        except Exception as exc:
+            lit[mode] = repr(exc)
+    check(all(isinstance(v, float) and v > 0.2 for v in lit.values()), f"gpu: lattice preview draws ({lit})")
 
 addon.unregister()
 check(True, "unregister")

@@ -425,13 +425,14 @@ class MeshPreview:
         batch = self._gpu.get(key)
         if batch is None:
             prim = "TRIS" if kind == "TRIS" else "LINES"
-            attrs = {"pos": self.coords}
+            attrs = {"pos": np.ascontiguousarray(self.coords, np.float32)}
             if color is not None:
                 colors = np.empty((len(self.coords), 4), np.float32)
                 colors[:, :3] = color[:3]
                 colors[:, 3] = color[3] * factor * self.weights
                 attrs["color"] = colors
-            batch = batch_for_shader(shader, prim, attrs, indices=indices)
+            # numpy views (slices, fancy indexing of lattice grids) must be made contiguous
+            batch = batch_for_shader(shader, prim, attrs, indices=np.ascontiguousarray(indices, np.int32))
             self._gpu[key] = batch
         return batch
 
@@ -450,7 +451,9 @@ class MeshPreview:
                 colors[:, 3] = self.weights
             fieldco = field.coords(self.coords) if field is not None else np.zeros((len(self.coords), 3), np.float32)
             batch = batch_for_shader(patterns.shader(), "TRIS",
-                                     {"pos": self.coords, "color": colors, "fieldco": fieldco}, indices=self.tris)
+                                     {"pos": np.ascontiguousarray(self.coords, np.float32), "color": colors,
+                                      "fieldco": np.ascontiguousarray(fieldco, np.float32)},
+                                     indices=np.ascontiguousarray(self.tris, np.int32))
             self._gpu[key] = batch
         return batch
 
@@ -540,7 +543,7 @@ class MeshPreview:
             return
         batch = self._gpu.get(("POINTS",))
         if batch is None:
-            batch = self._gpu[("POINTS",)] = batch_for_shader(shader, "POINTS", {"pos": self.coords})
+            batch = self._gpu[("POINTS",)] = batch_for_shader(shader, "POINTS", {"pos": np.ascontiguousarray(self.coords, np.float32)})
         gpu.state.point_size_set(style.PREVIEW_POINT_SIZE * style.ui_scale())
         shader.bind()
         shader.uniform_float("color", (*color[:3], color[3] * alpha))

@@ -1,2 +1,2 @@
-Copied from DaSerbia/dimensions/dnmt_draw at 207cff2 v0.0.25: dnmt_draw.patterns - screen-space hatch/cross/dots/grid fill and per-pixel distance field fade for MeshPreview
+Copied from DaSerbia/dimensions/dnmt_draw at 4724125 v0.0.26: dnmt_draw.meshview - contiguous arrays for GPU batches (lattice previews raised in the draw handler)
 Do not edit here: change DaSerbia and run tools/sync_dnmt_draw.py.

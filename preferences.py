@@ -140,9 +140,9 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
     ) # type: ignore
     utility_highlight: bpy.props.EnumProperty(
         name="Highlight",
-        description="Highlight the host geometry made by the utility's modifier. H cycles in the modal",
+        description="Booleans / panels: show the host faces made by the cut instead of the cutter. H toggles in the modal",
         items=highlight_methods.METHODS,
-        default='AUTO',
+        default='CONTACT',
     ) # type: ignore
 
     hud_glyph_set: bpy.props.EnumProperty(

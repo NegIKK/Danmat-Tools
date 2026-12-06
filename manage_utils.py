@@ -55,11 +55,14 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
             self._fade_prefs = (prefs.utility_fade_distance, prefs.utility_fade_min)
         self._fade_method = getattr(prefs, "utility_fade_method", 'VERTEX') if prefs else 'VERTEX'
         self._pattern = getattr(prefs, "utility_fill_pattern", 'SOLID') if prefs else 'SOLID'
-        self._highlight = getattr(prefs, "utility_highlight", 'NONE') if prefs else 'NONE'
+        self._highlight = getattr(prefs, "utility_highlight", 'CONTACT') if prefs else 'CONTACT'
+        if self._highlight not in {m[0] for m in utility_highlight.METHODS}:
+            self._highlight = 'CONTACT'
         self._fields = {}
         self._previews = {}
         self._volumes = {}          # (obj, host) -> DistanceField for the per-pixel fade
-        self._highlights = {}       # (obj, host, mod, method) -> utility_highlight.Highlight
+        self._highlights = {}       # (obj, host, mod) -> utility_highlight.Highlight
+        self._host_previews = {}    # host -> MeshPreview, read once per host
         self._area = context.area
         self._context_depsgraph = context.evaluated_depsgraph_get
         self._fade_start = 0.0
@@ -205,12 +208,17 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         return preview
 
     def _highlight_of(self, row):
-        if self._highlight == 'NONE':
+        """Contact highlight of a boolean / panel row (None: draw the utility's preview)."""
+        if self._highlight == 'NONE' or not utility_highlight.applies(row.mod):
             return None
-        key = (row.obj.name, row.host.name, row.mod.name, self._highlight)
+        key = (row.obj.name, row.host.name, row.mod.name)
         if key not in self._highlights:
             try:
-                self._highlights[key] = utility_highlight.Highlight(row, self._highlight, self._context_depsgraph())
+                depsgraph = self._context_depsgraph()
+                base = self._host_previews.get(row.host.name)
+                if base is None:
+                    base = self._host_previews[row.host.name] = meshview.MeshPreview(row.host, depsgraph)
+                self._highlights[key] = utility_highlight.Highlight(row, depsgraph, base)
             except Exception as exc:     # never break the modal on a highlight
                 print("DNMTools highlight:", exc)
                 self._highlights[key] = None
@@ -230,6 +238,7 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         except Exception:
             pass
         self._preview(context, self.active_row)
+        self._highlight_of(self.active_row)          # computed here, not in the draw handler
         self._refresh()
         self._start_fade()
 
@@ -263,8 +272,10 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         alpha = min(1.0, (time.monotonic() - self._fade_start) / self.FADE_SECONDS)
         key = (self.active_row.obj.name, self.active_row.host.name)
         highlight = self._highlight_of(self.active_row)
-        if highlight is not None:
+        if highlight is not None and highlight.preview is not None:
+            # booleans / panels: only what the cut made, the cutter itself is not drawn
             highlight.draw(context, alpha=0.25 + 0.75 * alpha)
+            return
         floor = self._fade_prefs[1] if self._fade_prefs else 0.1
         preview.draw(context, self._mode, alpha=0.25 + 0.75 * alpha, pattern=self._pattern,
                      field=self._volumes.get(key), field_floor=floor)
@@ -381,6 +392,7 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
                 del cache[key]
         # the host changed too: its highlights are stale
         self._highlights.clear()
+        self._host_previews.clear()
 
     def _remove_active(self, context):
         row = self.active_row
@@ -481,6 +493,7 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         self._fields.clear()
         self._volumes.clear()
         self._highlights.clear()
+        self._host_previews.clear()
         screen_overlay.clear()
 
         if cancelled and self._initial_active:

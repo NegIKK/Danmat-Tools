@@ -130,9 +130,9 @@ Agreed spec (grill 2026-12-06):
 - [x] Toggle Utils: hides every nested utility; shows only the selected objects' direct ones;
   Shift shows all levels.
 - [x] Manage Utilities: the confirmed utility becomes the active object.
-- [ ] Booleans / panels: contact highlight only (cutter hidden; silhouette when nothing touches);
+- [x] Booleans / panels: contact highlight only (cutter hidden; silhouette when nothing touches);
   other modifiers: silhouette only (Diff removed). Host preview cached per host.
-- [ ] Lattice preview visible (grid + points in the theme style).
+- [x] Lattice preview visible: the draw handler raised on non-contiguous index arrays (fixed in dnmt_draw 0.0.26); silhouette + points, Wire = full grid.
 - [ ] Hints in columns, keys in their own colour.
 - [ ] Material Design glyphs by default.
 - [ ] HUD font choice (bundled compact fonts, Latin + Cyrillic subsets) + text size.
