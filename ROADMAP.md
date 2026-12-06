@@ -70,3 +70,38 @@ Agreed spec and open items: see below; user docs in README (Bevels / Print Offse
 - [ ] Dot occlusion behind geometry.
 - [ ] Edit-mode undo keeps modifiers (Blender limit): cancel with Esc in the modal or X.
 - [ ] Sync group params when a bevel modifier is edited in Properties.
+
+## Task 4 (2026-12-06, `Tasks/DNMTools 4.txt`): Bool + Manage Utilities v2
+Agreed spec (grill 2026-12-06):
+### Bool (multi-object)
+- [ ] Difference / Union / Intersect / Slice / Panel. Default: selected cut the active;
+  **Alt**: the active cuts every selected; **Shift**: through a proxy. Alt+Shift combine.
+- [ ] Cutter: display by one prefs setting "utility display" (Wire / Bounds / Hidden ...),
+  prefix U_ / D_ / I_ / S_, parent to the host keeping transform; collection untouched.
+  With Alt (several hosts) no parenting.
+- [ ] Slice: Difference on the host + a copy of the host with Intersect.
+- [ ] Panel: inside the cutter the host surface goes in (subtract) or out (add) by a depth,
+  the floor follows the surface. Geometry Nodes modifier on the host with the cutter as input
+  (a separate cutter object reading the host would be a dependency cycle).
+- [ ] Proxy: linked duplicate of the cutter is used by the Boolean, child of the original;
+  the original is a child of the host. Alt+Shift: one proxy per host, original unparented.
+  Proxy display follows the same prefs setting.
+- [ ] Redo panel (F9 / last operator) of every Bool operator: **Print Offset** checkbox
+  (adds `print-offset` Solidify to the cutter / proxy). In Manage Utilities: P toggles print
+  offset, U makes the proxy mesh unique.
+### Viewport (each as a prefs dropdown for testing, performance first)
+- [ ] Highlight the geometry made by the modifier: host faces lying on the cutter surface (BVH, once).
+- [ ] Fade by true distance to the surface (per point / per fragment variants).
+- [ ] Silhouette fill patterns: hatch 45 deg / grid / dots, screen space in the fragment shader.
+### Manage Utilities menu
+- [ ] Blender's modifier icons: SVG from Blender sources -> PNG atlas in the add-on, tinted by theme.
+- [ ] Nerd Font (bundled) for the rest of the HUD glyphs; several glyph sets selectable in prefs.
+- [ ] Row = a modifier that references an object, in stack order (no objectless modifiers).
+- [ ] Tree: path root -> current level + all items of the level, other branches folded.
+  Tab enters the item's own utilities, Shift+Tab goes up, unlimited depth; wheel on the level.
+- [ ] Rename inline in the row (cursor), prefix rule kept.
+- [ ] X: remove the modifier; a cutter no longer used anywhere becomes a normal object
+  (Textured, shown, no prefix, unparented keeping transform); a proxy is deleted.
+- [ ] Shift+X: delete the whole subtree (object, its utilities not used elsewhere, every
+  modifier in the scene pointing at them, orphan meshes); ordinary children reparented
+  keeping transform. Warning with the list first, Shift+X / Enter confirms, Esc cancels.
