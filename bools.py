@@ -78,6 +78,7 @@ def make_proxy(original):
     proxy.name = base_name(original.name) + PROXY_SUFFIX
     for key in [k for k in proxy.keys()]:
         del proxy[key]
+    proxy["dnmt_proxy"] = True
     link_like(proxy, original)
     proxy.matrix_world = original.matrix_world.copy()
     parent_keep(proxy, original)

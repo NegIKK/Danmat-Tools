@@ -88,20 +88,25 @@ Agreed spec (grill 2026-12-06):
   Proxy display follows the same prefs setting.
 - [x] Redo panel (F9 / last operator) of every Bool operator: **Print Offset** checkbox
   (adds `print-offset` Solidify to the cutter / proxy). In Manage Utilities: P toggles print
-  offset, U makes the proxy mesh unique. (P / U keys come with the Manage Utilities stage.)
+  offset, U makes the proxy mesh unique. 
 ### Viewport (each as a prefs dropdown for testing, performance first)
 - [ ] Highlight the geometry made by the modifier: host faces lying on the cutter surface (BVH, once).
 - [ ] Fade by true distance to the surface (per point / per fragment variants).
 - [ ] Silhouette fill patterns: hatch 45 deg / grid / dots, screen space in the fragment shader.
 ### Manage Utilities menu
-- [ ] Blender's modifier icons: SVG from Blender sources -> PNG atlas in the add-on, tinted by theme.
-- [ ] Nerd Font (bundled) for the rest of the HUD glyphs; several glyph sets selectable in prefs.
-- [ ] Row = a modifier that references an object, in stack order (no objectless modifiers).
-- [ ] Tree: path root -> current level + all items of the level, other branches folded.
+- [x] Blender's modifier icons: SVG from Blender sources -> PNG atlas in the add-on, tinted by theme.
+- [x] Nerd Font (bundled) for the rest of the HUD glyphs; several glyph sets selectable in prefs.
+- [x] Row = a modifier that references an object, in stack order (no objectless modifiers).
+- [x] Tree: path root -> current level + all items of the level, other branches folded.
   Tab enters the item's own utilities, Shift+Tab goes up, unlimited depth; wheel on the level.
-- [ ] Rename inline in the row (cursor), prefix rule kept.
-- [ ] X: remove the modifier; a cutter no longer used anywhere becomes a normal object
+- [x] Rename inline in the row (cursor), prefix rule kept.
+- [x] X: remove the modifier; a cutter no longer used anywhere becomes a normal object
   (Textured, shown, no prefix, unparented keeping transform); a proxy is deleted.
-- [ ] Shift+X: delete the whole subtree (object, its utilities not used elsewhere, every
+- [x] Shift+X: delete the whole subtree (object, its utilities not used elsewhere, every
   modifier in the scene pointing at them, orphan meshes); ordinary children reparented
   keeping transform. Warning with the list first, Shift+X / Enter confirms, Esc cancels.
+- Assets: `tools/build_hud_assets.py` (needs ImageMagick + fontTools) -> `assets/`
+  (modifier_icons.bin/.json atlas 32 px, dnmt_symbols.ttf 5 KB subset, Nerd Fonts MIT licence).
+- Shift+X: modifiers where the object is optional (Mirror, Array, Simple Deform, Displace, Cast,
+  Wave, Normal Edit, Screw, UV Project) only get the pointer cleared; others are removed.
+- Old vector icons (`utility_icons.py`) removed.

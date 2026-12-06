@@ -32,8 +32,7 @@ _state = {
     "description": "",
     "lines": [],                  # список строк
     "active_index": None,         # индекс активной строки
-    "line_icons": [],             # на строку: список (kind, enabled) - иконки модификаторов
-    "line_dim": [],               # на строку: True = приглушить (модификатор выключен)
+    "rows": [],                   # дерево (Manage Utilities): см. set_rows
     "visible": True,
 }
 
@@ -61,13 +60,14 @@ def set_lines(lines):
     _state["lines"] = list(lines)
 
 
-def set_line_icons(icons, dimmed=None):
+def set_rows(rows):
     """
-    icons: list[list[(kind, enabled)]] - иконки перед строками (utility_icons)
-    dimmed: list[bool] - приглушённые строки
+    rows: list[dict] - дерево вместо lines:
+      depth (int), text (str), prefix (str, перед text при вводе), icon (имя иконки Blender | None),
+      dim (bool), active (bool), current (bool - строка текущего уровня),
+      marker (None | 'children' | 'open'), flags (список ролей hud_glyphs), cursor (int | None - ввод)
     """
-    _state["line_icons"] = [list(i) for i in icons]
-    _state["line_dim"] = list(dimmed or [])
+    _state["rows"] = [dict(r) for r in rows]
 
 
 def set_active(index):
@@ -104,8 +104,7 @@ def clear():
     _state["description"] = []
     _state["lines"].clear()
     _state["active_index"] = None
-    _state["line_icons"] = []
-    _state["line_dim"] = []
+    _state["rows"] = []
     # _state["direction_info"] = ""
 
 
@@ -143,32 +142,15 @@ def draw():
                                OverlayConfig.COLOR_DESCRIPTION, OverlayConfig.COLOR_OUTLINE)
         y -= OverlayConfig.LINE_HEIGHT
 
+    if _state["rows"]:
+        _draw_rows(_state["rows"], base_x, base_y)
+        return
+
     # --- Lines ---
-    icons = _state["line_icons"]
-    dim = _state["line_dim"]
-    icon_size = OverlayConfig.FONT_SIZE_MAIN * 0.8
-    icon_columns = max((len(icons[i]) for i in range(min(len(icons), len(lines)))), default=0)
-    text_x = base_x + icon_columns * (icon_size + 4) + (4 if icon_columns else 0)
-    pending = []
+    blf.size(font_id, OverlayConfig.FONT_SIZE_MAIN)
     for i, text in enumerate(lines):
         color = OverlayConfig.COLOR_ACTIVE if i == _state["active_index"] else OverlayConfig.COLOR_TEXT
-        y_line = base_y - i * OverlayConfig.LINE_HEIGHT
-        if i < len(icons):
-            for column, (kind, enabled) in enumerate(icons[i]):
-                pending.append((kind, enabled, base_x + column * (icon_size + 4), y_line - icon_size * 0.1, color))
-        if i < len(dim) and dim[i]:
-            from .utility_icons import DIM_ALPHA
-            color = (color[0], color[1], color[2], color[3] * DIM_ALPHA)
-            outline = OverlayConfig.COLOR_OUTLINE
-            outline = (outline[0], outline[1], outline[2], outline[3] * DIM_ALPHA)
-            blf.size(font_id, OverlayConfig.FONT_SIZE_MAIN)
-            draw_text_with_outline(font_id, str(text), text_x, y_line, color, outline)
-        else:
-            blf.size(font_id, OverlayConfig.FONT_SIZE_MAIN)
-            draw_text_with_outline(font_id, str(text), text_x, y_line, color)
-    if pending:
-        from .utility_icons import draw_icons
-        draw_icons(pending, icon_size)
+        draw_text_with_outline(font_id, str(text), base_x, base_y - i * OverlayConfig.LINE_HEIGHT, color)
 
     # --- Direction Info ---
     # if _state["direction_info"]:
@@ -180,6 +162,82 @@ def draw():
     #         base_y - len(lines) * OverlayConfig.LINE_HEIGHT - 5, 
     #         OverlayConfig.COLOR_ACTIVE
     #     )
+
+TREE_INDENT = 20
+OTHER_LEVEL_ALPHA = 0.55
+
+
+def _fade(color, factor):
+    return (color[0], color[1], color[2], color[3] * factor)
+
+
+def _draw_rows(rows, base_x, base_y):
+    """Tree of utilities: guides, open / children marker, Blender modifier icon, name, flags."""
+    from . import hud_assets
+    from .dnmt_draw import prims
+
+    font_id = OverlayConfig.FONT_ID
+    size = OverlayConfig.FONT_SIZE_MAIN
+    line_h = OverlayConfig.LINE_HEIGHT
+    slot = size * 0.9
+    guides = prims.Batches()
+    icons, texts, glyphs, carets = [], [], [], []
+
+    def center_y(i):
+        return base_y - i * line_h + size * 0.35
+
+    for i, row in enumerate(rows):
+        depth = row.get("depth", 0)
+        x0 = base_x + depth * TREE_INDENT
+        y = base_y - i * line_h
+        color = OverlayConfig.COLOR_ACTIVE if row.get("active") else OverlayConfig.COLOR_TEXT
+        if not row.get("current", True):
+            color = _fade(color, OTHER_LEVEL_ALPHA)
+        if row.get("dim"):
+            color = _fade(color, hud_assets.DIM_ALPHA)
+
+        if depth > 0:
+            gx = base_x + (depth - 1) * TREE_INDENT + slot * 0.5
+            j = i - 1
+            while j > 0 and rows[j].get("depth", 0) > depth:
+                j -= 1
+            guide = _fade(OverlayConfig.COLOR_TEXT, 0.45)
+            top = center_y(j) - (slot * 0.5 if rows[j].get("depth", 0) < depth else 0)
+            guides.line(guide, Vector((gx, top)), Vector((gx, center_y(i))), 1.0)
+            guides.line(guide, Vector((gx, center_y(i))), Vector((x0 - 2, center_y(i))), 1.0)
+
+        if row.get("marker"):
+            glyphs.append((row["marker"], x0, y, color))
+        if row.get("icon"):
+            icons.append((row["icon"], x0 + slot + 2, y - size * 0.12, color))
+        text_x = x0 + 2 * slot + 6
+        text = row.get("prefix", "") + row.get("text", "")
+        texts.append((text, text_x, y, color))
+        blf.size(font_id, size)
+        x_end = text_x + blf.dimensions(font_id, text)[0]
+        if row.get("cursor") is not None:
+            before = row.get("prefix", "") + row.get("text", "")[:row["cursor"]]
+            cx = text_x + blf.dimensions(font_id, before)[0] + 1
+            carets.append((cx, y - size * 0.2, y + size * 0.9))
+            guides.line(_fade(color, 0.5), Vector((text_x, y - size * 0.3)), Vector((x_end, y - size * 0.3)), 1.0)
+        fx = x_end + 8
+        for flag in row.get("flags", ()):
+            glyphs.append((flag, fx, y, color))
+            fx += slot + 2
+
+    for cx, y0, y1 in carets:
+        guides.line(OverlayConfig.COLOR_ACTIVE, Vector((cx, y0)), Vector((cx, y1)), 1.5)
+    guides.draw()
+    hud_assets.draw_icons(icons, slot)
+    for text, x, y, color in texts:
+        blf.size(font_id, size)
+        outline = _fade(OverlayConfig.COLOR_OUTLINE, color[3])
+        draw_text_with_outline(font_id, text, x, y, color, outline)
+    for role, x, y, color in glyphs:
+        text, fid = hud_assets.glyph(role)
+        blf.size(fid, slot)
+        draw_text_with_outline(fid, text, x, y, color, _fade(OverlayConfig.COLOR_OUTLINE, color[3]))
+
 
 def update_modal_overlay(mouse_2d, header=None, description=None, lines=None, active_index=0):
     """

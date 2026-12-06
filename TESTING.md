@@ -84,3 +84,14 @@ Object > DNMT Boolean, or the pie (left-up). Tests: `tests/bools_smoke.py`.
       Print Offset checkbox + value - toggling them redoes the operation.
 - [ ] Panel on a curved surface: floor follows the surface; Raise makes a bump.
 - [ ] Slice: Host_slice appears with the cut part.
+
+## Manage Utilities v2 (0.7.16)
+Tests: `tests/manage_smoke.py`. HUD can be rendered headless with `gpu.init()` (offscreen).
+- [ ] Rows follow the modifier stack; Blender modifier icons; disabled modifier dimmed + eye glyph.
+- [ ] Tab on a row with ▸ goes in, Shift+Tab goes back onto the parent row; path stays open.
+- [ ] R: rename in the row, cursor with arrows / Home / End, Enter applies, Esc back.
+- [ ] X on a proxy deletes it; X on a cutter used nowhere else makes it a normal object in place.
+- [ ] Shift+X shows the list, Esc keeps, Shift+X / Enter deletes; check Outliner > Blender File: no orphan meshes.
+- [ ] P toggles print offset on the row's object, U gives a proxy its own mesh.
+- [ ] Prefs > HUD Glyphs: Codicons / Material / Font Awesome / Octicons.
+- [ ] One Ctrl+Z after the modal undoes all its changes.

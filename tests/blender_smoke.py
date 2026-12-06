@@ -280,6 +280,7 @@ check(utils_with(utility_filter_geonodes="GeometryNodes") == every, "filter: geo
 check(utils_with(utility_filter_geonodes="other", utility_filter_geonodes_whitelist=True) == ["cut_a", "cut_b", "mirror_obj"], "filter: geo nodes whitelist")
 
 # --- Manage Utilities modal ---------------------------------------------------------
+from dnmtools import manage_utils, screen_overlay  # noqa: E402
 for o in bpy.context.view_layer.objects:
     o.select_set(False)
 bpy.context.view_layer.objects.active = base
@@ -289,36 +290,29 @@ ctx.mode = "OBJECT"
 ctx.evaluated_depsgraph_get = bpy.context.evaluated_depsgraph_get
 bool_b.show_viewport = False
 fade_prefs = types.SimpleNamespace(utility_preview_mode="SILHOUETTE", utility_fade=True, utility_fade_distance=0.3, utility_fade_min=0.1)
-original_get_prefs = operators.get_prefs
-operators.get_prefs = lambda: fade_prefs
+original_get_prefs = manage_utils.get_prefs
+manage_utils.get_prefs = lambda: fade_prefs
 op = fake_operator(operators.VIEW3D_OT_OverlayManageUtils)
 r = op.invoke(ctx, event("MOUSEMOVE", 500, 400))
-operators.get_prefs = original_get_prefs
-first = op._previews[op.active_obj.name]
+manage_utils.get_prefs = original_get_prefs
+first = op._preview(ctx, op.active_row)
 check(first.weights is not None and 0.1 - 1e-6 <= float(first.weights.min()) and float(first.weights.max()) <= 1.0 + 1e-6, "manage: distance fade weights computed for the preview")
 check(r == {"RUNNING_MODAL"} and op.active_obj is not None, "manage: invoke shows the first utility right away")
-from dnmtools import screen_overlay  # noqa: E402
-icons = screen_overlay._state["line_icons"]
-check(icons == [[("BOOLEAN_DIFFERENCE", True)], [("BOOLEAN_DIFFERENCE", False)], [("NODES", True)], [("MIRROR", True)]], f"manage: modifier icons per utility {icons}")
-check(screen_overlay._state["line_dim"] == [False, True, False, False], "manage: utility of a disabled modifier is dimmed")
-from dnmtools import utility_icons  # noqa: E402
-from dnmtools.dnmt_draw import prims  # noqa: E402
-shapes_ok, badges = True, []
-for kind in ("BOOLEAN_UNION", "BOOLEAN_DIFFERENCE", "BOOLEAN_INTERSECT", "MIRROR", "ARRAY", "NODES", "LATTICE", "CURVE", "SHRINKWRAP", "HOOK"):
-    for enabled in (True, False):
-        b = prims.Batches()
-        badge = utility_icons.add_icon(b, kind, 10, 10, 14, (1, 1, 1, 1), enabled)
-        verts = [v for _, group in b.groups for v in group]
-        shapes_ok &= bool(verts) and len(verts) % 3 == 0 and all(7 <= x <= 27 and 7 <= y <= 27 for x, y in verts)
-        shapes_ok &= enabled or any(abs(key[3] - utility_icons.DIM_ALPHA) < 1e-3 for key, _ in b.groups)
-        if badge and enabled:
-            badges.append(badge[0])
-check(shapes_ok and badges == ["Sw", "Hk"], f"icons: every kind draws inside its box, dimmed when off, badges {badges}")
-check(op.active_obj.name in op._previews, "manage: preview cached for the first utility")
+rows = screen_overlay._state["rows"]
+check([row["text"] for row in rows] == ["cut_a", "cut_b", "mirror_obj", "gn_obj"], f"manage: rows in modifier stack order {[row['text'] for row in rows]}")
+check([row["icon"] for row in rows] == ["MOD_BOOLEAN", "MOD_BOOLEAN", "MOD_MIRROR", "GEOMETRY_NODES"], f"manage: Blender modifier icons {[row['icon'] for row in rows]}")
+check([row["dim"] for row in rows] == [False, True, False, False] and "hidden" in rows[1]["flags"], "manage: utility of a disabled modifier is dimmed and flagged")
+from dnmtools import hud_assets  # noqa: E402
+atlas = hud_assets.atlas_pixels()
+check(atlas is not None and atlas[0] >= 50 and atlas[2].shape == (atlas[0] * atlas[1], atlas[1], 4), "icons: atlas of Blender modifier icons loads")
+check(all(hud_assets.has_icon(row["icon"]) for row in rows), "icons: every row icon is in the atlas")
+check(float(atlas[2][..., 3].max()) > 0.9, "icons: atlas has opaque pixels")
+check(hud_assets.FONT_PATH.exists() and hud_assets.FONT_PATH.stat().st_size < 50000, "glyphs: bundled symbol font subset")
 op.modal(ctx, event("WHEELDOWNMOUSE", 500, 400, "PRESS"))
 op.modal(ctx, event("WHEELDOWNMOUSE", 500, 400, "PRESS"))
 check(len(op._previews) == 3 and op._active_index == 2, f"manage: wheel steps, previews {len(op._previews)}")
-check(op._previews["gn_obj"].weights is None and op._previews["cut_b"].weights is not None, "manage: distance fade only for boolean cutters")
+check(op._previews[("mirror_obj", base.name)].weights is None and op._previews[("cut_b", base.name)].weights is not None, "manage: distance fade only for boolean cutters")
+check(base.modifiers.active == mirror, "manage: the row's modifier becomes active")
 op.modal(ctx, event("WHEELUPMOUSE", 500, 400, "PRESS"))
 check(len(op._previews) == 3, "manage: going back reuses the cache")
 modes = []
@@ -328,8 +322,8 @@ for _ in range(3):
 check(modes == ["FACES", "WIRE", "SILHOUETTE"], f"manage: V cycles preview modes {modes}")
 
 
-def key(kind, text="", ctrl=False):
-    e = event(kind, 500, 400, "PRESS")
+def key(kind, text="", ctrl=False, shift=False):
+    e = event(kind, 500, 400, "PRESS", shift=shift)
     e.unicode, e.ctrl = text, ctrl
     return e
 
@@ -342,18 +336,22 @@ check(bool_b.solver == solvers[(solvers.index(start) + 1) % len(solvers)] and op
 op.modal(ctx, key("T")); op.modal(ctx, key("T"))
 check(bool_b.solver == start and solvers == ["FLOAT", "EXACT", "MANIFOLD"], f"manage: T comes back round {solvers}")
 op.modal(ctx, key("R"))
-check(op._rename == "cut_b", "manage: R starts renaming with the current name")
+check(op._rename == {"text": "cut_b", "cursor": 5}, "manage: R starts renaming in the row")
+row = screen_overlay._state["rows"][1]
+check(row["cursor"] == 5 and row["text"] == "cut_b", "manage: the row shows the text with a cursor")
 op.modal(ctx, key("BACK_SPACE", ctrl=True))
-for ch in "D_Hole":
+for ch in "D_Hle":
     op.modal(ctx, key(ch.upper() if ch.isalpha() else ch, ch))
-check(op.modal(ctx, key("WHEELDOWNMOUSE")) == {"RUNNING_MODAL"} and op._rename == "D_Hole", "manage: typing, wheel ignored while renaming")
+op.modal(ctx, key("LEFT_ARROW")); op.modal(ctx, key("LEFT_ARROW"))
+op.modal(ctx, key("O", "o"))
+check(op.modal(ctx, key("WHEELDOWNMOUSE")) == {"RUNNING_MODAL"} and op._rename["text"] == "D_Hole", f"manage: typing at the cursor, wheel ignored ({op._rename})")
 op.modal(ctx, key("RET"))
 check(cutters["cut_b"].name == "D_Hole" and bool_b.name == "D_Hole" and op._rename is None, f"manage: boolean renamed with prefix, modifier too ({cutters['cut_b'].name}, {bool_b.name})")
-check("D_Hole" in screen_overlay._state["lines"] and "D_Hole" in op._previews, "manage: list and preview cache follow the rename")
+check("D_Hole" in [r["text"] for r in screen_overlay._state["rows"]] and ("D_Hole", base.name) in op._previews, "manage: rows and preview cache follow the rename")
 bool_b.operation = "UNION"
 op.modal(ctx, key("R")); op.modal(ctx, key("RET"))
 check(cutters["cut_b"].name == "U_Hole" and bool_b.name == "U_Hole", f"manage: prefix follows the operation ({cutters['cut_b'].name})")
-op.modal(ctx, key("WHEELDOWNMOUSE"))
+op.modal(ctx, key("WHEELDOWNMOUSE")); op.modal(ctx, key("WHEELDOWNMOUSE"))
 op.modal(ctx, key("R")); op.modal(ctx, key("X", "x")); op.modal(ctx, key("ESC"))
 check(cutters["gn_obj"].name == "gn_obj" and op._rename is None, "manage: Esc leaves renaming without changes")
 op.modal(ctx, key("R")); op.modal(ctx, key("X", "x")); op.modal(ctx, key("RET"))

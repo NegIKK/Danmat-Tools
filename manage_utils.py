@@ -1,0 +1,447 @@
+"""Manage Utilities: modal tree of the active object's utilities.
+
+Rows are modifiers that reference objects, in stack order (``utility_tree``). The path from
+the root to the current level is open, other branches are folded; the wheel moves on the
+current level, Tab goes into the row's own utilities, Shift+Tab one level up.
+"""
+
+import time
+
+import bpy
+
+from . import hud_assets
+from . import main_tools
+from . import screen_overlay
+from . import utility_tree
+from .dnmt_draw import meshview
+from .preferences import get_prefs
+
+
+class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
+    bl_idname = "object.overlay_manage_utils"
+    bl_label = "Manage Utilities"
+    bl_description = ("Scroll active object utilities and manage.\n"
+                      "Tab / Shift+Tab - into a utility's own utilities / up, R - rename in the row, "
+                      "T - boolean solver, X - remove the modifier, Shift+X - delete with its subtree, "
+                      "P - print offset, U - make the mesh unique")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    FADE_SECONDS = 0.15
+
+    @classmethod
+    def poll(cls, context):
+        return context.mode == 'OBJECT' and context.active_object is not None
+
+    # -- setup -----------------------------------------------------------------------
+    def invoke(self, context, event):
+        obj = context.active_object
+        self._exclude_mirror = getattr(context.scene.danmat_tools_props, 'exclude_mirror', False)
+        self._root = obj
+        self._initial_active = obj
+        self._path = []                 # rows entered with Tab
+        self._levels = [[utility_tree.rows(obj, self._exclude_mirror), 0]]
+        self._rename = None             # {'text', 'cursor'} while renaming in the row
+        self._confirm = None            # Shift+X plan waiting for confirmation
+        self._edited = False            # any change -> finish with an undo step
+        if not self._levels[0][0]:
+            self.report({'WARNING'}, "No Utilities")
+            return {'CANCELLED'}
+
+        prefs = get_prefs()
+        self._mode = prefs.utility_preview_mode if prefs else 'SILHOUETTE'
+        self._fade_prefs = None
+        if prefs is not None and prefs.utility_fade:
+            self._fade_prefs = (prefs.utility_fade_distance, prefs.utility_fade_min)
+        self._fields = {}
+        self._previews = {}
+        self._area = context.area
+        self._context_depsgraph = context.evaluated_depsgraph_get
+        self._fade_start = 0.0
+        self._timer = None
+        self.active_obj = None
+        self.active_row = None
+
+        bpy.ops.object.select_all(action='DESELECT')
+
+        screen_overlay.clear()
+        screen_overlay.show()
+        screen_overlay.set_position(event.mouse_region_x, event.mouse_region_y)
+
+        self._draw_handler = bpy.types.SpaceView3D.draw_handler_add(screen_overlay.draw, (), 'WINDOW', 'POST_PIXEL')
+        self._view_handler = bpy.types.SpaceView3D.draw_handler_add(self._draw_preview, (), 'WINDOW', 'POST_VIEW')
+        self._set_index(context, 0)
+
+        context.window_manager.modal_handler_add(self)
+        return {'RUNNING_MODAL'}
+
+    # -- tree state ------------------------------------------------------------------
+    @property
+    def _host(self):
+        return self._path[-1].obj if self._path else self._root
+
+    @property
+    def _level(self):
+        return self._levels[-1]
+
+    @property
+    def _active_index(self):
+        return self._level[1]
+
+    @property
+    def _items(self):
+        """Objects of the current level (one per row)."""
+        return [row.obj for row in self._level[0]]
+
+    def _skip(self, depth):
+        """Objects that may not appear below ``depth`` (root + path): no cycles."""
+        return {self._root, *(row.obj for row in self._path[:depth])}
+
+    def _rows_of(self, obj, depth):
+        return utility_tree.rows(obj, self._exclude_mirror, self._skip(depth))
+
+    def _reload_level(self):
+        rows = utility_tree.rows(self._host, self._exclude_mirror, self._skip(len(self._path)))
+        self._level[0] = rows
+        self._level[1] = min(self._level[1], max(0, len(rows) - 1))
+
+    def _refresh(self):
+        out = []
+        current = len(self._levels) - 1
+
+        def add(level, depth):
+            rows, index = self._levels[level]
+            for k, row in enumerate(rows):
+                expanded = level < len(self._path) and row == self._path[level]
+                editing = self._rename is not None and level == current and k == index
+                flags = []
+                if utility_tree.is_proxy(row.obj):
+                    flags.append("proxy")
+                if utility_tree.has_print_offset(row.obj):
+                    flags.append("print")
+                if not row.mod.show_viewport:
+                    flags.append("hidden")
+                if editing:
+                    text, prefix = self._rename["text"], self._rename_prefix(row)
+                else:
+                    text, prefix = row.obj.name, ""
+                out.append({
+                    "depth": depth,
+                    "text": text,
+                    "prefix": prefix,
+                    "icon": hud_assets.icon_name(row.mod),
+                    "dim": not row.mod.show_viewport,
+                    "active": level == current and k == index,
+                    "current": level == current,
+                    "marker": "open" if expanded else ("children" if self._rows_of(row.obj, level + 1) else None),
+                    "flags": flags,
+                    "cursor": self._rename["cursor"] if editing else None,
+                })
+                if expanded:
+                    add(level + 1, depth + 1)
+
+        add(0, 0)
+        screen_overlay.set_rows(out)
+        self._update_description()
+
+    def _rename_prefix(self, row):
+        return main_tools.boolean_prefix(main_tools.modifiers_using(row.host, row.obj, self._exclude_mirror))
+
+    def _update_description(self):
+        names = [self._root.name] + [row.obj.name for row in self._path]
+        if self._confirm is not None:
+            screen_overlay.set_header("Delete with the whole subtree?")
+            screen_overlay.set_description(utility_tree.describe_plan(self._confirm)
+                                           + ["Shift+X / Enter - delete   Esc / RMB - keep"])
+            return
+        if self._rename is not None:
+            screen_overlay.set_header("Rename")
+            screen_overlay.set_description(["Enter / LMB - apply   Esc / RMB - back",
+                                            "Arrows / Home / End - cursor   Ctrl+Backspace - clear"])
+            return
+        screen_overlay.set_header(" › ".join(names))
+        row = self.active_row
+        lines = ["Wheel - navigate   Tab - into   Shift+Tab - up   LMB - confirm",
+                 f"V - preview: {meshview.MODE_LABELS[self._mode]}   R - rename"
+                 + (f"   T - solver: {row.mod.solver.title()}" if row is not None and row.mod.type == 'BOOLEAN' else ""),
+                 "X - remove modifier   Shift+X - delete with subtree",
+                 "P - print offset" + ("   U - make unique" if row is not None and row.obj.data is not None
+                                        and getattr(row.obj.data, "users", 1) > 1 else "")]
+        screen_overlay.set_description(lines)
+
+    # -- preview ---------------------------------------------------------------------
+    def _field(self, host):
+        field = self._fields.get(host.name)
+        if field is None and self._fade_prefs is not None:
+            distance, floor = self._fade_prefs
+            surface = meshview.SurfaceDistance(host, self._context_depsgraph())
+            field = self._fields[host.name] = (surface, distance * max(surface.size, 1e-6), floor)
+        return field
+
+    def _preview(self, context, row):
+        key = (row.obj.name, row.host.name)
+        preview = self._previews.get(key)
+        if preview is None:
+            preview = meshview.MeshPreview(row.obj, context.evaluated_depsgraph_get())
+            # distance fade only for boolean cutters: they sit in / on the object
+            if row.mod.type == 'BOOLEAN':
+                field = self._field(row.host)
+                if field is not None:
+                    surface, falloff, floor = field
+                    preview.set_fade(surface.distances(preview.coords), falloff, floor)
+            self._previews[key] = preview
+        return preview
+
+    def _set_index(self, context, index):
+        rows = self._level[0]
+        if not rows:
+            self.active_row = self.active_obj = None
+            self._refresh()
+            return
+        self._level[1] = index % len(rows)
+        self.active_row = rows[self._level[1]]
+        self.active_obj = self.active_row.obj
+        try:
+            self.active_row.host.modifiers.active = self.active_row.mod
+        except Exception:
+            pass
+        self._preview(context, self.active_row)
+        self._refresh()
+        self._start_fade()
+
+    def _start_fade(self):
+        self._fade_start = time.monotonic()
+        if self._timer is None:
+            self._timer = self._fade_tick
+            bpy.app.timers.register(self._timer, first_interval=0.0)
+
+    def _fade_tick(self):
+        if self._area is not None:
+            try:
+                self._area.tag_redraw()
+            except Exception:
+                pass
+        if time.monotonic() - self._fade_start > self.FADE_SECONDS:
+            self._timer = None
+            return None
+        return 1.0 / 60.0
+
+    def _draw_preview(self):
+        context = bpy.context
+        if context.area != self._area or self.active_row is None:
+            return
+        try:
+            preview = self._previews.get((self.active_row.obj.name, self.active_row.host.name))
+        except ReferenceError:
+            return
+        if preview is None:
+            return
+        alpha = min(1.0, (time.monotonic() - self._fade_start) / self.FADE_SECONDS)
+        preview.draw(context, self._mode, alpha=0.25 + 0.75 * alpha)
+
+    # -- modal -----------------------------------------------------------------------
+    def modal(self, context, event):
+        if event.type == 'MOUSEMOVE':
+            screen_overlay.set_position(event.mouse_region_x, event.mouse_region_y)
+            context.area.tag_redraw()
+
+        if self._rename is not None:
+            return self._modal_rename(context, event)
+        if self._confirm is not None:
+            return self._modal_confirm(context, event)
+
+        if event.value != 'PRESS':
+            return {'PASS_THROUGH'}
+        plain = not (event.ctrl or event.alt or event.shift)
+        handled = True
+
+        if event.type == 'R' and plain:
+            name = self.active_obj.name
+            if any(mod.type == 'BOOLEAN' for mod in main_tools.modifiers_using(self.active_row.host, self.active_obj, self._exclude_mirror)):
+                name = main_tools.strip_boolean_prefix(name)
+            self._rename = {"text": name, "cursor": len(name)}
+            self._refresh()
+        elif event.type == 'T' and plain:
+            if main_tools.cycle_boolean_solver([self.active_row.mod]) is None:
+                self.report({'INFO'}, "Not a boolean")
+            else:
+                self._edited = True
+                self._refresh()
+        elif event.type == 'TAB' and not (event.ctrl or event.alt):
+            if event.shift:
+                self._level_up(context)
+            else:
+                self._level_down(context)
+        elif event.type in {'WHEELUPMOUSE', 'WHEELDOWNMOUSE'} and not (event.ctrl or event.alt):
+            self._set_index(context, self._active_index + (-1 if event.type == 'WHEELUPMOUSE' else 1))
+        elif event.type == 'V' and plain:
+            self._mode = meshview.next_mode(self._mode)
+            self._refresh()
+        elif event.type == 'X' and not (event.ctrl or event.alt):
+            if event.shift:
+                self._confirm = utility_tree.plan_delete(self.active_row)
+                self._refresh()
+            else:
+                self._remove_active(context)
+                if not self._levels[0][0]:
+                    self.finish(context)
+                    return {'FINISHED'}
+        elif event.type == 'P' and plain:
+            settings = getattr(context.scene, "dnmt_mods", None)
+            value = settings.print_offset if settings is not None else 0.0001
+            utility_tree.toggle_print_offset(self.active_obj, value)
+            self._forget_preview(self.active_obj)
+            self._edited = True
+            self._set_index(context, self._active_index)
+        elif event.type == 'U' and plain:
+            if utility_tree.make_unique(self.active_obj):
+                self._edited = True
+                self.report({'INFO'}, f"{self.active_obj.name}: own mesh")
+                self._refresh()
+        elif event.type == 'LEFTMOUSE':
+            for obj in self._items:
+                obj.hide_set(obj is not self.active_obj)
+            self.active_obj.select_set(True)
+            self.finish(context)
+            return {'FINISHED'}
+        elif event.type in {'ESC', 'RIGHTMOUSE'}:
+            for level in self._levels:
+                for row in level[0]:
+                    row.obj.hide_set(True)
+            self.finish(context, cancelled=True)
+            # changes stay: keep them in one undo step
+            return {'FINISHED'} if self._edited else {'CANCELLED'}
+        else:
+            handled = False
+
+        if handled:
+            context.area.tag_redraw()
+            return {'RUNNING_MODAL'}
+        return {'PASS_THROUGH'}
+
+    def _level_down(self, context):
+        depth = len(self._path) + 1
+        sub = utility_tree.rows(self.active_obj, self._exclude_mirror, self._skip(depth - 1) | {self.active_obj})
+        if not sub:
+            self.report({'INFO'}, "No utilities inside")
+            return
+        self._path.append(self.active_row)
+        self._levels.append([sub, 0])
+        self._set_index(context, 0)
+
+    def _level_up(self, context):
+        if not self._path:
+            return
+        row = self._path.pop()
+        self._levels.pop()
+        self._reload_level()
+        rows = self._level[0]
+        self._set_index(context, rows.index(row) if row in rows else self._active_index)
+
+    def _forget_preview(self, obj):
+        for key in [k for k in self._previews if k[0] == obj.name]:
+            del self._previews[key]
+
+    def _remove_active(self, context):
+        row = self.active_row
+        self._forget_preview(row.obj)
+        result = utility_tree.remove_row(row)
+        self._edited = True
+        self.report({'INFO'}, f"Modifier removed, object {result}")
+        self._after_change(context)
+
+    def _after_change(self, context):
+        """Rows changed: reload the current level, climb up while it is empty."""
+        self._reload_level()
+        while not self._level[0] and self._path:
+            self._path.pop()
+            self._levels.pop()
+            self._reload_level()
+        self.active_row = None
+        self._set_index(context, self._active_index)
+
+    def _modal_confirm(self, context, event):
+        if event.value != 'PRESS' or event.type in {'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE', 'TIMER'}:
+            return {'RUNNING_MODAL'} if event.type not in {'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE', 'TIMER'} else {'PASS_THROUGH'}
+        if (event.type == 'X' and event.shift) or event.type in {'RET', 'NUMPAD_ENTER'}:
+            plan, self._confirm = self._confirm, None
+            for obj in plan['objects']:
+                self._forget_preview(obj)
+            utility_tree.apply_delete(plan)
+            self._edited = True
+            self._after_change(context)
+            if not self._levels[0][0]:
+                self.finish(context)
+                return {'FINISHED'}
+        elif event.type in {'ESC', 'RIGHTMOUSE'}:
+            self._confirm = None
+            self._refresh()
+        context.area.tag_redraw()
+        return {'RUNNING_MODAL'}
+
+    def _modal_rename(self, context, event):
+        if event.type in {'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE', 'TIMER'} or event.type.startswith('NDOF') or event.type == 'MIDDLEMOUSE':
+            return {'PASS_THROUGH'}
+        if event.value != 'PRESS':
+            return {'RUNNING_MODAL'}
+        state = self._rename
+        text, cursor = state["text"], state["cursor"]
+        if event.type in {'RET', 'NUMPAD_ENTER', 'LEFTMOUSE'}:
+            row = self.active_row
+            old = row.obj.name
+            new = main_tools.rename_utility(row.host, row.obj, text, self._exclude_mirror)
+            if new is not None and new != old:
+                self._edited = True
+                for key in [k for k in self._previews if k[0] == old]:
+                    self._previews[(new, key[1])] = self._previews.pop(key)
+            self._rename = None
+        elif event.type in {'ESC', 'RIGHTMOUSE'}:
+            self._rename = None
+        elif event.type == 'BACK_SPACE':
+            if event.ctrl:
+                text, cursor = "", 0
+            elif cursor > 0:
+                text, cursor = text[:cursor - 1] + text[cursor:], cursor - 1
+        elif event.type == 'DEL':
+            text = text[:cursor] + text[cursor + 1:]
+        elif event.type == 'LEFT_ARROW':
+            cursor = max(0, cursor - 1)
+        elif event.type == 'RIGHT_ARROW':
+            cursor = min(len(text), cursor + 1)
+        elif event.type == 'HOME':
+            cursor = 0
+        elif event.type == 'END':
+            cursor = len(text)
+        elif event.type == 'V' and event.ctrl:
+            clip = context.window_manager.clipboard
+            paste = clip.splitlines()[0] if clip else ""
+            text, cursor = text[:cursor] + paste + text[cursor:], cursor + len(paste)
+        else:
+            typed = getattr(event, "unicode", "")
+            if typed and typed.isprintable() and not event.ctrl and not event.alt:
+                text, cursor = text[:cursor] + typed + text[cursor:], cursor + len(typed)
+        if self._rename is not None:
+            self._rename = {"text": text, "cursor": cursor}
+        self._refresh()
+        context.area.tag_redraw()
+        return {'RUNNING_MODAL'}
+
+    def finish(self, context, cancelled=False):
+        for name in ("_draw_handler", "_view_handler"):
+            handler = getattr(self, name, None)
+            if handler is not None:
+                bpy.types.SpaceView3D.draw_handler_remove(handler, 'WINDOW')
+                setattr(self, name, None)
+        if self._timer is not None and bpy.app.timers.is_registered(self._timer):
+            bpy.app.timers.unregister(self._timer)
+        self._timer = None
+        self._previews.clear()
+        self._fields.clear()
+        screen_overlay.clear()
+
+        if cancelled and self._initial_active:
+            bpy.ops.object.select_all(action='DESELECT')
+            self._initial_active.select_set(True)
+            context.view_layer.objects.active = self._initial_active
+
+        if context.area:
+            context.area.tag_redraw()

@@ -2,6 +2,7 @@ import fnmatch
 
 import bpy
 
+from . import hud_glyphs
 from . import theme
 
 
@@ -115,6 +116,13 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
         default='WIRE',
     ) # type: ignore
 
+    hud_glyph_set: bpy.props.EnumProperty(
+        name="HUD Glyphs",
+        description="Nerd Font glyph set for the Manage Utilities tree (markers, proxy, print offset, hidden)",
+        items=hud_glyphs.enum_items(),
+        default='CODICONS',
+    ) # type: ignore
+
     utility_fade: bpy.props.BoolProperty(
         name="Fade by Distance",
         description="Utility preview gets more transparent further from the surface of the object being edited",
@@ -163,6 +171,7 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
             row.prop(self, prop + "_whitelist", toggle=True)
         box.prop(self, "utility_display")
         box.prop(self, "utility_preview_mode")
+        box.prop(self, "hud_glyph_set")
         row = box.row(align=True)
         row.prop(self, "utility_fade")
         sub = row.row(align=True)

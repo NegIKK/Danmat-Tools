@@ -1,0 +1,242 @@
+"""Utilities as a tree, for Manage Utilities.
+
+A row is a modifier of a host that references an object (Boolean cutter, Mirror object,
+Geometry Nodes input ...), in modifier stack order; an object in two modifiers gives two rows.
+A row's object can have utilities of its own: that is the next level of the tree.
+
+Removing:
+- ``remove_row`` (X): the modifier only; an object no longer used anywhere becomes a normal
+  object again (shown, textured, no prefix, unparented keeping transform), a proxy is deleted.
+- ``plan_delete`` / ``apply_delete`` (Shift+X): the object with its whole subtree: its own
+  utilities and proxies used by nothing else, every modifier in the file pointing at them,
+  meshes and the panel node group left without users. Ordinary children are reparented
+  keeping their world transform.
+"""
+
+from collections import namedtuple
+
+import bpy
+
+from . import main_tools
+
+Row = namedtuple("Row", "host mod obj")
+
+PROXY_KEY = "dnmt_proxy"
+# Modifiers where the object is optional: clear the pointer instead of removing the modifier.
+OPTIONAL_OBJECT = {'MIRROR', 'ARRAY', 'SIMPLE_DEFORM', 'DISPLACE', 'CAST', 'WAVE', 'NORMAL_EDIT', 'SCREW', 'UV_PROJECT'}
+
+
+# --- rows -----------------------------------------------------------------------------------
+
+def rows(host, exclude_mirror=False, skip=()):
+    """Rows of ``host`` in stack order; objects in ``skip`` (the path) are left out (no cycles)."""
+    out = []
+    for mod in main_tools.utility_modifiers(host, exclude_mirror):
+        for obj in sorted(main_tools.modifier_objects(mod), key=lambda o: o.name):
+            if obj is host or obj in skip:
+                continue
+            out.append(Row(host, mod, obj))
+    return out
+
+
+def has_children(obj, exclude_mirror=False, skip=()):
+    return bool(rows(obj, exclude_mirror, skip))
+
+
+def is_proxy(obj):
+    return bool(obj.get(PROXY_KEY))
+
+
+def has_print_offset(obj):
+    from .mods import print_offset
+
+    return print_offset.get_mod(obj) is not None
+
+
+# --- users ----------------------------------------------------------------------------------
+
+def users(obj):
+    """[(host, mod)] of every modifier in the file referencing ``obj``."""
+    found = []
+    for host in bpy.data.objects:
+        if host is obj:
+            continue
+        for mod in getattr(host, "modifiers", ()):
+            if obj in main_tools.modifier_objects(mod):
+                found.append((host, mod))
+    return found
+
+
+def _pointer_props(mod, obj):
+    return [p.identifier for p in mod.bl_rna.properties
+            if p.type == 'POINTER' and getattr(p.fixed_type, "identifier", "") == 'Object'
+            and getattr(mod, p.identifier, None) is obj]
+
+
+def detach(host, mod, obj):
+    """Stop ``mod`` using ``obj``: clear the pointer when the modifier works without it,
+    else remove the modifier. Returns 'cleared' or 'removed'."""
+    props = _pointer_props(mod, obj)
+    if mod.type in OPTIONAL_OBJECT and props:
+        for prop in props:
+            setattr(mod, prop, None)
+        return 'cleared'
+    _remove_modifier(host, mod)
+    return 'removed'
+
+
+def _remove_modifier(host, mod):
+    group = getattr(mod, "node_group", None) if mod.type == 'NODES' else None
+    host.modifiers.remove(mod)
+    _drop_group(group)
+
+
+def _drop_group(group):
+    from .bools import PANEL_GROUP
+
+    if group is not None and group.users == 0 and group.name.startswith(PANEL_GROUP) and not group.use_fake_user:
+        bpy.data.node_groups.remove(group)
+
+
+# --- X: remove the modifier ----------------------------------------------------------------
+
+def restore_object(obj, host=None):
+    """A former utility back to a normal object."""
+    from . import bools
+
+    obj.display_type = 'TEXTURED'
+    obj.hide_render = False
+    obj.visible_shadow = True
+    try:
+        obj.hide_set(False)
+    except RuntimeError:
+        pass
+    obj.name = bools.base_name(obj.name)
+    if obj.parent is not None and (host is None or obj.parent is host):
+        bools.parent_keep(obj, None)
+
+
+def remove_row(row):
+    """Remove the row's modifier; returns what happened to the object:
+    'kept' (used elsewhere), 'restored', 'deleted' (proxy)."""
+    host, mod, obj = row
+    _remove_modifier(host, mod)
+    if users(obj):
+        return 'kept'
+    if is_proxy(obj):
+        delete_objects([obj])
+        return 'deleted'
+    restore_object(obj, host)
+    return 'restored'
+
+
+# --- Shift+X: delete the subtree -----------------------------------------------------------
+
+def plan_delete(row):
+    """{'objects': [...], 'detach': [(host, mod, obj)], 'reparent': [(child, new parent)]}"""
+    doomed = []
+
+    def visit(obj):
+        if obj in doomed or obj is row.host:
+            return
+        doomed.append(obj)
+        for sub in rows(obj, skip={row.host, *doomed}):
+            visit(sub.obj)
+        for child in obj.children:
+            if is_proxy(child):
+                visit(child)
+
+    visit(row.obj)
+    # utilities still used outside the subtree stay
+    changed = True
+    while changed:
+        changed = False
+        for obj in doomed[1:]:
+            outside = [h for h, _m in users(obj) if h not in doomed]
+            if outside and not is_proxy(obj):
+                doomed.remove(obj)
+                changed = True
+    detach_list = []
+    for obj in doomed:
+        for host, mod in users(obj):
+            if host not in doomed:
+                detach_list.append((host, mod, obj))
+    reparent = []
+    for obj in doomed:
+        for child in obj.children:
+            if child not in doomed:
+                new_parent = obj.parent
+                while new_parent is not None and new_parent in doomed:
+                    new_parent = new_parent.parent
+                reparent.append((child, new_parent))
+    return {'objects': doomed, 'detach': detach_list, 'reparent': reparent}
+
+
+def describe_plan(plan, limit=8):
+    names = [o.name for o in plan['objects']]
+    lines = [f"Delete {len(names)} object(s): " + ", ".join(names[:limit]) + (" ..." if len(names) > limit else "")]
+    removed = sum(1 for _h, m, _o in plan['detach'] if m.type not in OPTIONAL_OBJECT)
+    cleared = len(plan['detach']) - removed
+    lines.append(f"{removed} modifier(s) removed" + (f", {cleared} cleared" if cleared else ""))
+    if plan['reparent']:
+        lines.append(f"{len(plan['reparent'])} child object(s) keep their place")
+    return lines
+
+
+def apply_delete(plan):
+    from . import bools
+
+    done = set()
+    for host, mod, obj in plan['detach']:
+        key = (host.name, mod.name)
+        if key in done or host.modifiers.get(mod.name) is None:
+            continue
+        if detach(host, mod, obj) == 'removed':
+            done.add(key)
+    for child, parent in plan['reparent']:
+        bools.parent_keep(child, parent)
+    delete_objects(plan['objects'])
+
+
+def delete_objects(objects):
+    """Delete objects and the meshes / curves they leave without users."""
+    datas = []
+    for obj in list(objects):
+        if obj.data is not None:
+            datas.append(obj.data)
+        bpy.data.objects.remove(obj, do_unlink=True)
+    for data in datas:
+        try:
+            if data.users == 0:
+                getattr(bpy.data, _data_collection(data)).remove(data)
+        except (ReferenceError, AttributeError, KeyError):
+            pass
+
+
+def _data_collection(data):
+    return {
+        bpy.types.Mesh: "meshes", bpy.types.Curve: "curves", bpy.types.Lattice: "lattices",
+        bpy.types.Armature: "armatures",
+    }.get(type(data), "meshes")
+
+
+# --- proxy tools ----------------------------------------------------------------------------
+
+def toggle_print_offset(obj, value):
+    """P: add / remove the print-offset Solidify. Returns True when it is on afterwards."""
+    from .mods import print_offset
+
+    mod = print_offset.get_mod(obj)
+    if mod is not None:
+        obj.modifiers.remove(mod)
+        return False
+    print_offset.ensure_mod(obj, value)
+    return True
+
+
+def make_unique(obj):
+    """U: own copy of a shared mesh. Returns True when it was shared."""
+    if obj.data is None or obj.data.users <= 1:
+        return False
+    obj.data = obj.data.copy()
+    return True
