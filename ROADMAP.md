@@ -186,3 +186,17 @@ Agreed spec (grill 2026-12-06):
 - [x] Blink of the mirrored side (`libs/hud/flash.py`: two blinks fading out in 0.8 s) after
   Mirror by Axis (faces of the evaluated mesh on the mirrored side of the mirror plane: bisect keeps
   +, Flip keeps -; mirror object respected; none when Shift removes an axis) and after Symmetrize.
+- [x] Weak spots fixed: Light Move copy deleted by hand left the original hidden (now recovered on the
+  next Light Move); repeating a boolean with the same cutter duplicated the modifier (skipped);
+  flat text (no Extrude) warned about.
+- [ ] Weak spots left (review 2026-12-06):
+  - Detach: modifiers added to a detached host shift the stored indices (restore may land one off);
+    a detached host shows no rows in Manage Utilities (its links are gone) - no hint yet.
+  - Panel depth is stored in object units: rescaling the host later changes the depth.
+  - Panel inward needs a closed host; flipped normals swap in / out.
+  - Added Faces: GN modifiers that rebuild the mesh (normalMagic Surface Insert, Remove Custom Normals)
+    drop the tags -> contact / silhouette for them and for modifiers before them; Array copies are not caught;
+    the first highlight of a heavy object blocks ~1 s without feedback.
+  - utility_tree.users() and modifier_objects() reflect over RNA for every object x modifier: slow in very
+    big scenes (X / Shift+X, Detach).
+  - Panel solver menu cannot be set from Python on Blender 5.1 (group default Exact).

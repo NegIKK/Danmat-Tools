@@ -553,14 +553,21 @@ class OBJECT_OT_dnmt_bool(bpy.types.Operator):
                 obj.select_set(True)
         if cutters[0].visible_get():
             context.view_layer.objects.active = cutters[0]
-        self.report({'INFO'}, f"{self.operation.title()}: {len(made['mods'])} modifier(s)")
+        notes = []
+        if made['skipped']:
+            notes.append(f"{len(made['skipped'])} already cut by the same object - skipped")
+        flat = [c.name for c in cutters if c.type == 'FONT' and c.data.extrude == 0.0 and c.data.bevel_depth == 0.0]
+        if flat:
+            notes.append("flat text (no Extrude) cuts nothing solid: " + ", ".join(flat))
+        self.report({'WARNING'} if flat else {'INFO'},
+                    f"{self.operation.title()}: {len(made['mods'])} modifier(s)" + ("; " + "; ".join(notes) if notes else ""))
         return {'FINISHED'}
 
 
 def bool_objects(hosts, cutters, operation, proxy=False, solver='EXACT', depth=0.02, raise_=False, print_offset=None):
     """Add ``operation`` of every cutter to every host. Returns what was made:
     {'mods': [(host, mod)], 'proxies': [...], 'slices': [...]}."""
-    made = {'mods': [], 'proxies': [], 'slices': []}
+    made = {'mods': [], 'proxies': [], 'slices': [], 'skipped': []}
     prefix = PREFIXES[operation]
     single_host = len(hosts) == 1
     for cutter in cutters:
@@ -575,6 +582,10 @@ def bool_objects(hosts, cutters, operation, proxy=False, solver='EXACT', depth=0
         if single_host:
             parent_keep(cutter, hosts[0])
         for host in hosts:
+            if not via_proxy and any(main_tools.modifier_objects(m) == {cutter} for m in host.modifiers
+                                     if m.type in {'BOOLEAN', 'NODES'}):
+                made['skipped'].append((host, cutter))      # already cut by it: no duplicate
+                continue
             used = cutter
             if via_proxy:
                 used = make_proxy(cutter)

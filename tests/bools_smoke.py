@@ -77,6 +77,11 @@ check(a.display_type == 'WIRE' and a.hide_render, "difference: cutter wire, hidd
 check((a.matrix_world.translation - Vector((1, 0, 0))).length < 1e-6, "difference: parenting keeps transform")
 check(a.select_get() and bpy.context.view_layer.objects.active in (a, b), "difference: cutters selected afterwards")
 
+select([host, a], host)
+before = len(host.modifiers)
+run(operation='DIFFERENCE')
+check(len(host.modifiers) == before, "repeat: the same cutter twice gives no duplicate modifier")
+
 # --- Alt: the active cuts every selected ---------------------------------------------------
 reset()
 p1, p2 = cube("P1", (0, 0, 0)), cube("P2", (3, 0, 0))

@@ -126,6 +126,11 @@ detach.finish_light_move(bpy.context, copy)
 check(abs(host.matrix_world.translation.y - start.y - 2.0) < 1e-5 and host.visible_get() and cutter.visible_get(), "light: original moved into place, shown")
 check(not any(o.name.endswith("_light") for o in bpy.data.objects) and not any(m.name.endswith("_light") for m in bpy.data.meshes), "light: no leftovers")
 
+# copy deleted by hand: the next Light Move shows the original again
+copy = detach.start_light_move(bpy.context, host)
+bpy.data.objects.remove(copy)
+check(not host.visible_get(), "light orphan: original hidden after the copy was deleted by hand")
+check(detach.recover_orphans() == 1 and host.visible_get() and cutter.visible_get() and "dnmt_light_hidden" not in host, "light orphan: recovered")
 addon.unregister()
 check(True, "unregister")
 print("\n%d failed" % len(FAILS))

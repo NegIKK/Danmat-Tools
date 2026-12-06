@@ -215,6 +215,7 @@ def start_light_move(context, obj):
     copy[LIGHT_KEY] = obj
     hidden = [o for o in [obj] + _descendants(obj) if o.visible_get()]
     copy["dnmt_light_hidden"] = [o.name for o in hidden]
+    obj["dnmt_light_hidden"] = [o.name for o in hidden]      # survives a copy deleted by hand
     for o in hidden:
         o.hide_set(True)
     for o in context.selected_objects:
@@ -230,6 +231,7 @@ def finish_light_move(context, copy):
     names = list(copy.get("dnmt_light_hidden", []))
     if obj is not None:
         obj.matrix_world = copy.matrix_world.copy()
+        obj.pop("dnmt_light_hidden", None)
     mesh = copy.data
     bpy.data.objects.remove(copy, do_unlink=True)
     if mesh is not None and mesh.users == 0:
@@ -249,6 +251,25 @@ def finish_light_move(context, copy):
     return obj
 
 
+def recover_orphans():
+    """Originals whose light copy was deleted by hand: show what was hidden. Returns how many."""
+    count = 0
+    for obj in bpy.data.objects:
+        names = obj.get("dnmt_light_hidden")
+        if names is None or light_copy_of(obj) is not None:
+            continue
+        for name in list(names):
+            other = bpy.data.objects.get(name)
+            if other is not None:
+                try:
+                    other.hide_set(False)
+                except RuntimeError:
+                    pass
+        del obj["dnmt_light_hidden"]
+        count += 1
+    return count
+
+
 class OBJECT_OT_dnmt_light_move(bpy.types.Operator):
     bl_idname = "object.dnmt_light_move"
     bl_label = "Light Move"
@@ -259,10 +280,14 @@ class OBJECT_OT_dnmt_light_move(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         obj = context.active_object
-        return context.mode == 'OBJECT' and obj is not None and (obj.type == 'MESH' or light_copy_of(obj) is not None)
+        return context.mode == 'OBJECT' and (obj is None or obj.type == 'MESH' or light_copy_of(obj) is not None)
 
     def execute(self, context):
+        if recover_orphans():
+            self.report({'INFO'}, "Shown again: objects of a light copy deleted by hand")
         obj = context.active_object
+        if obj is None:
+            return {'FINISHED'}
         copy = light_copy_of(obj)
         if copy is not None:
             finish_light_move(context, copy)
