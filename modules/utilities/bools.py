@@ -159,7 +159,7 @@ def set_gn_input(mod, name, value):
     return False
 
 
-PANEL_VERSION = 4                # bump to rebuild the node groups in old files
+PANEL_VERSION = 5                # bump to rebuild the node groups in old files
 SHELL_GROUP = "DNMT Panel Shell"
 
 
@@ -354,7 +354,7 @@ def _boolean_node(g, operation, solver):
 def panel_node_group():
     """Panel: host - (cutter & slab inside) or host + (cutter & slab outside), with the solver
     chosen on the modifier (one branch per solver; only the chosen one is evaluated).
-    Depth is in world units (divided by the object's mean scale)."""
+    Depth is in object units: add_modifier converts the world depth with the host's scale."""
     group, build = _new_group(PANEL_GROUP, PANEL_VERSION)
     _socket(group, "Geometry", 'INPUT', 'NodeSocketGeometry')
     _socket(group, "Cutter", 'INPUT', 'NodeSocketObject')
@@ -366,21 +366,11 @@ def panel_node_group():
         return group
     g = _Nodes(group)
     gin = g.n('NodeGroupInput')
-    # depth in object space: world depth / mean scale of the object
-    me = g.n('GeometryNodeSelfObject')
-    me_info = g.n('GeometryNodeObjectInfo', transform_space='ORIGINAL')
-    g.link(me.outputs[0], me_info.inputs['Object'])
-    scale_len = g.n('ShaderNodeVectorMath', operation='LENGTH')
-    g.link(me_info.outputs['Scale'], scale_len.inputs[0])
-    mean = g.n('ShaderNodeMath', operation='MULTIPLY')
-    mean.inputs[1].default_value = 3 ** -0.5
-    g.link(scale_len.outputs['Value'], mean.inputs[0])
-    safe = g.n('ShaderNodeMath', operation='MAXIMUM')
-    safe.inputs[1].default_value = 1e-6
-    g.link(mean.outputs[0], safe.inputs[0])
-    local = g.n('ShaderNodeMath', operation='DIVIDE')
+    # Depth is in object units (the operator converts from world units). No Self Object here:
+    # reading the own transform would re-evaluate the whole stack on every move of the host.
+    local = g.n('ShaderNodeMath', operation='MULTIPLY')
+    local.inputs[1].default_value = 1.0
     g.link(gin.outputs[2], local.inputs[0])
-    g.link(safe.outputs[0], local.inputs[1])
     sign = g.n('GeometryNodeSwitch', input_type='FLOAT')
     sign.inputs[1].default_value, sign.inputs[2].default_value = -1.0, 1.0
     g.link(gin.outputs[3], sign.inputs[0])
@@ -428,6 +418,12 @@ def panel_solver_name(solver):
     return {"EXACT": "Exact", "FLOAT": "Float", "MANIFOLD": "Manifold"}.get(str(solver).upper(), "Exact")
 
 
+def mean_scale(obj):
+    """World units per object unit (mean of the axes)."""
+    scale = obj.matrix_world.to_scale()
+    return max(1e-9, (abs(scale.x) + abs(scale.y) + abs(scale.z)) / 3.0)
+
+
 def default_solver():
     """Prefs Default Solver, Exact when this Blender has no such solver."""
     prefs = get_prefs()
@@ -440,7 +436,7 @@ def add_modifier(host, cutter, operation, name, solver, depth=0.02, raise_=False
         mod = host.modifiers.new(name, 'NODES')
         mod.node_group = panel_node_group()
         set_gn_input(mod, "Cutter", cutter)
-        set_gn_input(mod, "Depth", depth)
+        set_gn_input(mod, "Depth", depth / mean_scale(host))
         set_gn_input(mod, "Raise", raise_)
         try:
             set_gn_input(mod, "Solver", panel_solver_name(solver))

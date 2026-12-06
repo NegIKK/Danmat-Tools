@@ -44,6 +44,14 @@ class VIEW3D_PT_Main(VIEW3D_PT_DanmatPanel, bpy.types.Panel):
         col.operator(utility_ops.OBJECT_OT_ToggleUtilsVisibility.bl_idname)
         col.operator(utility_ops.VIEW3D_OT_OverlayManageUtils.bl_idname)
         col.separator()
+        from ..modules.utilities import detach
+        detached = any(detach.is_detached(scene, o) for o in context.selected_objects)
+        col.operator(detach.OBJECT_OT_dnmt_detach.bl_idname, text="Attach Utilities" if detached else "Detach Utilities",
+                     icon='LINKED' if detached else 'UNLINKED', depress=detached)
+        light = context.active_object is not None and detach.light_copy_of(context.active_object) is not None
+        col.operator(detach.OBJECT_OT_dnmt_light_move.bl_idname, text="Finish Light Move" if light else "Light Move",
+                     icon='CHECKMARK' if light else 'GHOST_ENABLED', depress=light)
+        col.separator()
         col.prop(scene.danmat_tools_props, "set_selected_util_obj_active")
         col.prop(scene.danmat_tools_props, "exclude_mirror")
         # col.operator(operators.VIEW3D_OT_ToggleFlippedFaces.bl_idname)

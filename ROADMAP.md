@@ -155,3 +155,13 @@ Agreed spec (grill 2026-12-06):
 - [x] Panel solver on the modifier (menu Exact / Float / Manifold, one branch per solver, lazy);
   prefs Default Solver = Manifold for booleans and panels (Exact where Manifold is missing).
   Blender 5.1: menu values are not settable from Python -> the group default (Exact).
+- [x] Detach Utilities (N-panel toggle): cutters (and everything parented under a chosen object)
+  get their pointer cleared in every modifier using them; a chosen host's object-using utility
+  modifiers are removed with a snapshot (`libs/modifier_state.py`) and rebuilt exactly on Attach
+  (values, GN inputs, place in the stack, pinned modifiers respected). Measured on Debug.blend:
+  moving a cutter 4.8 s -> 0 re-evaluations, moving the host 5.7 s -> 0.19 s. Why not show_viewport:
+  a disabled modifier, a Boolean without object and Object Info (Relative) keep the dependency.
+- [x] Panel no longer reads its own transform (Self Object re-evaluated the stack on every host
+  move): depth stored in object units, converted from world units on creation. Panel v5.
+- [x] Light Move (N-panel toggle): applied copy stands in, original + children hidden; again:
+  original takes the copy's place.
