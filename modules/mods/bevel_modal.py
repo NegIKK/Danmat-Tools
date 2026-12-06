@@ -42,13 +42,23 @@ def edit_objects(context):
     return objects if context.mode == "EDIT_MESH" else []
 
 
-def analyse(objects):
-    """[(obj, selected, membership)] and the set of touched bevels over all objects."""
+def select_domain(context):
+    """POINT in vertex-only select mode (vertex bevel), else EDGE."""
+    try:
+        mode = tuple(context.tool_settings.mesh_select_mode)
+    except Exception:
+        mode = tuple(bpy.context.tool_settings.mesh_select_mode)
+    return "POINT" if mode == (True, False, False) else "EDGE"
+
+
+def analyse(objects, domain="EDGE"):
+    """[(obj, selected, membership)] and the set of touched bevels over all objects - bevels
+    of ``domain`` only (edges, or vertices in vertex select mode)."""
     rows = []
     touched = set()
     for obj in objects:
-        selected = bevel_data.selected_edges(obj)
-        members = bevel_data.membership(obj)
+        selected = bevel_data.selected_items(obj, domain)
+        members = {n: m for n, m in bevel_data.membership(obj).items() if bevel_data.domain_of(obj, n) == domain}
         hit, _empty = pure.classify(selected, members)
         touched.update(hit)
         rows.append((obj, selected, members))
@@ -118,9 +128,10 @@ class DNMTMODS_OT_bevel(bpy.types.Operator):
             return self._start(context, event, name)
 
         objects = edit_objects(context)
-        rows, touched = analyse(objects)
+        domain = select_domain(context)
+        rows, touched = analyse(objects, domain)
         if not any(selected for _obj, selected, _m in rows):
-            self.report({"INFO"}, "Select edges first")
+            self.report({"INFO"}, "Select vertices first" if domain == "POINT" else "Select edges first")
             return {"CANCELLED"}
 
         target = self.target
@@ -145,7 +156,8 @@ class DNMTMODS_OT_bevel(bpy.types.Operator):
             for obj, selected, members in rows:
                 _hit, empty = pure.classify(selected, members)
                 plan.append((obj, empty))
-        self.change = bevel_data.assign(plan, name, params, smoothing=scene.dnmt_mods.auto_smooth)
+        self.change = bevel_data.assign(plan, name, params, smoothing=scene.dnmt_mods.auto_smooth,
+                                        domain=domain if target == "NEW" else None)
         bevel_view.invalidate()
         return self._start(context, event, name)
 

@@ -76,8 +76,12 @@ def _compute(obj):
         bm.from_mesh(obj.data)
     try:
         bm.edges.ensure_lookup_table()
+        bm.verts.ensure_lookup_table()
         for name, edges in members.items():
             if not edges:
+                continue
+            if bevel_data.domain_of(obj, name) == "POINT":
+                entry["bevels"][name] = _vertex_entry(bm, edges)
                 continue
             edge_list = [bm.edges[i] for i in sorted(edges) if i < len(bm.edges)]
             if not edge_list:
@@ -103,6 +107,38 @@ def _compute(obj):
         if owned is not None:
             owned.free()
     return entry
+
+
+def _vertex_entry(bm, indices):
+    """Dots and highlight of a vertex bevel: one dot per connected group of its vertices
+    (the vertex nearest the group's middle), short strokes along the edges of every vertex."""
+    verts = [bm.verts[i] for i in sorted(indices) if i < len(bm.verts)]
+    members = {v.index for v in verts}
+    seen, anchors = set(), []
+    for start in verts:
+        if start.index in seen:
+            continue
+        group, todo = [], [start]
+        seen.add(start.index)
+        while todo:
+            vert = todo.pop()
+            group.append(vert)
+            for edge in vert.link_edges:
+                other = edge.other_vert(vert)
+                if other.index in members and other.index not in seen:
+                    seen.add(other.index)
+                    todo.append(other)
+        centre = sum((v.co for v in group), Vector()) / len(group)
+        anchor = min(group, key=lambda v: (v.co - centre).length)
+        normal = anchor.normal.copy()
+        anchors.append((anchor.co.copy(), normal.normalized() if normal.length > 1e-9 else Vector()))
+    segments = []
+    for vert in verts:
+        for edge in vert.link_edges:
+            other = edge.other_vert(vert)
+            segments.append(vert.co.copy())
+            segments.append(vert.co.lerp(other.co, 0.25))
+    return {"anchors": anchors, "segments": segments}
 
 
 def get(obj):

@@ -69,10 +69,14 @@ class DNMTMODS_OT_bevel_select(bpy.types.Operator):
 
     def execute(self, context):
         total = 0
+        vertex_bevel = False
         for obj in bevel_modal.edit_objects(context):
-            edges = bevel_data.membership(obj, [self.name]).get(self.name, set())
+            items = bevel_data.membership(obj, [self.name]).get(self.name, set())
+            on_points = bevel_data.domain_of(obj, self.name) == "POINT"
+            vertex_bevel = vertex_bevel or (on_points and bool(items))
             bm = bmesh.from_edit_mesh(obj.data)
-            bm.edges.ensure_lookup_table()
+            elements = bm.verts if on_points else bm.edges
+            elements.ensure_lookup_table()
             if not self.extend:
                 for face in bm.faces:
                     face.select = False
@@ -80,13 +84,16 @@ class DNMTMODS_OT_bevel_select(bpy.types.Operator):
                     edge.select = False
                 for vert in bm.verts:
                     vert.select = False
-            for index in edges:
-                bm.edges[index].select = True
+            for index in items:
+                elements[index].select = True
             bm.select_flush_mode()
             bmesh.update_edit_mesh(obj.data, loop_triangles=False, destructive=False)
-            total += len(edges)
-        if "EDGE" not in context.tool_settings.mesh_select_mode[:] and total:
-            context.tool_settings.mesh_select_mode = (False, True, False)
+            total += len(items)
+        if total:
+            if vertex_bevel:
+                context.tool_settings.mesh_select_mode = (True, False, False)
+            elif "EDGE" not in context.tool_settings.mesh_select_mode[:]:
+                context.tool_settings.mesh_select_mode = (False, True, False)
         return {"FINISHED"}
 
 

@@ -208,6 +208,55 @@ def run():
     check(abs(print_offset.get_mod(a).thickness - 0.0005) < 1e-9, "selected scope writes selected")
     check(bpy.ops.dnmt_mods.print_remove() == {"FINISHED"} and print_offset.get_mod(a) is None, "print remove")
 
+
+    # --- vertex bevels: everything as with edges, on the POINT domain -------------------------
+    for obj in list(bpy.data.objects):
+        bpy.data.objects.remove(obj)
+    bpy.ops.mesh.primitive_cube_add(location=(0, 0, 0))
+    v = bpy.context.active_object
+    base_v = evaluated_verts(v)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.context.tool_settings.mesh_select_mode = (True, False, False)
+    bm = bmesh.from_edit_mesh(v.data)
+    bm.verts.ensure_lookup_table()
+    corners = sorted(x.index for x in bm.verts if x.co.z > 0 and x.co.x > 0)      # two top corners on +X
+    far = next(x.index for x in bm.verts if x.co.z < 0 and x.co.x < 0)              # one far corner
+    for x in bm.verts:
+        x.select = x.index in corners + [far]
+    bm.select_flush_mode()
+    bmesh.update_edit_mesh(v.data)
+    check(bevel_modal.select_domain(bpy.context) == "POINT", "vertex mode -> vertex bevel")
+    rows, touched = bevel_modal.analyse([v], "POINT")
+    check(rows[0][1] == set(corners + [far]) and not touched, "vertex selection analysed")
+    vname = bevel_data.new_attr_name()
+    bevel_data.assign([(v, rows[0][1])], vname, dict(bevel_data.DEFAULT_PARAMS, width=0.2), smoothing=False, domain="POINT")
+    vmod = bevel_data.find_mod(v, vname)
+    check(vmod is not None and vmod.affect == "VERTICES" and vmod.vertex_weight == vname, "vertex bevel modifier")
+    check(bevel_data.domain_of(v, vname) == "POINT" and bevel_data.membership(v, [vname])[vname] == set(corners + [far]),
+          "vertex bevel attribute on points")
+    entry = bevel_view._compute(v)
+    check(len(entry["bevels"][vname]["anchors"]) == 2, f"dots: two groups of vertices ({len(entry['bevels'][vname]['anchors'])})")
+    # remove from one selected vertex only
+    for x in bm.verts:
+        x.select = x.index == far
+    bmesh.update_edit_mesh(v.data)
+    check(bevel_data.remove_from_selected_edges([v], vname) == 1 and bevel_data.membership(v, [vname])[vname] == set(corners),
+          "remove from the selected vertex only")
+    # select operator picks the bevel's vertices
+    with bpy.context.temp_override(active_object=v, object=v):
+        bpy.ops.dnmt_mods.bevel_select(name=vname)
+    bm = bmesh.from_edit_mesh(v.data)
+    check({x.index for x in bm.verts if x.select} == set(corners), "select bevel: its vertices")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    check(evaluated_verts(v) > base_v, f"vertex bevel visible ({base_v} -> {evaluated_verts(v)})")
+    # make unique keeps the vertex domain
+    v2 = v.copy()
+    bpy.context.collection.objects.link(v2)
+    v2.data = v.data.copy()
+    new = bevel_data.make_unique([v2], vname)
+    check(bevel_data.find_mod(v2, new).vertex_weight == new and bevel_data.domain_of(v2, new) == "POINT"
+          and bevel_data.find_mod(v, vname) is not None, "make unique: vertex bevel stays on vertices")
+
     dnmt_modifiers.unregister()
     check(not hasattr(bpy.types.Scene, "dnmt_mods"), "unregistered")
 

@@ -215,3 +215,6 @@ Agreed spec (grill 2026-12-06):
   objects (Shift: every object).
 - [x] U in the bevel modal: the objects in scope get their own bevel (same edges, weights, settings),
   the others stay on the shared one ("linked").
+- [x] Vertex bevels: vertex select mode -> bevel on the POINT domain, modifier Affect Vertices +
+  Vertex Weight; membership, removal, make unique, select, dots (one per connected group) and the
+  highlight (strokes along the vertices' edges) work for both domains.

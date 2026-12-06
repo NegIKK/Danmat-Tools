@@ -1,4 +1,7 @@
-"""Bevel data: edge attributes and Bevel modifiers on any number of objects.
+"""Bevel data: edge or vertex attributes and Bevel modifiers on any number of objects.
+
+A bevel lives on edges (attribute on the EDGE domain, modifier affects edges) or on
+vertices (POINT domain, modifier affects vertices); every function works on both.
 
 Works in Edit Mode (through bmesh layers, no mode switching) and in Object Mode
 (through mesh attributes). A bevel spans every object of the scene that has
@@ -43,19 +46,47 @@ def _bm(obj):
     return bmesh.from_edit_mesh(obj.data)
 
 
+def _bm_items(bm, domain):
+    return bm.verts if domain == "POINT" else bm.edges
+
+
+def _layer(bm, domain, name):
+    return _bm_items(bm, domain).layers.float.get(name)
+
+
+def domain_of(obj, name):
+    """EDGE or POINT: where the bevel attribute lives (its modifier decides when there is none yet)."""
+    if obj is not None and obj.type == "MESH":
+        if is_edit(obj):
+            bm = _bm(obj)
+            if bm.verts.layers.float.get(name) is not None:
+                return "POINT"
+            if bm.edges.layers.float.get(name) is not None:
+                return "EDGE"
+        else:
+            attribute = obj.data.attributes.get(name)
+            if attribute is not None:
+                return "POINT" if attribute.domain == "POINT" else "EDGE"
+        mod = find_mod(obj, name)
+        if mod is not None and mod.affect == "VERTICES":
+            return "POINT"
+    return "EDGE"
+
+
 def attrs(obj):
-    """Bevel attribute names present on the object's mesh."""
+    """Bevel attribute names present on the object's mesh (edges and vertices)."""
     if obj is None or obj.type != "MESH":
         return []
     if is_edit(obj):
-        names = list(_bm(obj).edges.layers.float.keys())
+        bm = _bm(obj)
+        names = list(bm.edges.layers.float.keys()) + list(bm.verts.layers.float.keys())
     else:
-        names = [a.name for a in obj.data.attributes if a.domain == "EDGE" and a.data_type == "FLOAT"]
-    return sorted((n for n in names if pure.is_bevel_attr(n)), key=pure.bevel_number)
+        names = [a.name for a in obj.data.attributes if a.domain in {"EDGE", "POINT"} and a.data_type == "FLOAT"]
+    return sorted({n for n in names if pure.is_bevel_attr(n)}, key=pure.bevel_number)
 
 
 def membership(obj, names=None):
-    """{attr: set(edge indices with weight > 0)}."""
+    """{attr: set(indices with weight > 0)} - edge indices, or vertex indices for a vertex bevel."""
     result = {}
     names = attrs(obj) if names is None else names
     if not names:
@@ -63,59 +94,68 @@ def membership(obj, names=None):
     if is_edit(obj):
         bm = _bm(obj)
         for name in names:
-            layer = bm.edges.layers.float.get(name)
+            domain = domain_of(obj, name)
+            layer = _layer(bm, domain, name)
             if layer is None:
                 continue
-            result[name] = {e.index for e in bm.edges if e[layer] > 0.0}
+            result[name] = {e.index for e in _bm_items(bm, domain) if e[layer] > 0.0}
         return result
     import numpy as np
 
-    count = len(obj.data.edges)
     for name in names:
         attribute = obj.data.attributes.get(name)
-        if attribute is None or attribute.domain != "EDGE":
+        if attribute is None or attribute.domain not in {"EDGE", "POINT"}:
             continue
+        count = len(obj.data.vertices) if attribute.domain == "POINT" else len(obj.data.edges)
         values = np.zeros(count, dtype=np.float32)
         attribute.data.foreach_get("value", values)
         result[name] = set(np.flatnonzero(values > 0.0).tolist())
     return result
 
 
-def selected_edges(obj):
+def selected_items(obj, domain="EDGE"):
     if not is_edit(obj):
         return set()
     bm = _bm(obj)
-    bm.edges.index_update()
-    return {e.index for e in bm.edges if e.select and not e.hide}
+    items = _bm_items(bm, domain)
+    items.index_update()
+    return {e.index for e in items if e.select and not e.hide}
 
 
-def set_edges(obj, name, indices, value):
-    """Write ``value`` to the given edges. Creates the attribute if needed.
+def selected_edges(obj):
+    return selected_items(obj, "EDGE")
+
+
+def set_edges(obj, name, indices, value, domain=None):
+    """Write ``value`` to the given edges (vertices for a vertex bevel). Creates the attribute
+    on ``domain`` (default: the bevel's own, else EDGE) if needed.
 
     Returns (created, [(index, old_value)]) for undo.
     """
+    domain = domain or domain_of(obj, name)
     indices = list(indices)
     created = False
     changed = []
     if is_edit(obj):
         bm = _bm(obj)
-        layer = bm.edges.layers.float.get(name)
+        items = _bm_items(bm, domain)
+        layer = items.layers.float.get(name)
         if layer is None:
-            layer = bm.edges.layers.float.new(name)
+            layer = items.layers.float.new(name)
             created = True
-        bm.edges.ensure_lookup_table()
+        items.ensure_lookup_table()
         for index in indices:
-            edge = bm.edges[index]
-            old = edge[layer]
+            item = items[index]
+            old = item[layer]
             if old != value:
                 changed.append((index, old))
-                edge[layer] = value
+                item[layer] = value
         bmesh.update_edit_mesh(obj.data, loop_triangles=False, destructive=False)
         return created, changed
     mesh = obj.data
     attribute = mesh.attributes.get(name)
     if attribute is None:
-        attribute = mesh.attributes.new(name, "FLOAT", "EDGE")
+        attribute = mesh.attributes.new(name, "FLOAT", domain)
         created = True
     for index in indices:
         old = attribute.data[index].value
@@ -131,13 +171,15 @@ def restore_edges(obj, name, changed):
         return
     if is_edit(obj):
         bm = _bm(obj)
-        layer = bm.edges.layers.float.get(name)
+        domain = domain_of(obj, name)
+        items = _bm_items(bm, domain)
+        layer = items.layers.float.get(name)
         if layer is None:
             return
-        bm.edges.ensure_lookup_table()
+        items.ensure_lookup_table()
         for index, old in changed:
-            if index < len(bm.edges):
-                bm.edges[index][layer] = old
+            if index < len(items):
+                items[index][layer] = old
         bmesh.update_edit_mesh(obj.data, loop_triangles=False, destructive=False)
         return
     attribute = obj.data.attributes.get(name)
@@ -154,12 +196,13 @@ def remove_attr(obj, name):
         return False
     if is_edit(obj):
         bm = _bm(obj)
-        layer = bm.edges.layers.float.get(name)
-        if layer is None:
-            return False
-        bm.edges.layers.float.remove(layer)
-        bmesh.update_edit_mesh(obj.data, loop_triangles=False, destructive=False)
-        return True
+        for items in (bm.edges, bm.verts):
+            layer = items.layers.float.get(name)
+            if layer is not None:
+                items.layers.float.remove(layer)
+                bmesh.update_edit_mesh(obj.data, loop_triangles=False, destructive=False)
+                return True
+        return False
     attribute = obj.data.attributes.get(name)
     if attribute is None:
         return False
@@ -169,20 +212,25 @@ def remove_attr(obj, name):
 
 
 # Modifiers ----------------------------------------------------------------------------
+def mod_attr(mod):
+    """The bevel attribute a Bevel modifier reads (vertex weight when it affects vertices)."""
+    return mod.vertex_weight if mod.affect == "VERTICES" else mod.edge_weight
+
+
 def is_bevel_mod(mod):
-    return mod.type == "BEVEL" and mod.limit_method == "WEIGHT" and pure.is_bevel_attr(mod.edge_weight)
+    return mod.type == "BEVEL" and mod.limit_method == "WEIGHT" and pure.is_bevel_attr(mod_attr(mod))
 
 
 def bevel_mods(obj):
     """{attr: modifier} of an object, in stack order."""
     if obj is None or not hasattr(obj, "modifiers"):
         return {}
-    return {m.edge_weight: m for m in obj.modifiers if is_bevel_mod(m)}
+    return {mod_attr(m): m for m in obj.modifiers if is_bevel_mod(m)}
 
 
 def find_mod(obj, name):
     for mod in getattr(obj, "modifiers", ()):
-        if is_bevel_mod(mod) and mod.edge_weight == name:
+        if is_bevel_mod(mod) and mod_attr(mod) == name:
             return mod
     return None
 
@@ -198,6 +246,7 @@ def used_numbers():
         for mod in getattr(obj, "modifiers", ()):
             if mod.type == "BEVEL":
                 numbers.append(pure.bevel_number(mod.edge_weight))
+                numbers.append(pure.bevel_number(mod.vertex_weight))
     for mesh in bpy.data.meshes:
         for attribute in mesh.attributes:
             numbers.append(pure.bevel_number(attribute.name))
@@ -248,10 +297,14 @@ def target_index(obj, mod):
     return len(mods)
 
 
-def add_mod(obj, name, params):
+def add_mod(obj, name, params, domain="EDGE"):
     mod = obj.modifiers.new(pure.mod_name(pure.bevel_number(name)), "BEVEL")
     mod.limit_method = "WEIGHT"
-    mod.edge_weight = name
+    if domain == "POINT":
+        mod.affect = "VERTICES"
+        mod.vertex_weight = name
+    else:
+        mod.edge_weight = name
     mod.miter_outer = "MITER_ARC"
     mod.face_strength_mode = "FSTR_AFFECTED"
     mod.show_expanded = False
@@ -352,22 +405,22 @@ class Change:
                 remove_attr(obj, self.name)
 
 
-def assign(objects_edges, name, params, smoothing=True):
-    """Put edges into bevel ``name`` and make sure each object has its modifier.
-
-    ``objects_edges``: [(object, edge indices)]. Objects with no edges are skipped.
+def assign(objects_edges, name, params, smoothing=True, domain=None):
+    """Put edges (vertices: ``domain`` POINT) into bevel ``name`` and make sure each object
+    has its modifier. ``objects_edges``: [(object, indices)]. Objects with no items are skipped.
     """
     change = Change(name)
     for obj, indices in objects_edges:
         if not indices:
             continue
-        created, changed = set_edges(obj, name, indices, 1.0)
+        where = domain or domain_of(obj, name)
+        created, changed = set_edges(obj, name, indices, 1.0, where)
         if created:
             change.new_attrs.append(obj.name)
         if changed:
             change.edges[obj.name] = changed
         if find_mod(obj, name) is None:
-            add_mod(obj, name, params)
+            add_mod(obj, name, params, where)
             change.new_mods.append(obj.name)
             if smoothing:
                 added = ensure_smoothing(obj)
@@ -394,7 +447,7 @@ def remove_from_selected_edges(objects, name):
     total = 0
     for obj in objects:
         members = membership(obj, [name]).get(name, set())
-        hit = members & selected_edges(obj)
+        hit = members & selected_items(obj, domain_of(obj, name))
         if not hit:
             continue
         set_edges(obj, name, hit, 0.0)
@@ -415,13 +468,14 @@ def remove_from_object(obj, name):
 
 
 def _edge_values(obj, name):
-    """{edge index: weight} of the bevel attribute."""
+    """{index: weight} of the bevel attribute (edges or vertices)."""
     if is_edit(obj):
         bm = _bm(obj)
-        layer = bm.edges.layers.float.get(name)
+        domain = domain_of(obj, name)
+        layer = _layer(bm, domain, name)
         if layer is None:
             return {}
-        return {e.index: e[layer] for e in bm.edges if e[layer] != 0.0}
+        return {e.index: e[layer] for e in _bm_items(bm, domain) if e[layer] != 0.0}
     attribute = obj.data.attributes.get(name)
     if attribute is None:
         return {}
@@ -436,13 +490,17 @@ def make_unique(objects, name):
         mod = find_mod(obj, name)
         if mod is None:
             continue
+        domain = domain_of(obj, name)
         values = _edge_values(obj, name)
         by_value = {}
         for index, value in values.items():
             by_value.setdefault(value, []).append(index)
         for value, indices in by_value.items():
-            set_edges(obj, new, indices, value)
-        mod.edge_weight = new
+            set_edges(obj, new, indices, value, domain)
+        if domain == "POINT":
+            mod.vertex_weight = new
+        else:
+            mod.edge_weight = new
         mod.name = pure.mod_name(pure.bevel_number(new))
         if not _used_by_other(obj, name):
             remove_attr(obj, name)
@@ -454,11 +512,11 @@ def unassign_selected(objects):
     object is removed from it. Returns number of edges taken out."""
     total = 0
     for obj in objects:
-        selected = selected_edges(obj)
-        if not selected:
+        selected = {"EDGE": selected_items(obj, "EDGE"), "POINT": selected_items(obj, "POINT")}
+        if not selected["EDGE"] and not selected["POINT"]:
             continue
         for name, edges in membership(obj).items():
-            hit = edges & selected
+            hit = edges & selected[domain_of(obj, name)]
             if not hit:
                 continue
             set_edges(obj, name, hit, 0.0)
