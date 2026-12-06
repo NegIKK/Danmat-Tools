@@ -651,8 +651,30 @@ Shift on an existing Mirror: add the axis, or remove it when already on"""
             return {'CANCELLED'}
         return {'RUNNING_MODAL'}
 
+    def _flash_mirrored(self, context):
+        """Blink the mirrored half of every object that has the picked axis on."""
+        from ..libs.hud import flash
+
+        idx = {'X': 0, 'Y': 1, 'Z': 2}[self.selected_axis_name]
+        try:
+            depsgraph = bpy.context.evaluated_depsgraph_get()
+            for obj, (mod, _created, _state) in self._mirrors.items():
+                if not mod.use_axis[idx]:
+                    continue                       # Shift removed the axis: nothing mirrored
+                coords, tris = flash.mesh_triangles(obj.evaluated_get(depsgraph).data)
+                space = mod.mirror_object.matrix_world if mod.mirror_object is not None else None
+                size = max(obj.dimensions) or 1.0
+                # bisect keeps the positive side and mirrors it to the negative one (Flip: the reverse)
+                flash.flash(flash.side_triangles(coords, tris, obj.matrix_world, idx,
+                                                 positive=bool(mod.use_bisect_flip_axis[idx]),
+                                                 space=space, lift=size * 1e-3))
+        except Exception as exc:          # a blink must never break the operator
+            print("DNMTools flash:", exc)
+
     def _finish(self, context, cancelled=False):
         self.pick.finish()
+        if not cancelled:
+            self._flash_mirrored(context)
         if cancelled:
             # созданный модалкой модификатор удаляем, существовавший возвращаем как был
             for obj, (mod, created, state) in self._mirrors.items():

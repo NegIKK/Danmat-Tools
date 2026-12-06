@@ -183,3 +183,6 @@ Agreed spec (grill 2026-12-06):
   right of the object's screen box). Hover fills the faces the bevel made (added_geometry, run by a
   timer - not allowed while drawing - cached by the stack's signature, not by depsgraph updates:
   the analysis itself updates the depsgraph).
+- [x] Blink of the mirrored side (`libs/hud/flash.py`: two blinks fading out in 0.8 s) after
+  Mirror by Axis (faces of the evaluated mesh on the mirrored side of the mirror plane: bisect keeps
+  +, Flip keeps -; mirror object respected; none when Shift removes an axis) and after Symmetrize.

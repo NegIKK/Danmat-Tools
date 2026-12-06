@@ -531,6 +531,30 @@ mirror_run(mcube, ("X", 1), shift=True)
 check(tuple(user_mirror.use_axis) == (False, True, False), f"mirror: Shift on an enabled axis removes it {tuple(user_mirror.use_axis)}")
 r = mirror_run(mcube, ("Z", 1), shift=True, cancel=True)
 check(r == {"CANCELLED"} and len(mcube.modifiers) == 1 and tuple(user_mirror.use_axis) == (False, True, False), "mirror: RMB on an existing Mirror restores it, keeps it")
+
+# --- blink of the mirrored half ------------------------------------------------------------------
+from dnmtools.libs.hud import flash  # noqa: E402
+check(flash.envelope(0.0) == 0.0 and flash.envelope(flash.DURATION) == 0.0 and flash.envelope(flash.DURATION * 0.25) > 0.5
+      and flash.envelope(flash.DURATION * 0.5) < 0.05, "flash: blinks twice and fades out")
+captured = []
+real_flash = flash.flash
+flash.flash = lambda tris, *a, **k: captured.append(tris) or True
+try:
+    bpy.ops.mesh.primitive_cube_add(location=(0, 4, 0))
+    fcube = bpy.context.active_object
+    for v in fcube.data.vertices:                              # local -0.5..1.5 on X: the plane cuts it
+        v.co.x += 0.5
+    mirror_run(fcube, ("X", 1))
+    mod = fcube.modifiers[-1]
+    ok = bool(captured) and len(captured[-1]) > 0
+    xs = captured[-1][:, 0] if ok else []
+    side = (xs < 1e-3).all() if not mod.use_bisect_flip_axis[0] else (xs > -1e-3).all()
+    check(ok and side, f"flash: Mirror by axis blinks the mirrored half only (flip {mod.use_bisect_flip_axis[0]})")
+    captured.clear()
+    mirror_run(fcube, ("X", 1), shift=True)                     # Shift on X: the axis goes, no blink
+    check(not captured, "flash: no blink when Shift removes the axis")
+finally:
+    flash.flash = real_flash
 mirror_run(mcube, ("Z", -1))
 check(tuple(user_mirror.use_axis) == (False, False, True) and user_mirror.use_bisect_flip_axis[2], "mirror: without Shift the axis replaces the others")
 bpy.ops.mesh.primitive_cube_add(location=(4, 0, 0))

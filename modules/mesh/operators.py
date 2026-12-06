@@ -6,7 +6,23 @@ from bpy.props import BoolProperty, EnumProperty
 from mathutils import Vector
 
 from ...libs import bridge, mesh_tools
-from ...libs.hud import axis_pick
+from ...libs.hud import axis_pick, flash
+
+
+def flash_mirrored_edit(obj, axis, positive):
+    """Blink the side of an Edit Mode mesh that was just written by a symmetrize."""
+    try:
+        import numpy as np
+
+        bm = bmesh.from_edit_mesh(obj.data)
+        bm.verts.index_update()
+        coords = np.array([v.co for v in bm.verts], np.float32)
+        tris = np.array([[loop.vert.index for loop in tri] for tri in bm.calc_loop_triangles()], np.int32)
+        size = float(np.linalg.norm(obj.dimensions)) or 1.0
+        index = {'X': 0, 'Y': 1, 'Z': 2}[axis]
+        flash.flash(flash.side_triangles(coords, tris, obj.matrix_world, index, positive, lift=size * 1e-3))
+    except Exception as exc:          # a blink must never break the operator
+        print("DNMTools flash:", exc)
 
 class MESH_OT_AlignGeo(bpy.types.Operator):
     """Align selected geometry to extreme bound along axis"""
@@ -133,6 +149,7 @@ class MESH_OT_Symmetrize(bpy.types.Operator):
             redundant_threshold=self.redundant_threshold,
             remove_redundant_center=self.remove_redundant_center,
         )
+        flash_mirrored_edit(context.active_object, self.axis_name, positive=self.direction_name != 'POSITIVE')
         return {'FINISHED'}
 
     def modal(self, context, event):
