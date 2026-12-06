@@ -170,24 +170,52 @@ def get_unparented_utility(obj):
     return unused
 
 
-def toggle_utility_visibilty(obj, exclude_mirror=False):
-    
-    utils = []
-    
-    for child in obj.children:
-        if child.display_type in {'BOUNDS', 'WIRE'}:
-            utils.extend([child])
-            
-    for mod_obj in get_modifier_objects(obj, exclude_mirror):
-        utils.extend([mod_obj])
-    
-    # Если хотя бы один объект видим — выключить все
-    if any(not util.hide_get() for util in utils):
-        for u in utils:        
-            u.hide_set(1)
-    else:
-        for u in utils:        
-            u.hide_set(0)
+def direct_utilities(obj, exclude_mirror=False):
+    """Objects in obj's utility modifiers + children shown as wire / bounds (cutters, proxies, texts)."""
+    utils = set(get_modifier_objects(obj, exclude_mirror))
+    utils.update(child for child in obj.children if child.display_type in {'BOUNDS', 'WIRE'})
+    utils.discard(obj)
+    return utils
+
+
+def all_utilities(objects, exclude_mirror=False):
+    """Utilities of ``objects`` at every level (utilities of utilities ...), roots excluded."""
+    roots = set(objects)
+    found, todo = set(), list(objects)
+    while todo:
+        for util in direct_utilities(todo.pop(), exclude_mirror):
+            if util not in found and util not in roots:
+                found.add(util)
+                todo.append(util)
+    return found
+
+
+def _visible(obj):
+    try:
+        return obj.visible_get()
+    except RuntimeError:
+        return False
+
+
+def _set_hidden(obj, hidden):
+    try:
+        obj.hide_set(hidden)
+    except RuntimeError:      # not in the view layer
+        pass
+
+
+def toggle_utilities(objects, exclude_mirror=False, show_all=False):
+    """Any utility visible -> hide every level. Else show the direct utilities of ``objects``
+    (``show_all``: every level). Returns True when shown."""
+    every = all_utilities(objects, exclude_mirror)
+    if any(_visible(u) for u in every):
+        for util in every:
+            _set_hidden(util, True)
+        return False
+    shown = every if show_all else set().union(*(direct_utilities(o, exclude_mirror) for o in objects)) if objects else set()
+    for util in shown:
+        _set_hidden(util, False)
+    return True
 
 
 def set_utility_as_child(obj):

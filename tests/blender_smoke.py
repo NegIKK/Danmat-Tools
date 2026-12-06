@@ -359,6 +359,7 @@ check(cutters["gn_obj"].name == "gn_objx" and gn.name == "GeometryNodes", "manag
 picked = op.active_obj
 r = op.modal(ctx, event("LEFTMOUSE", 500, 400, "PRESS"))
 check(r == {"FINISHED"} and not picked.hide_get() and op._view_handler is None, "manage: LMB confirms, shows the utility, removes handlers")
+check(bpy.context.view_layer.objects.active == picked and picked.select_get(), "manage: confirmed utility is selected and active")
 bpy.context.view_layer.objects.active = base
 op = fake_operator(operators.VIEW3D_OT_OverlayManageUtils)
 op.invoke(ctx, event("MOUSEMOVE", 500, 400))

@@ -129,6 +129,18 @@ op.modal(ctx, key("U"))
 check(bools.proxy_source(proxy) is None and len(proxy.data.vertices) == len(screw.data.vertices) and proxy.data is not screw.data,
       "U: proxy gets its own copy of the geometry")
 
+# --- toggle utils: hide all levels, show direct (Shift: all) -------------------------------
+from dnmtools import main_tools  # noqa: E402
+for o in (hole, notch, proxy):
+    o.hide_set(False)
+check(main_tools.toggle_utilities([body]) is False and all(not o.visible_get() for o in (hole, notch, proxy)), "toggle: hides every level")
+main_tools.toggle_utilities([body])
+check(hole.visible_get() and proxy.visible_get() and not notch.visible_get(), "toggle: shows only direct utilities")
+main_tools.toggle_utilities([body])
+main_tools.toggle_utilities([body], show_all=True)
+check(hole.visible_get() and notch.visible_get(), "toggle shift: shows nested too")
+check(screw.visible_get(), "toggle: proxy's original (a normal object) untouched")
+
 # --- X ------------------------------------------------------------------------------------
 proxy_mesh = proxy.data.name
 op.modal(ctx, key("X"))

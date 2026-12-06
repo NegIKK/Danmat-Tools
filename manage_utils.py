@@ -338,6 +338,7 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
             for obj in self._items:
                 obj.hide_set(obj is not self.active_obj)
             self.active_obj.select_set(True)
+            context.view_layer.objects.active = self.active_obj
             self.finish(context)
             return {'FINISHED'}
         elif event.type in {'ESC', 'RIGHTMOUSE'}:

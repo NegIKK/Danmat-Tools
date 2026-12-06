@@ -29,20 +29,25 @@ class UV_OT_DebugTestA(bpy.types.Operator):
 
 # BOOL
 class OBJECT_OT_ToggleUtilsVisibility(bpy.types.Operator):
-    """Tooltip"""
+    """Hide every utility (all levels) of the selected objects, or show their direct utilities.
+Shift - show every level"""
     bl_label = "Toggle Utils"
     bl_idname = "object.bool_hide"
-    bl_options = {'UNDO'}
-   
+    bl_options = {'REGISTER', 'UNDO'}
+
+    show_all: BoolProperty(name="All Levels", description="Show nested utilities too (Shift)", default=False)  # type: ignore
+
+    def invoke(self, context, event):
+        self.show_all = event.shift
+        return self.execute(context)
+
     def execute(self, context):
-        exclude_mirror = getattr(bpy.context.scene.danmat_tools_props, 'exclude_mirror', False)
-
-        for obj in bpy.context.selected_objects:
-            main_tools.toggle_utility_visibilty(obj, exclude_mirror)
-
+        exclude_mirror = getattr(context.scene.danmat_tools_props, 'exclude_mirror', False)
+        objects = list(context.selected_objects) or ([context.active_object] if context.active_object else [])
+        main_tools.toggle_utilities(objects, exclude_mirror, self.show_all)
         return {'FINISHED'}
-    
-    
+
+
 class OBJECT_OT_BoolSetChildren(bpy.types.Operator):
     """Делает бъекты булевых операций дочерними главному, отправляет в отдельную коллекцию и скрывает"""
     bl_label = "Contain and Hide"
