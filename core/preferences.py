@@ -166,7 +166,7 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
         name="Highlight",
         description="Booleans / panels: show the host faces made by the cut instead of the cutter. H toggles in the modal",
         items=highlight_methods.METHODS,
-        default='CONTACT',
+        default='ADDED',
     ) # type: ignore
 
     hud_font: bpy.props.EnumProperty(

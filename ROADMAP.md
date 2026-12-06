@@ -171,3 +171,11 @@ Agreed spec (grill 2026-12-06):
 - [x] Alt+wheel in Manage Utilities walks every level of the tree depth first (levels open by themselves).
 - [x] HUD background: rounded panel behind header / hints / rows, Theme > HUD Text > Background
   (alpha = opacity, 0 = off).
+- [x] `libs/added_geometry.py`: which faces each modifier made. Temporary GN markers before /
+  after every asked modifier (face tag + true normal before; after: no tag or normal turned > 2 deg
+  -> flag), one evaluation per object, markers and their node groups removed, pinned modifiers
+  unpinned meanwhile. Right for booleans (walls, not the neighbours), panels, bevel strips, text
+  cuts; Mirror only where normals flip. GN modifiers that rebuild the mesh (normalMagic Surface
+  Insert, Remove Custom Normals) lose the tags -> no answer for them / earlier ones.
+- [x] Highlight "Added Faces" (default) in Manage Utilities for booleans, panels, bevels; falls back
+  to Contact when no answer or > 60 % of the faces. Debug.blend host: 0.85 s once per object.

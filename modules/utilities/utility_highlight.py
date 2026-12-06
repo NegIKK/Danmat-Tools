@@ -1,9 +1,11 @@
-"""Highlight the part of the host made by a Boolean / Panel cutter (Manage Utilities).
+"""Highlight the part of the host made by a Boolean / Panel / Bevel (Manage Utilities).
 
-CONTACT: faces of the evaluated host lying on (or inside) the cutter - exactly what the cut
-made. Only triangles inside the cutter's box are queried (BVH). Other modifiers get no
-highlight (their preview is the silhouette). Computed once per row; the host's geometry is
-read once per host and shared.
+ADDED: the faces the modifier made (libs.added_geometry: markers around the modifiers, one
+evaluation per host) - boolean walls, panel floors, bevel strips, not the neighbouring faces.
+Falls back to CONTACT when the stack loses the markers (a later modifier rebuilt the mesh) or
+when nearly everything looks added.
+CONTACT: faces of the evaluated host lying on (or inside) the cutter (BVH, cutter box only).
+Other modifiers get no highlight (their preview is the silhouette).
 """
 
 import copy
@@ -13,7 +15,8 @@ import numpy as np
 from ...libs.dnmt_draw import meshview
 
 METHODS = [
-    ('CONTACT', "Contact", "Booleans and panels: the host faces made by the cut; the cutter itself is not drawn"),
+    ('ADDED', "Added Faces", "Booleans, panels, bevels: the faces the modifier made (one extra evaluation per object)"),
+    ('CONTACT', "Contact", "Booleans and panels: the host faces on the cutter's surface"),
     ('NONE', "None", "No highlight: every utility is drawn as its preview"),
 ]
 TRI_LIMIT = 300000          # above this no highlight
@@ -24,9 +27,12 @@ def next_method(method):
     return ids[(ids.index(method) + 1) % len(ids)] if method in ids else ids[0]
 
 
+ADDED_LIMIT = 0.6           # more than this share of the faces "added": not trusted, contact instead
+
+
 def applies(mod):
-    """Booleans and DNMT panels get the contact highlight."""
-    if mod.type == 'BOOLEAN':
+    """Booleans, bevels and DNMT panels get a highlight."""
+    if mod.type in {'BOOLEAN', 'BEVEL'}:
         return True
     return mod.type == 'NODES' and getattr(mod.node_group, "name", "") == "DNMT Panel"
 
@@ -53,27 +59,36 @@ class Highlight:
     """Host faces made by ``row.mod``; ``preview`` is None when nothing to show.
     ``host_preview``: a shared, untouched MeshPreview of the host (read once per host)."""
 
-    def __init__(self, row, depsgraph, host_preview=None):
+    def __init__(self, row, depsgraph, host_preview=None, added=None):
+        """``added``: libs.added_geometry.AddedFaces of the host (ADDED method), else contact."""
         self.preview = None
         self.count = 0
+        self.method = None
         if not applies(row.mod):
             return
         base = host_preview if host_preview is not None else meshview.MeshPreview(row.host, depsgraph)
         if base.is_bbox or not len(base.tris) or len(base.tris) > TRI_LIMIT:
             return
-        size = float(np.linalg.norm(base.coords.max(axis=0) - base.coords.min(axis=0))) or 1.0
-        eps = size * 1e-4
-        mask = contact_mask(base, row.obj, depsgraph, eps)
-        if mask is None or not mask.any():
+        coords, tris = base.coords, None
+        if added is not None:
+            faces = added.faces_of(row.mod.name)
+            if faces is not None and len(faces) <= ADDED_LIMIT * max(len(added.tris), 1):
+                coords, tris, self.method = added.coords, faces, 'ADDED'
+        if tris is None and row.mod.type != 'BEVEL':
+            size = float(np.linalg.norm(base.coords.max(axis=0) - base.coords.min(axis=0))) or 1.0
+            mask = contact_mask(base, row.obj, depsgraph, size * 1e-4)
+            if mask is not None and mask.any():
+                tris, self.method = base.tris[mask], 'CONTACT'
+        if tris is None:
             return
-        tris = base.tris[mask]
+        size = float(np.linalg.norm(coords.max(axis=0) - coords.min(axis=0))) or 1.0
         # outline of the region: triangle edges used once
         pairs = np.sort(np.concatenate([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]]), axis=1)
         unique, counts = np.unique(pairs, axis=0, return_counts=True)
         # lift a hair off the host surface along vertex normals: no z-fighting
-        a, b, c = (base.coords[tris[:, i]] for i in range(3))
+        a, b, c = (coords[tris[:, i]] for i in range(3))
         normals = np.cross(b - a, c - a)
-        vertex_normals = np.zeros_like(base.coords)
+        vertex_normals = np.zeros_like(coords)
         for i in range(3):
             np.add.at(vertex_normals, tris[:, i], normals)
         length = np.linalg.norm(vertex_normals, axis=1)
@@ -81,7 +96,7 @@ class Highlight:
         preview = copy.copy(base)            # own arrays and GPU cache, the base stays intact
         preview._gpu = {}
         preview.weights = None
-        preview.coords = (base.coords + vertex_normals / length[:, None] * size * 5e-4).astype(np.float32)
+        preview.coords = (coords + vertex_normals / length[:, None] * size * 5e-4).astype(np.float32)
         preview.tris = tris
         preview.edges = unique[counts == 1].astype(np.int32)
         preview.wire_edges = None
@@ -89,7 +104,7 @@ class Highlight:
         preview.show_points = False
         preview.sharp = np.ones(len(preview.edges), bool)
         self.preview = preview
-        self.count = int(mask.sum())
+        self.count = len(tris)
 
     def draw(self, context, alpha=1.0, pattern="SOLID"):
         """Theme colours of the utility preview (Wire / Faces), fill pattern of the modal (F)."""

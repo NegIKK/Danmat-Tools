@@ -56,9 +56,10 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
             self._fade_prefs = (prefs.utility_fade_distance, prefs.utility_fade_min)
         self._fade_method = getattr(prefs, "utility_fade_method", 'VERTEX') if prefs else 'VERTEX'
         self._pattern = getattr(prefs, "utility_fill_pattern", 'SOLID') if prefs else 'SOLID'
-        self._highlight = getattr(prefs, "utility_highlight", 'CONTACT') if prefs else 'CONTACT'
+        self._highlight = getattr(prefs, "utility_highlight", 'ADDED') if prefs else 'ADDED'
         if self._highlight not in {m[0] for m in utility_highlight.METHODS}:
-            self._highlight = 'CONTACT'
+            self._highlight = 'ADDED'
+        self._added = {}            # host -> libs.added_geometry.AddedFaces (ADDED highlight)
         self._fields = {}
         self._previews = {}
         self._volumes = {}          # (obj, host) -> DistanceField for the per-pixel fade
@@ -221,14 +222,22 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         """Contact highlight of a boolean / panel row (None: draw the utility's preview)."""
         if self._highlight == 'NONE' or not utility_highlight.applies(row.mod):
             return None
-        key = (row.obj.name, row.host.name, row.mod.name)
+        key = (row.obj.name, row.host.name, row.mod.name, self._highlight)
         if key not in self._highlights:
             try:
                 depsgraph = self._context_depsgraph()
                 base = self._host_previews.get(row.host.name)
                 if base is None:
                     base = self._host_previews[row.host.name] = meshview.MeshPreview(row.host, depsgraph)
-                self._highlights[key] = utility_highlight.Highlight(row, depsgraph, base)
+                added = None
+                if self._highlight == 'ADDED':
+                    added = self._added.get(row.host.name)
+                    if added is None:
+                        from ...libs import added_geometry
+
+                        names = [m.name for m in row.host.modifiers if utility_highlight.applies(m)]
+                        added = self._added[row.host.name] = added_geometry.analyse(row.host, names)
+                self._highlights[key] = utility_highlight.Highlight(row, depsgraph, base, added)
             except Exception as exc:     # never break the modal on a highlight
                 print("DNMTools highlight:", exc)
                 self._highlights[key] = None
@@ -438,6 +447,7 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         # the host changed too: its highlights are stale
         self._highlights.clear()
         self._host_previews.clear()
+        self._added.clear()
 
     def _remove_active(self, context):
         row = self.active_row
@@ -539,6 +549,7 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         self._volumes.clear()
         self._highlights.clear()
         self._host_previews.clear()
+        self._added.clear()
         screen_overlay.clear()
 
         if cancelled and self._initial_active:
