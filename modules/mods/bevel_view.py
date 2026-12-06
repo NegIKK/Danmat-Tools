@@ -284,7 +284,7 @@ def _draw_label(pos, text, scale):
     try:
         import blf
 
-        font = 0
+        font = style.HUD_FONT_ID
         blf.size(font, LABEL_SIZE * scale)
         width, height = blf.dimensions(font, text)
         batches = prims.Batches()

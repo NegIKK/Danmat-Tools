@@ -140,7 +140,19 @@ def _draw_background(box):
     pad = OverlayConfig.BACKGROUND_PADDING
     x0, y0, x1, y1 = box[0] - pad, box[1] - pad, box[2] + pad, box[3] + pad
     batches = prims.Batches()
-    batches.add(tuple(color), prims.round_rect(((x0 + x1) * 0.5, (y0 + y1) * 0.5), x1 - x0, y1 - y0, pad * 0.8))
+    batches.add(tuple(color), prims.round_rect(((x0 + x1) * 0.5, (y0 + y1) * 0.5), x1 - x0, y1 - y0,
+                                               getattr(OverlayConfig, "BACKGROUND_CORNER", pad * 0.6)))
+    batches.draw()
+
+
+def _draw_separator(fid, base_x, base_y, desc_h):
+    """Thin line between the hints and the list (as in the bevel HUD)."""
+    from ..dnmt_draw import prims
+
+    box = _content_box(fid, base_x, base_y, base_y)
+    y = base_y + line_height(OverlayConfig.FONT_SIZE_MAIN) * 0.85
+    batches = prims.Batches()
+    batches.line(getattr(OverlayConfig, "COLOR_SEPARATOR", (1, 1, 1, 0.08)), Vector((box[0], y)), Vector((box[2], y)), 1.0)
     batches.draw()
 
 
@@ -242,6 +254,8 @@ def draw():
                                OverlayConfig.COLOR_DESCRIPTION, OverlayConfig.COLOR_OUTLINE)
         y -= desc_h
     y = _draw_hints(fid, base_x, y, desc_h)
+    if (_state["hints"] or _state["description"]) and (_state["rows"] or lines):
+        _draw_separator(fid, base_x, base_y, desc_h)
 
     if _state["rows"]:
         _draw_rows(_state["rows"], base_x, base_y)
@@ -284,6 +298,7 @@ def _draw_rows(rows, base_x, base_y):
     slot = size * 0.9
     guides = prims.Batches()
     icons, texts, glyphs, carets = [], [], [], []
+    right_edge = None
 
     def center_y(i):
         return base_y - i * line_h + size * 0.35
@@ -308,6 +323,12 @@ def _draw_rows(rows, base_x, base_y):
             guides.line(guide, Vector((gx, top)), Vector((gx, center_y(i))), 1.0)
             guides.line(guide, Vector((gx, center_y(i))), Vector((x0 - 2, center_y(i))), 1.0)
 
+        if row.get("active") and row.get("current", True):
+            bar = getattr(OverlayConfig, "COLOR_ROW_ACTIVE", (1, 1, 1, 0.07))
+            if right_edge is None:
+                right_edge = _content_box(fid, base_x, base_y, base_y)[2]
+            guides.add(bar, prims.round_rect(((base_x - 4 + right_edge + 4) * 0.5, y + size * 0.32),
+                                             right_edge - base_x + 8, line_h * 0.92, 4.0))
         if row.get("marker"):
             glyphs.append((row["marker"], x0, y, color))
         if row.get("icon"):

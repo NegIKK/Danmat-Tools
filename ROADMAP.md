@@ -218,3 +218,7 @@ Agreed spec (grill 2026-12-06):
 - [x] Vertex bevels: vertex select mode -> bevel on the POINT domain, modifier Affect Vertices +
   Vertex Weight; membership, removal, make unique, select, dots (one per connected group) and the
   highlight (strokes along the vertices' edges) work for both domains.
+- [x] One HUD look: the bevel HUD (dnmt_draw.hud) takes background, title / key / text / active colours,
+  sizes and the HUD font from Theme > HUD Text (`theme.sync_hud_style`, dnmt_draw 0.0.27
+  `style.HUD_FONT_ID`); the utilities HUD takes the bevel HUD's active-row bar, separators, padding and
+  corner. Default sizes 16 / 14 / 12.

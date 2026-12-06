@@ -180,6 +180,7 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
         name="HUD Font",
         description="Font of the HUD text (compact fonts bundled with the add-on); sizes and line spacing in Theme",
         items=lambda self, context: _hud_font_items(),
+        update=lambda self, context: theme.sync_hud_style(),
     ) # type: ignore
 
     bevel_offset_type: bpy.props.EnumProperty(

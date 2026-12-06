@@ -185,7 +185,7 @@ class Hud:
         except Exception:
             return
         scale = style.ui_scale()
-        font = 0
+        font = style.HUD_FONT_ID      # an add-on may load its own font (blf id)
 
         def measure(text, size):
             if not text:

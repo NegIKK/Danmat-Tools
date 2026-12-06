@@ -25,9 +25,9 @@ def hex_to_rgba(hex_str, default_alpha=1.0):
 class OverlayConfig:
     # Шрифты и размеры
     FONT_ID = 0
-    FONT_SIZE_HEADER = 22
+    FONT_SIZE_HEADER = 16
     FONT_SIZE_DESCRIPTION = 12
-    FONT_SIZE_MAIN = 16
+    FONT_SIZE_MAIN = 14
 
     # Верстка
     LINE_HEIGHT = 20
@@ -52,7 +52,10 @@ class OverlayConfig:
     COLOR_INFO = hex_to_rgba(COLOR_INFO_HEX)
     COLOR_KEY = hex_to_rgba(COLOR_KEY_HEX)
     COLOR_BACKGROUND = (0.06, 0.07, 0.065, 0.6)   # panel behind the Manage Utilities HUD; alpha 0 = none
-    BACKGROUND_PADDING = 10
+    BACKGROUND_PADDING = 10                       # = dnmt_draw.style.HUD_PADDING: one look for all HUDs
+    BACKGROUND_CORNER = 6
+    COLOR_ROW_ACTIVE = (1.0, 1.0, 1.0, 0.07)      # bar behind the active row (as in the bevel HUD)
+    COLOR_SEPARATOR = (1.0, 1.0, 1.0, 0.08)
 
     OUTLINE_WIDTH = 1
 

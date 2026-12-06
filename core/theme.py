@@ -81,6 +81,25 @@ def annotations():
     return result
 
 
+def sync_hud_style():
+    """One look for every modal HUD: the parameter HUD of dnmt_draw (bevels) takes the colours,
+    sizes and font of the DNMTools HUD (Theme > HUD Text, prefs HUD Font)."""
+    style.COLOR_HUD_BACKGROUND = tuple(OverlayConfig.COLOR_BACKGROUND)
+    style.COLOR_HUD_TITLE = tuple(OverlayConfig.COLOR_HEADER)
+    style.COLOR_HUD_KEY = tuple(OverlayConfig.COLOR_KEY)
+    style.COLOR_HUD_TEXT = tuple(OverlayConfig.COLOR_DESCRIPTION)
+    style.COLOR_HUD_ACTIVE = tuple(OverlayConfig.COLOR_ACTIVE)
+    style.HUD_TITLE_SIZE = float(OverlayConfig.FONT_SIZE_HEADER)
+    style.HUD_TEXT_SIZE = float(OverlayConfig.FONT_SIZE_MAIN)
+    style.HUD_SMALL_SIZE = float(OverlayConfig.FONT_SIZE_DESCRIPTION)
+    try:
+        from ..libs.hud import hud_assets
+
+        style.HUD_FONT_ID = hud_assets.text_font_id()
+    except Exception:
+        style.HUD_FONT_ID = 0
+
+
 def apply(prefs):
     """Write the preference values into the drawing modules."""
     if prefs is None:
@@ -92,6 +111,7 @@ def apply(prefs):
         if not isinstance(value, (bool, int, float)):
             value = tuple(value)
         setattr(_TARGETS[target], attr, value)
+    sync_hud_style()
     if prefs.theme_axis_use_blender:
         style.AXIS_COLOR_OVERRIDE = None
     else:

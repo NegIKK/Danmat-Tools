@@ -43,6 +43,7 @@ PREVIEW_EDGE_LIMIT = 200000    # above this the preview falls back to the boundi
 
 # Parameter HUD of modal operators (hud.py) ----------------------------------------
 # Sizes are pixels before UI scale; an add-on may overwrite the colours from prefs.
+HUD_FONT_ID = 0               # blf font of the HUD text (0 = Blender's)
 HUD_PADDING = 10.0
 HUD_ROW_HEIGHT = 20.0
 HUD_SEPARATOR_HEIGHT = 8.0
