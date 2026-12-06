@@ -257,6 +257,11 @@ for raise_ in (True, False):
         ok = (broken == 0 or solver == "Float") and (delta > 0.003 if raise_ else delta < -0.003)
         check(ok, f"panel messy host {'raise' if raise_ else 'in'} {solver}: closed, right direction (open edges {broken}, {delta:+.4f})")
 
+# a file saved with an older panel is upgraded on load
+group = bpy.data.node_groups[bools.PANEL_GROUP]
+group["dnmt_version"] = 2
+check(bools.upgrade_panels() and group["dnmt_version"] == bools.PANEL_VERSION and not bools.upgrade_panels(), "panel: upgraded once when loaded")
+
 # an old file's panel group is rebuilt in place
 group = bpy.data.node_groups[bools.PANEL_GROUP]
 group["dnmt_version"] = 2

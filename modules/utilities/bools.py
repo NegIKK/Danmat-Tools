@@ -620,13 +620,35 @@ def menu_object(self, context):
     self.layout.menu(VIEW3D_MT_dnmt_bool.bl_idname)
 
 
+def upgrade_panels():
+    """Rebuild the panel node groups of an older version in place (fixes travel with the file)."""
+    group = bpy.data.node_groups.get(PANEL_GROUP)
+    if group is not None and group.get("dnmt_version") != PANEL_VERSION:
+        panel_node_group()
+        return True
+    return False
+
+
+@bpy.app.handlers.persistent
+def _on_load(*_args):
+    try:
+        upgrade_panels()
+    except Exception as exc:
+        print("DNMTools panel upgrade:", exc)
+
+
 def register():
     for cls in classes:
         bpy.utils.register_class(cls)
     bpy.types.VIEW3D_MT_object.append(menu_object)
+    bpy.app.handlers.load_post.append(_on_load)
+    # the file open while the add-on is enabled (bpy.data is not writable during register)
+    bpy.app.timers.register(lambda: _on_load() or None, first_interval=0.1)
 
 
 def unregister():
+    if _on_load in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.remove(_on_load)
     bpy.types.VIEW3D_MT_object.remove(menu_object)
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)

@@ -200,3 +200,5 @@ Agreed spec (grill 2026-12-06):
   - utility_tree.users() and modifier_objects() reflect over RNA for every object x modifier: slow in very
     big scenes (X / Shift+X, Detach).
   - Panel solver menu cannot be set from Python on Blender 5.1 (group default Exact).
+- [x] Old panel node groups are rebuilt when a file is loaded (and for the open file when the add-on
+  is enabled), not only when a new panel is made.
