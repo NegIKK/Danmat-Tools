@@ -37,6 +37,7 @@ ENTRIES = [
     ("theme_hud_active", "HUD Text", "Active Item", "overlay", "COLOR_ACTIVE"),
     ("theme_hud_outline", "HUD Text", "Outline", "overlay", "COLOR_OUTLINE"),
     ("theme_hud_key", "HUD Text", "Shortcut Key", "overlay", "COLOR_KEY"),
+    ("theme_hud_background", "HUD Text", "Background (alpha 0 = off)", "overlay", "COLOR_BACKGROUND"),
     ("theme_hud_line_spacing", "HUD Text", "Line Spacing", "overlay", "LINE_SPACING"),
     ("theme_hud_header_size", "HUD Text", "Header Size", "overlay", "FONT_SIZE_HEADER"),
     ("theme_hud_text_size", "HUD Text", "List Size", "overlay", "FONT_SIZE_MAIN"),
@@ -102,20 +103,24 @@ def apply(prefs):
 
 
 def draw(prefs, layout):
+    """Compact: one line per entry (name + field), two columns per section."""
     current = None
-    box = None
-    for name, section, _label, _target, _attr in ENTRIES:
+    grid = None
+    for name, section, label, _target, _attr in ENTRIES:
         if section != current:
             current = section
             box = layout.box()
             box.label(text=section)
-            col = box.column(align=True)
+            grid = box.grid_flow(row_major=True, columns=2, even_columns=True, even_rows=False, align=False)
+        row = grid.row(align=True)
         if name in {"theme_axis_x", "theme_axis_y", "theme_axis_z"}:
-            row = col.row(align=True)
             row.active = not prefs.theme_axis_use_blender
+        if isinstance(getattr(prefs, name), bool):
             row.prop(prefs, name)
-        else:
-            col.prop(prefs, name)
+            continue
+        split = row.split(factor=0.55, align=True)
+        split.label(text=label)
+        split.prop(prefs, name, text="")
     layout.operator("dnmtools.reset_theme", icon='LOOP_BACK')
 
 

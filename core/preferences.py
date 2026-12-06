@@ -222,33 +222,39 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
         layout = self.layout
         layout.prop(self, "panel_category")
 
+        def pairs(box, names):
+            """Two columns, one line per setting (name + field)."""
+            grid = box.grid_flow(row_major=True, columns=2, even_columns=True, align=False)
+            for name in names:
+                split = grid.split(factor=0.42, align=True)
+                split.label(text=self.bl_rna.properties[name].name)
+                split.prop(self, name, text="")
+            return grid
+
         box = layout.box()
-        box.label(text="Utilities: exclude by name (comma separated, * wildcard)")
+        box.label(text="Utilities")
         for prop in ("utility_filter_modifiers", "utility_filter_geonodes"):
             row = box.row(align=True)
             row.prop(self, prop)
             row.prop(self, prop + "_whitelist", toggle=True)
-        box.prop(self, "boolean_solver")
-        box.prop(self, "utility_display")
-        box.prop(self, "utility_preview_mode")
-        box.prop(self, "utility_fill_pattern")
-        box.prop(self, "utility_highlight")
-        box.prop(self, "hud_font")
-        box.prop(self, "hud_glyph_set")
+        pairs(box, ("boolean_solver", "utility_display"))
+
+        box = layout.box()
+        box.label(text="Preview")
+        pairs(box, ("utility_preview_mode", "utility_fill_pattern", "utility_highlight", "utility_fade_method"))
         row = box.row(align=True)
         row.prop(self, "utility_fade")
         sub = row.row(align=True)
         sub.active = self.utility_fade
         sub.prop(self, "utility_fade_distance")
         sub.prop(self, "utility_fade_min")
-        sub = box.row()
-        sub.active = self.utility_fade
-        sub.prop(self, "utility_fade_method")
 
         box = layout.box()
-        row = box.row()
+        box.label(text="HUD")
+        pairs(box, ("hud_font", "hud_glyph_set"))
+        row = box.row(align=True)
         row.prop(self, "focus_frame")
-        sub = row.row()
+        sub = row.row(align=True)
         sub.active = self.focus_frame
         sub.prop(self, "focus_frame_color", text="")
 

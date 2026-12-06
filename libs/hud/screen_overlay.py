@@ -94,19 +94,65 @@ def _hint_rows():
     return [hints[i:i + columns] for i in range(0, len(hints), columns)]
 
 
+def _hint_widths(fid):
+    size = OverlayConfig.FONT_SIZE_DESCRIPTION
+    blf.size(fid, size)
+    gap = size * 0.45
+    widths = [0.0] * _state["hint_columns"]
+    for row in _hint_rows():
+        for c, (key, label) in enumerate(row):
+            widths[c] = max(widths[c], blf.dimensions(fid, key)[0] + gap + blf.dimensions(fid, label)[0])
+    return widths
+
+
+def _content_box(fid, base_x, base_y, top_y):
+    """(x0, y0, x1, y1) around everything drawn: header, description, hints, rows / lines."""
+    right = base_x
+    blf.size(fid, OverlayConfig.FONT_SIZE_HEADER)
+    right = max(right, base_x + blf.dimensions(fid, str(_state["header"]))[0])
+    blf.size(fid, OverlayConfig.FONT_SIZE_DESCRIPTION)
+    for text in _state["description"]:
+        right = max(right, base_x + blf.dimensions(fid, str(text))[0])
+    widths = _hint_widths(fid)
+    if _hint_rows():
+        right = max(right, base_x + sum(widths) + OverlayConfig.FONT_SIZE_DESCRIPTION * 1.6 * (len(widths) - 1))
+    size = OverlayConfig.FONT_SIZE_MAIN
+    line_h = line_height(size)
+    blf.size(fid, size)
+    count = len(_state["rows"]) or len(_state["lines"])
+    slot = size * 0.9
+    for row in _state["rows"]:
+        text = row.get("prefix", "") + row.get("text", "")
+        x_end = base_x + row.get("depth", 0) * TREE_INDENT + 2 * slot + 6 + blf.dimensions(fid, text)[0]
+        right = max(right, x_end + len(row.get("flags", ())) * (slot + 2) + 8)
+    for text in _state["lines"]:
+        right = max(right, base_x + blf.dimensions(fid, str(text))[0])
+    bottom = base_y - max(count - 1, 0) * line_h - size * 0.45 if count else base_y
+    return base_x, bottom, right, top_y + OverlayConfig.FONT_SIZE_HEADER * 0.95
+
+
+def _draw_background(box):
+    color = getattr(OverlayConfig, "COLOR_BACKGROUND", (0, 0, 0, 0))
+    if color[3] <= 0.001:
+        return
+    from ..dnmt_draw import prims
+
+    pad = OverlayConfig.BACKGROUND_PADDING
+    x0, y0, x1, y1 = box[0] - pad, box[1] - pad, box[2] + pad, box[3] + pad
+    batches = prims.Batches()
+    batches.add(tuple(color), prims.round_rect(((x0 + x1) * 0.5, (y0 + y1) * 0.5), x1 - x0, y1 - y0, pad * 0.8))
+    batches.draw()
+
+
 def _draw_hints(fid, x, y, line_h):
     """Grid of shortcuts: columns as wide as their widest cell; returns the y below it."""
     rows = _hint_rows()
     if not rows:
         return y
     size = OverlayConfig.FONT_SIZE_DESCRIPTION
-    blf.size(fid, size)
     gap, pad = size * 0.45, size * 1.6
-    columns = _state["hint_columns"]
-    widths = [0.0] * columns
-    for row in rows:
-        for c, (key, label) in enumerate(row):
-            widths[c] = max(widths[c], blf.dimensions(fid, key)[0] + gap + blf.dimensions(fid, label)[0])
+    widths = _hint_widths(fid)
+    blf.size(fid, size)
     for row in rows:
         cx = x
         for c, (key, label) in enumerate(row):
@@ -180,6 +226,9 @@ def draw():
     blf.size(fid, OverlayConfig.FONT_SIZE_HEADER)
     below = len(_state["description"]) + len(_hint_rows())
     y = base_y + OverlayConfig.DESCRIPTION_OFFSET + desc_h * below + line_height(OverlayConfig.FONT_SIZE_MAIN)
+
+    if _state["header"] or _state["rows"] or _state["lines"]:
+        _draw_background(_content_box(fid, base_x, base_y, y))
 
     if _state["header"]:
         draw_text_with_outline(fid, str(_state["header"]), base_x, y,

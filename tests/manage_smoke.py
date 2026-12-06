@@ -126,6 +126,17 @@ op.modal(ctx, key("TAB", shift=True))
 check(op._host is body and op.active_obj is hole, "tree: Shift+Tab goes up onto the parent row")
 op.modal(ctx, key("TAB", shift=True))
 check(op._host is body, "tree: Shift+Tab on the root stays")
+alt = lambda kind: type("E", (), dict(vars(key(kind)), alt=True))()
+seen = []
+for _ in range(4):
+    op.modal(ctx, alt("WHEELDOWNMOUSE"))
+    seen.append((len(op._path), op.active_obj.name))
+check(seen[:3] == [(1, "D_Notch"), (0, "D_Screw_proxy"), (0, "D_Hole")], f"alt+wheel: walks every level depth first ({seen})")
+op.modal(ctx, alt("WHEELUPMOUSE"))
+check((len(op._path), op.active_obj.name) == (0, "D_Hole"), f"alt+wheel up: one step back ({op.active_obj.name})")
+while op._path:
+    op.modal(ctx, key("TAB", shift=True))
+op._set_index(ctx, 0)
 
 # --- P / U on the proxy -------------------------------------------------------------------
 op.modal(ctx, key("WHEELDOWNMOUSE"))

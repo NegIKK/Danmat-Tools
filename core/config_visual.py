@@ -51,6 +51,8 @@ class OverlayConfig:
     COLOR_OUTLINE = hex_to_rgba(COLOR_OUTLINE_HEX)
     COLOR_INFO = hex_to_rgba(COLOR_INFO_HEX)
     COLOR_KEY = hex_to_rgba(COLOR_KEY_HEX)
+    COLOR_BACKGROUND = (0.06, 0.07, 0.065, 0.6)   # panel behind the Manage Utilities HUD; alpha 0 = none
+    BACKGROUND_PADDING = 10
 
     OUTLINE_WIDTH = 1
 

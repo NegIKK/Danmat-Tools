@@ -17,8 +17,6 @@ METHODS = [
     ('NONE', "None", "No highlight: every utility is drawn as its preview"),
 ]
 TRI_LIMIT = 300000          # above this no highlight
-FACE_COLOR = (1.0, 0.62, 0.18, 0.35)
-WIRE_COLOR = (1.0, 0.68, 0.25, 0.95)
 
 
 def next_method(method):
@@ -93,6 +91,7 @@ class Highlight:
         self.preview = preview
         self.count = int(mask.sum())
 
-    def draw(self, context, alpha=1.0):
+    def draw(self, context, alpha=1.0, pattern="SOLID"):
+        """Theme colours of the utility preview (Wire / Faces), fill pattern of the modal (F)."""
         if self.preview is not None:
-            self.preview.draw(context, "FACES", wire_color=WIRE_COLOR, face_color=FACE_COLOR, alpha=alpha)
+            self.preview.draw(context, "FACES", alpha=alpha, pattern=pattern)

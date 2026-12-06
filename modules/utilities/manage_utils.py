@@ -176,7 +176,7 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
     def hints(self):
         """(key, action) pairs for the shortcut grid; only what applies to the current row."""
         row = self.active_row
-        pairs = [("Wheel", "navigate"), ("Tab", "into"), ("Shift+Tab", "up"),
+        pairs = [("Wheel", "navigate"), ("Alt+Wheel", "all levels"), ("Tab", "into"), ("Shift+Tab", "up"),
                  ("LMB", "confirm"), ("Esc", "close"), ("R", "rename"),
                  ("V", meshview.MODE_LABELS[self._mode]), ("F", "fill: " + patterns.PATTERN_LABELS[self._pattern]),
                  ("H", "highlight: " + self._highlight.title())]
@@ -284,7 +284,7 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         highlight = self._highlight_of(self.active_row)
         if highlight is not None and highlight.preview is not None:
             # booleans / panels: only what the cut made, the cutter itself is not drawn
-            highlight.draw(context, alpha=0.25 + 0.75 * alpha)
+            highlight.draw(context, alpha=0.25 + 0.75 * alpha, pattern=self._pattern)
             return
         floor = self._fade_prefs[1] if self._fade_prefs else 0.1
         preview.draw(context, self._mode, alpha=0.25 + 0.75 * alpha, pattern=self._pattern,
@@ -323,6 +323,8 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
                 self._level_up(context)
             else:
                 self._level_down(context)
+        elif event.type in {'WHEELUPMOUSE', 'WHEELDOWNMOUSE'} and event.alt and not event.ctrl:
+            self._walk(context, -1 if event.type == 'WHEELUPMOUSE' else 1)
         elif event.type in {'WHEELUPMOUSE', 'WHEELDOWNMOUSE'} and not (event.ctrl or event.alt):
             self._set_index(context, self._active_index + (-1 if event.type == 'WHEELUPMOUSE' else 1))
         elif event.type == 'V' and plain:
@@ -376,6 +378,39 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
             context.area.tag_redraw()
             return {'RUNNING_MODAL'}
         return {'PASS_THROUGH'}
+
+    def _all_paths(self):
+        """Every row of the whole tree as its path from the root, depth first."""
+        out = []
+
+        def visit(host, path):
+            skip = {self._root, *(r.obj for r in path)}
+            for row in utility_tree.rows(host, self._exclude_mirror, skip):
+                out.append(path + [row])
+                visit(row.obj, path + [row])
+
+        visit(self._root, [])
+        return out
+
+    def _open_path(self, context, path):
+        """Open every level down to the last row of ``path`` and make it active."""
+        self._path = list(path[:-1])
+        self._levels = []
+        host = self._root
+        for depth, row in enumerate(path):
+            rows = utility_tree.rows(host, self._exclude_mirror, self._skip(depth))
+            self._levels.append([rows, rows.index(row) if row in rows else 0])
+            host = row.obj
+        self._set_index(context, self._levels[-1][1])
+
+    def _walk(self, context, step):
+        """Alt+wheel: next / previous row through every level of the tree."""
+        paths = self._all_paths()
+        if not paths:
+            return
+        current = self._path + [self.active_row]
+        index = paths.index(current) if current in paths else -1
+        self._open_path(context, paths[(index + step) % len(paths)])
 
     def _level_down(self, context):
         depth = len(self._path) + 1

@@ -165,3 +165,9 @@ Agreed spec (grill 2026-12-06):
   move): depth stored in object units, converted from world units on creation. Panel v5.
 - [x] Light Move (N-panel toggle): applied copy stands in, original + children hidden; again:
   original takes the copy's place.
+- [x] Prefs compact: sections Utilities / Preview / HUD, two columns, one line per setting; theme
+  entries one line each (name + field), two columns.
+- [x] Contact highlight uses the theme preview colours (Wire / Faces) and the fill pattern (F).
+- [x] Alt+wheel in Manage Utilities walks every level of the tree depth first (levels open by themselves).
+- [x] HUD background: rounded panel behind header / hints / rows, Theme > HUD Text > Background
+  (alpha = opacity, 0 = off).
