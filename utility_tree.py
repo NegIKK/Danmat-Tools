@@ -235,7 +235,12 @@ def toggle_print_offset(obj, value):
 
 
 def make_unique(obj):
-    """U: own copy of a shared mesh. Returns True when it was shared."""
+    """U: an instancing proxy gets the original's geometry baked in (editable); a shared mesh
+    gets its own copy. Returns True when something changed."""
+    from . import bools
+
+    if bools.proxy_source(obj) is not None:
+        return bools.bake_proxy(obj, bpy.context.evaluated_depsgraph_get())
     if obj.data is None or obj.data.users <= 1:
         return False
     obj.data = obj.data.copy()

@@ -94,11 +94,37 @@ screw = cube("Screw", (1, 0, 0), 0.5)
 select([host, screw], host)
 run(operation='DIFFERENCE', proxy=True)
 proxy = host.modifiers[-1].object
-check(proxy is not screw and proxy.data is screw.data, "proxy: modifier uses a linked copy")
+dg = bpy.context.evaluated_depsgraph_get()
+check(proxy is not screw and len(proxy.data.vertices) == 1 and bools.proxy_source(proxy) is screw, "proxy: one-point mesh instancing the original")
+check(len(proxy.evaluated_get(dg).data.vertices) == len(screw.data.vertices), "proxy: evaluated geometry is the original's")
+screw.data.vertices[0].co.x += 0.1
+screw.data.update()
+dg = bpy.context.evaluated_depsgraph_get()
+check(abs(proxy.evaluated_get(dg).data.vertices[0].co.x - screw.data.vertices[0].co.x) < 1e-6, "proxy: follows edits of the original")
 check(proxy.parent is screw and screw.parent is host, "proxy: proxy -> original -> host")
 check(screw.name == "Screw" and screw.display_type == 'TEXTURED', "proxy: original stays a normal object")
 check(proxy.name == "D_Screw_proxy" and proxy.display_type == 'WIRE', f"proxy: name and display ({proxy.name})")
 check((proxy.matrix_world.translation - screw.matrix_world.translation).length < 1e-6, "proxy: same place as the original")
+
+# --- text cutter: always through a proxy ------------------------------------------------------
+reset()
+host = cube("Host")
+bpy.ops.object.text_add(location=(0, 0, 0.9))
+text = bpy.context.active_object
+text.data.extrude = 0.2
+select([host, text], host)
+check(run(operation='DIFFERENCE') == {'FINISHED'}, "text: boolean with a text object")
+proxy = host.modifiers[-1].object
+check(proxy is not text and proxy.type == 'MESH' and bools.proxy_source(proxy) is text, "text: proxy made without Shift")
+check(text.display_type == 'BOUNDS' and text.parent is host and proxy.parent is text, "text: bounds, child of the host, proxy under it")
+dg = bpy.context.evaluated_depsgraph_get()
+check(len(host.evaluated_get(dg).data.vertices) > 8, "text: letters cut into the host")
+from dnmtools import utility_tree  # noqa: E402
+check(utility_tree.make_unique(proxy) and bools.proxy_source(proxy) is None and len(proxy.data.vertices) > 1,
+      "U: proxy baked into its own editable mesh")
+for obj in list(bpy.data.objects):
+    bpy.data.objects.remove(obj)
+check(bpy.data.meshes.get(bools.PROXY_MESH) is None or bpy.data.meshes[bools.PROXY_MESH].users == 0, "proxy point mesh not held")
 
 # --- Alt+Shift + print offset: one proxy per host ----------------------------------------
 reset()
@@ -112,6 +138,8 @@ check(screw.parent is None, "alt+shift: original unparented")
 po = [px.modifiers.get("print-offset") for px in proxies]
 check(all(m is not None and abs(m.thickness - 0.0002) < 1e-9 for m in po), "print offset: Solidify on every proxy")
 check(screw.modifiers.get("print-offset") is None, "print offset: not on the original")
+check(all(list(px.modifiers).index(px.modifiers["print-offset"]) > list(px.modifiers).index(px.modifiers[bools.INSTANCE_GROUP]) for px in proxies),
+      "print offset: after the instance in the stack")
 
 # --- prefs display: bounds / hidden --------------------------------------------------------
 reset()
@@ -158,7 +186,7 @@ run(operation='PANEL', depth=0.1, raise_panel=True)
 dg = bpy.context.evaluated_depsgraph_get()
 ev = host.evaluated_get(dg).data
 check(abs(min(v.co.z for v in ev.vertices) + 1.1) < 1e-4, "panel raise: bump of 0.1 below the bottom")
-check(sorted(g.name for g in bpy.data.node_groups) == [bools.PANEL_GROUP, bools.SHELL_GROUP], "panel: node groups reused")
+check(sorted(g.name for g in bpy.data.node_groups if g.name.startswith(bools.PANEL_GROUP)) == [bools.PANEL_GROUP, bools.SHELL_GROUP], "panel: node groups reused")
 
 # in and out are symmetric on closed shapes, depth in world units
 import bmesh  # noqa: E402

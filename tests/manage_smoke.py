@@ -125,9 +125,9 @@ op.modal(ctx, key("P"))
 check(proxy.modifiers.get("print-offset") is not None and "print" in screen_overlay._state["rows"][1]["flags"], "P: print offset on, flagged")
 op.modal(ctx, key("P"))
 check(proxy.modifiers.get("print-offset") is None, "P: print offset off")
-shared = proxy.data
 op.modal(ctx, key("U"))
-check(proxy.data is not shared and screw.data is shared, "U: proxy gets its own mesh")
+check(bools.proxy_source(proxy) is None and len(proxy.data.vertices) == len(screw.data.vertices) and proxy.data is not screw.data,
+      "U: proxy gets its own copy of the geometry")
 
 # --- X ------------------------------------------------------------------------------------
 proxy_mesh = proxy.data.name

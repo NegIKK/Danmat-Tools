@@ -124,9 +124,9 @@ Agreed spec (grill 2026-12-06):
   (coplanar faces break) -> Exact everywhere. Depth in world units. Old files upgrade in place
   (`dnmt_version` on the group). Open meshes: raise works, inward needs a closed host (put the
   panel after Mirror); flipped normals swap in / out.
-- [ ] Proxy = one-point mesh + GN `DNMT Instance` (idea of normalMagic "Instance Object":
+- [x] Proxy = one-point mesh + GN `DNMT Instance` (idea of normalMagic "Instance Object":
   Object Info, Original space, replace). U bakes the geometry into the proxy (editable copy).
-- [ ] Text cutters always go through a proxy; the text becomes Bounds, child of the host.
+- [x] Text cutters (and curves) always go through a proxy; the text becomes Bounds, child of the host.
 - [ ] Toggle Utils: hides every nested utility; shows only the selected objects' direct ones;
   Shift shows all levels.
 - [ ] Manage Utilities: the confirmed utility becomes the active object.

@@ -73,16 +73,75 @@ def apply_utility_display(obj, mode=None):
         pass
 
 
+INSTANCE_GROUP = "DNMT Instance"
+PROXY_MESH = "DNMT Proxy Point"
+PROXY_TYPES = {'MESH', 'FONT', 'CURVE', 'SURFACE', 'META'}     # cutters that can go through a proxy
+NEEDS_PROXY = PROXY_TYPES - {'MESH'}                             # a Boolean takes only meshes
+
+
+def instance_node_group():
+    """Replace the geometry with an object's evaluated geometry in its own space (the idea of
+    normalMagic's "Instance Object": Object Info in Original space, realized)."""
+    group, build = _new_group(INSTANCE_GROUP, 1)
+    _socket(group, "Geometry", 'INPUT', 'NodeSocketGeometry')
+    _socket(group, "Object", 'INPUT', 'NodeSocketObject')
+    _socket(group, "Geometry", 'OUTPUT', 'NodeSocketGeometry')
+    if not build:
+        return group
+    g = _Nodes(group)
+    gin = g.n('NodeGroupInput')
+    info = g.n('GeometryNodeObjectInfo', transform_space='ORIGINAL')
+    g.link(gin.outputs[1], info.inputs['Object'])
+    realize = g.n('GeometryNodeRealizeInstances')
+    g.link(info.outputs['Geometry'], realize.inputs[0])
+    gout = g.n('NodeGroupOutput')
+    g.link(realize.outputs[0], gout.inputs[0])
+    return group
+
+
+def proxy_point_mesh():
+    mesh = bpy.data.meshes.get(PROXY_MESH)
+    if mesh is None or len(mesh.vertices) != 1:
+        mesh = bpy.data.meshes.new(PROXY_MESH)
+        mesh.from_pydata([(0.0, 0.0, 0.0)], [], [])
+    return mesh
+
+
+def proxy_source(proxy):
+    """The original a proxy instances (None when the proxy was baked / is an old copy)."""
+    mod = proxy.modifiers.get(INSTANCE_GROUP)
+    if mod is None or mod.type != 'NODES':
+        return None
+    return next(iter(main_tools.modifier_objects(mod)), None)
+
+
 def make_proxy(original):
-    proxy = original.copy()        # shares the mesh: an instance of the original
-    proxy.name = base_name(original.name) + PROXY_SUFFIX
-    for key in [k for k in proxy.keys()]:
-        del proxy[key]
+    """One-point mesh whose geometry is replaced by the original's (GN), child of the original."""
+    proxy = bpy.data.objects.new(base_name(original.name) + PROXY_SUFFIX, proxy_point_mesh())
     proxy["dnmt_proxy"] = True
     link_like(proxy, original)
     proxy.matrix_world = original.matrix_world.copy()
     parent_keep(proxy, original)
+    mod = proxy.modifiers.new(INSTANCE_GROUP, 'NODES')
+    mod.node_group = instance_node_group()
+    mod.show_expanded = False
+    set_gn_input(mod, "Object", original)
     return proxy
+
+
+def bake_proxy(proxy, depsgraph):
+    """U: the proxy gets its own copy of the original's geometry (editable), the instance goes."""
+    source = proxy_source(proxy)
+    if source is None:
+        return False
+    mesh = bpy.data.meshes.new_from_object(source.evaluated_get(depsgraph))
+    mesh.name = proxy.name
+    old = proxy.data
+    proxy.data = mesh
+    proxy.modifiers.remove(proxy.modifiers[INSTANCE_GROUP])
+    if old is not None and old.users == 0:
+        bpy.data.meshes.remove(old)
+    return True
 
 
 def set_gn_input(mod, name, value):
@@ -391,15 +450,17 @@ class OBJECT_OT_dnmt_bool(bpy.types.Operator):
 
     def execute(self, context):
         active = context.active_object
-        meshes = [o for o in context.selected_objects if o.type == 'MESH']
-        if active is None or active.type != 'MESH':
-            self.report({'WARNING'}, "Active object must be a mesh")
+        others = [o for o in context.selected_objects if o is not active]
+        if self.invert:
+            hosts, cutters = [o for o in others if o.type == 'MESH'], [active]
+        else:
+            hosts, cutters = [active], [o for o in others if o.type in PROXY_TYPES]
+        if active is None or active.type not in (PROXY_TYPES if self.invert else {'MESH'}):
+            self.report({'WARNING'}, "The object being cut must be a mesh")
             return {'CANCELLED'}
-        others = [o for o in meshes if o is not active]
-        if not others:
-            self.report({'WARNING'}, "Select at least two meshes")
+        if not hosts or not cutters:
+            self.report({'WARNING'}, "Select a mesh and something to cut it with")
             return {'CANCELLED'}
-        hosts, cutters = (others, [active]) if self.invert else ([active], others)
         made = bool_objects(hosts, cutters, self.operation, proxy=self.proxy, solver=self.solver,
                             depth=self.depth, raise_=self.raise_panel,
                             print_offset=self.print_offset_value if self.print_offset else None)
@@ -425,16 +486,19 @@ def bool_objects(hosts, cutters, operation, proxy=False, solver='EXACT', depth=0
     prefix = PREFIXES[operation]
     single_host = len(hosts) == 1
     for cutter in cutters:
-        if not proxy:
+        via_proxy = proxy or cutter.type in NEEDS_PROXY
+        if not via_proxy:
             cutter.name = prefix + base_name(cutter.name)
             apply_utility_display(cutter)
-            if single_host:
-                parent_keep(cutter, hosts[0])
-        elif single_host:
+        elif cutter.type in NEEDS_PROXY:
+            # text / curve: edited through the object itself, shown as its bounds
+            cutter.display_type = 'BOUNDS'
+            cutter.hide_render = True
+        if single_host:
             parent_keep(cutter, hosts[0])
         for host in hosts:
             used = cutter
-            if proxy:
+            if via_proxy:
                 used = make_proxy(cutter)
                 used.name = prefix + used.name
                 apply_utility_display(used)
