@@ -73,3 +73,14 @@ Headless tests (`tools/verify.sh`) cover the logic; these need a real viewport.
 4. Смена категории N-панели в настройках переносит и панели Bevels / Print Offset.
 5. Print Offset: Add на 3 объекта; Global 0.2 мм → у всех; поменять у одного → две группы; имя;
    значение группы; «→» слить; Selected / All.
+
+## Bool (0.7.15)
+Object > DNMT Boolean, or the pie (left-up). Tests: `tests/bools_smoke.py`.
+- [ ] Difference with 2+ cutters: cutters wire (prefs Utility Display), parented, D_ prefix.
+- [ ] Alt+click a menu item: the active cuts every selected; cutter not parented.
+- [ ] Shift+click: proxy (linked copy) cuts, original stays solid; moving the original moves the cut.
+- [ ] Alt+Shift: one proxy per host.
+- [ ] F9 / last-operator panel: Operation, Alt / Shift switches, Solver (or Depth / Raise for Panel),
+      Print Offset checkbox + value - toggling them redoes the operation.
+- [ ] Panel on a curved surface: floor follows the surface; Raise makes a bump.
+- [ ] Slice: Host_slice appears with the cut part.

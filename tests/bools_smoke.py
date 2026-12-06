@@ -1,0 +1,172 @@
+"""Headless checks of the DNMT Boolean operator.
+
+    blender -b --factory-startup --python tests/bools_smoke.py
+"""
+
+import os
+import pathlib
+import sys
+import tempfile
+
+import bpy
+from mathutils import Vector
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+FAILS = []
+
+
+def check(cond, label):
+    print(("ok   " if cond else "FAIL ") + label, flush=True)
+    if not cond:
+        FAILS.append(label)
+
+
+tmp = pathlib.Path(tempfile.mkdtemp())
+os.symlink(ROOT, tmp / "dnmtools")
+sys.path.insert(0, str(tmp))
+import dnmtools as addon  # noqa: E402
+from dnmtools import bools  # noqa: E402
+
+addon.register()
+
+
+def reset():
+    for obj in list(bpy.data.objects):
+        bpy.data.objects.remove(obj)
+    for mesh in list(bpy.data.meshes):
+        bpy.data.meshes.remove(mesh)
+
+
+def cube(name, loc=(0, 0, 0), size=2.0):
+    bpy.ops.mesh.primitive_cube_add(size=size, location=loc)
+    obj = bpy.context.active_object
+    obj.name = name
+    return obj
+
+
+def select(objs, active):
+    for o in bpy.context.view_layer.objects:
+        o.select_set(False)
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = active
+
+
+def evaluated_volume_verts(obj):
+    dg = bpy.context.evaluated_depsgraph_get()
+    return len(obj.evaluated_get(dg).data.vertices)
+
+
+def run(**kw):
+    return bpy.ops.object.dnmt_bool('EXEC_DEFAULT', **kw)
+
+
+# --- Difference: selected cut the active --------------------------------------------------
+reset()
+host = cube("Host")
+a = cube("A", (1, 0, 0), 0.5)
+b = cube("B", (-1, 0, 0), 0.5)
+select([host, a, b], host)
+check(run(operation='DIFFERENCE') == {'FINISHED'}, "difference: finished")
+mods = [m for m in host.modifiers if m.type == 'BOOLEAN']
+check(len(mods) == 2 and all(m.operation == 'DIFFERENCE' for m in mods), "difference: two booleans on the host")
+check(a.name == "D_A" and b.name == "D_B", f"difference: prefix ({a.name}, {b.name})")
+check({m.name for m in mods} == {"D_A", "D_B"}, "difference: modifier named as the cutter")
+check(a.parent is host and b.parent is host, "difference: cutters parented to the host")
+check(a.display_type == 'WIRE' and a.hide_render, "difference: cutter wire, hidden from render")
+check((a.matrix_world.translation - Vector((1, 0, 0))).length < 1e-6, "difference: parenting keeps transform")
+check(a.select_get() and bpy.context.view_layer.objects.active in (a, b), "difference: cutters selected afterwards")
+
+# --- Alt: the active cuts every selected ---------------------------------------------------
+reset()
+p1, p2 = cube("P1", (0, 0, 0)), cube("P2", (3, 0, 0))
+screw = cube("Screw", (1.5, 0, 0), 0.5)
+select([p1, p2, screw], screw)
+run(operation='UNION', invert=True)
+check(all(any(m.type == 'BOOLEAN' and m.object is screw and m.operation == 'UNION' for m in p.modifiers) for p in (p1, p2)),
+      "alt: active added to every selected")
+check(screw.parent is None and screw.name == "U_Screw", "alt: cutter not parented, U_ prefix")
+
+# --- Shift: proxy -------------------------------------------------------------------------
+reset()
+host = cube("Host")
+screw = cube("Screw", (1, 0, 0), 0.5)
+select([host, screw], host)
+run(operation='DIFFERENCE', proxy=True)
+proxy = host.modifiers[-1].object
+check(proxy is not screw and proxy.data is screw.data, "proxy: modifier uses a linked copy")
+check(proxy.parent is screw and screw.parent is host, "proxy: proxy -> original -> host")
+check(screw.name == "Screw" and screw.display_type == 'TEXTURED', "proxy: original stays a normal object")
+check(proxy.name == "D_Screw_proxy" and proxy.display_type == 'WIRE', f"proxy: name and display ({proxy.name})")
+check((proxy.matrix_world.translation - screw.matrix_world.translation).length < 1e-6, "proxy: same place as the original")
+
+# --- Alt+Shift + print offset: one proxy per host ----------------------------------------
+reset()
+p1, p2 = cube("P1", (0, 0, 0)), cube("P2", (3, 0, 0))
+screw = cube("Screw", (1.5, 0, 0), 0.5)
+select([p1, p2, screw], screw)
+run(operation='DIFFERENCE', invert=True, proxy=True, print_offset=True, print_offset_value=0.0002)
+proxies = [p.modifiers[-1].object for p in (p1, p2)]
+check(len(set(proxies)) == 2 and all(px.parent is screw for px in proxies), "alt+shift: own proxy per host, children of the original")
+check(screw.parent is None, "alt+shift: original unparented")
+po = [px.modifiers.get("print-offset") for px in proxies]
+check(all(m is not None and abs(m.thickness - 0.0002) < 1e-9 for m in po), "print offset: Solidify on every proxy")
+check(screw.modifiers.get("print-offset") is None, "print offset: not on the original")
+
+# --- prefs display: bounds / hidden --------------------------------------------------------
+reset()
+host = cube("Host")
+c = cube("C", (1, 0, 0), 0.5)
+bools.apply_utility_display(c, 'BOUNDS')
+check(c.display_type == 'BOUNDS' and c.visible_get(), "display: bounds")
+bools.apply_utility_display(c, 'HIDDEN')
+check(c.display_type == 'WIRE' and not c.visible_get(), "display: hidden")
+
+# --- Slice ---------------------------------------------------------------------------------
+reset()
+host = cube("Host")
+c = cube("C", (1, 0, 0), 1.0)
+select([host, c], host)
+run(operation='SLICE')
+piece = bpy.data.objects.get("Host_slice")
+check(piece is not None and piece.data is not host.data, "slice: separate copy of the host with its own mesh")
+check(host.modifiers[-1].operation == 'DIFFERENCE' and piece.modifiers[-1].operation == 'INTERSECT', "slice: difference on host, intersect on copy")
+check(piece.modifiers[-1].object is c, "slice: same cutter")
+
+# --- Panel ---------------------------------------------------------------------------------
+reset()
+host = cube("Host", size=2.0)
+before = evaluated_volume_verts(host)
+c = cube("C", (0, 0, 1), 0.8)
+select([host, c], host)
+check(run(operation='PANEL', depth=0.1) == {'FINISHED'}, "panel: finished")
+mod = host.modifiers[-1]
+check(mod.type == 'NODES' and mod.node_group.name == bools.PANEL_GROUP, "panel: geometry nodes modifier")
+check(c.name == "P_C" and c.parent is host, "panel: P_ prefix, parented")
+dg = bpy.context.evaluated_depsgraph_get()
+ev = host.evaluated_get(dg).data
+zs = sorted({round(v.co.z, 4) for v in ev.vertices})
+check(evaluated_volume_verts(host) > before and 0.9 in zs, f"panel: recess of depth 0.1 on top (z levels {zs})")
+bounds_top = max(v.co.z for v in ev.vertices)
+check(abs(bounds_top - 1.0) < 1e-4, "panel: nothing above the surface when recessed")
+from dnmtools.main_tools import modifier_objects  # noqa: E402
+check(c in modifier_objects(mod), "panel: cutter counts as a utility of the host")
+
+c2 = cube("C2", (0, 0, -1), 0.8)
+select([host, c2], host)
+run(operation='PANEL', depth=0.1, raise_panel=True)
+dg = bpy.context.evaluated_depsgraph_get()
+ev = host.evaluated_get(dg).data
+check(abs(min(v.co.z for v in ev.vertices) + 1.1) < 1e-4, "panel raise: bump of 0.1 below the bottom")
+check(len([g for g in bpy.data.node_groups if g.name.startswith(bools.PANEL_GROUP)]) == 1, "panel: node group reused")
+
+# --- poll ------------------------------------------------------------------------------------
+reset()
+host = cube("Host")
+select([host], host)
+check(not bpy.ops.object.dnmt_bool.poll(), "poll: one object -> no")
+
+addon.unregister()
+check(True, "unregister")
+print("\n%d failed" % len(FAILS))
+sys.exit(1 if FAILS else 0)

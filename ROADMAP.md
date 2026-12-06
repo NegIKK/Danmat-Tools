@@ -74,21 +74,21 @@ Agreed spec and open items: see below; user docs in README (Bevels / Print Offse
 ## Task 4 (2026-12-06, `Tasks/DNMTools 4.txt`): Bool + Manage Utilities v2
 Agreed spec (grill 2026-12-06):
 ### Bool (multi-object)
-- [ ] Difference / Union / Intersect / Slice / Panel. Default: selected cut the active;
+- [x] Difference / Union / Intersect / Slice / Panel. Default: selected cut the active;
   **Alt**: the active cuts every selected; **Shift**: through a proxy. Alt+Shift combine.
-- [ ] Cutter: display by one prefs setting "utility display" (Wire / Bounds / Hidden ...),
-  prefix U_ / D_ / I_ / S_, parent to the host keeping transform; collection untouched.
+- [x] Cutter: display by one prefs setting "utility display" (Wire / Bounds / Hidden ...),
+  prefix U_ / D_ / I_ / P_ (Slice keeps D_ so R rename stays consistent), parent to the host keeping transform; collection untouched.
   With Alt (several hosts) no parenting.
-- [ ] Slice: Difference on the host + a copy of the host with Intersect.
-- [ ] Panel: inside the cutter the host surface goes in (subtract) or out (add) by a depth,
+- [x] Slice: Difference on the host + a copy of the host with Intersect.
+- [x] Panel: inside the cutter the host surface goes in (subtract) or out (add) by a depth,
   the floor follows the surface. Geometry Nodes modifier on the host with the cutter as input
   (a separate cutter object reading the host would be a dependency cycle).
-- [ ] Proxy: linked duplicate of the cutter is used by the Boolean, child of the original;
+- [x] Proxy: linked duplicate of the cutter is used by the Boolean, child of the original;
   the original is a child of the host. Alt+Shift: one proxy per host, original unparented.
   Proxy display follows the same prefs setting.
-- [ ] Redo panel (F9 / last operator) of every Bool operator: **Print Offset** checkbox
+- [x] Redo panel (F9 / last operator) of every Bool operator: **Print Offset** checkbox
   (adds `print-offset` Solidify to the cutter / proxy). In Manage Utilities: P toggles print
-  offset, U makes the proxy mesh unique.
+  offset, U makes the proxy mesh unique. (P / U keys come with the Manage Utilities stage.)
 ### Viewport (each as a prefs dropdown for testing, performance first)
 - [ ] Highlight the geometry made by the modifier: host faces lying on the cutter surface (BVH, once).
 - [ ] Fade by true distance to the surface (per point / per fragment variants).

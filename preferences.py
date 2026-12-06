@@ -104,6 +104,17 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
         default='SILHOUETTE',
     ) # type: ignore
 
+    utility_display: bpy.props.EnumProperty(
+        name="Utility Display",
+        description="How new utilities (boolean cutters, proxies) are shown in the viewport",
+        items=[
+            ('WIRE', "Wire", "Wireframe"),
+            ('BOUNDS', "Bounds", "Bounding box"),
+            ('HIDDEN', "Hidden", "Hidden in the viewport (wire when shown)"),
+        ],
+        default='WIRE',
+    ) # type: ignore
+
     utility_fade: bpy.props.BoolProperty(
         name="Fade by Distance",
         description="Utility preview gets more transparent further from the surface of the object being edited",
@@ -150,6 +161,7 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
             row = box.row(align=True)
             row.prop(self, prop)
             row.prop(self, prop + "_whitelist", toggle=True)
+        box.prop(self, "utility_display")
         box.prop(self, "utility_preview_mode")
         row = box.row(align=True)
         row.prop(self, "utility_fade")

@@ -189,7 +189,7 @@ class VIEW3D_MT_MainPieMenu(bpy.types.Menu):
 
 
         pie.operator(operators.OBJECT_OT_ToggleUtilsVisibility.bl_idname) # top
-        pie.separator() # left up
+        pie.menu("VIEW3D_MT_dnmt_bool", icon='MOD_BOOLEAN') # left up
         pie.separator() # right up
         pie.operator(operators.OBJECT_OT_BakeGroupSelect.bl_idname)
 
