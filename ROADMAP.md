@@ -179,3 +179,7 @@ Agreed spec (grill 2026-12-06):
   Insert, Remove Custom Normals) lose the tags -> no answer for them / earlier ones.
 - [x] Highlight "Added Faces" (default) in Manage Utilities for booleans, panels, bevels; falls back
   to Contact when no answer or > 60 % of the faces. Debug.blend host: 0.85 s once per object.
+- [x] Bevel dots placement (Bevels panel): On Geometry / Beside Object (one dot per bevel, column
+  right of the object's screen box). Hover fills the faces the bevel made (added_geometry, run by a
+  timer - not allowed while drawing - cached by the stack's signature, not by depsgraph updates:
+  the analysis itself updates the depsgraph).

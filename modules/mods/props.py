@@ -35,6 +35,14 @@ class DNMTMODS_PG_settings(bpy.types.PropertyGroup):
         name="Viewport Dots", default=True,
         description="Show a dot next to every bevel chain of the selected objects; click it to edit the bevel",
     )
+    dots_placement: bpy.props.EnumProperty(
+        name="Dots", description="Where the bevel dots are drawn",
+        items=[
+            ("GEOMETRY", "On Geometry", "Next to every chain of bevelled edges"),
+            ("SIDE", "Beside Object", "One dot per bevel in a column to the right of the object"),
+        ],
+        default="GEOMETRY",
+    )
     auto_smooth: bpy.props.BoolProperty(
         name="Auto Smooth", default=True,
         description="Add Smooth by Angle to objects that get their first bevel",

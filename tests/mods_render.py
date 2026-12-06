@@ -130,6 +130,38 @@ def run():
     only_a = bevel_view._dots(fake_view([a]))
     check(all(o == a.name for _p, o, _n in only_a), "only selected objects get dots")
 
+    # beside the object: one dot per bevel, in a column right of the object's screen box
+    bpy.context.scene.dnmt_mods.dots_placement = "SIDE"
+    side = bevel_view._dots(ctx)
+    per_side = {}
+    for _pos, obj_name, name in side:
+        per_side[(obj_name, name)] = per_side.get((obj_name, name), 0) + 1
+    check(per_side == {(a.name, "dnmt_bevel_1"): 1, (a.name, "dnmt_bevel_2"): 1, (b.name, "dnmt_bevel_1"): 1}, f"side: one dot per bevel {per_side}")
+    a_side = [p for p, o, _n in side if o == a.name]
+    corners = [bevel_view.view.world_to_region_2d(ctx, a.matrix_world @ Vector(c)) for c in a.bound_box]
+    check(len({round(p.x, 3) for p in a_side}) == 1 and a_side[0].x > max(c.x for c in corners) and a_side[0].y > a_side[1].y,
+          "side: a column right of the object, top to bottom")
+    bpy.context.scene.dnmt_mods.dots_placement = "GEOMETRY"
+
+    # bevel faces for the hover (analysis runs in a timer; here right away)
+    deferred = bevel_view._defer
+    bevel_view._defer = lambda function: function()
+    try:
+        bevel_view.request_faces(a)
+    finally:
+        bevel_view._defer = deferred
+    faces = bevel_view.bevel_faces(a, "dnmt_bevel_1")
+    check(faces is not None and len(faces[1]) > 0, "hover: faces of bevel 1 found")
+    if faces is not None:
+        coords, tris = faces
+        centres = coords[tris].mean(axis=1)
+        check(bool((centres[:, 2] > 0.8).all()), "hover: bevel 1 faces are on the top ring")
+    check([m.name for m in a.modifiers] == [m.name for m in a.modifiers if not m.name.startswith("__dnmt")], "hover: no markers left on the object")
+    width = a.modifiers[0].width
+    a.modifiers[0].width = 0.15
+    check(bevel_view.bevel_faces(a, "dnmt_bevel_1") is None, "hover: a changed bevel needs a new analysis")
+    a.modifiers[0].width = width
+
     bevel_view._buttons[4242] = dots
     pos, obj_name, name = dots[0]
     hit = bevel_view.button_at(ctx.region, (pos.x + 5, pos.y - 3))

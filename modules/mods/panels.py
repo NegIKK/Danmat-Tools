@@ -41,6 +41,9 @@ class DNMTMODS_PT_bevels(_Panel, bpy.types.Panel):
         row = layout.row(align=True)
         row.prop(s, "show_dots", toggle=True, icon="DOT")
         row.prop(s, "auto_smooth", toggle=True, icon="MOD_SMOOTH")
+        row = layout.row(align=True)
+        row.active = s.show_dots
+        row.prop(s, "dots_placement", expand=True)
 
         objects = bevel_view.target_objects(context)
         names = []
