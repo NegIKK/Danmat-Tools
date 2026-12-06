@@ -119,6 +119,17 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
         default='SILHOUETTE',
     ) # type: ignore
 
+    boolean_solver: bpy.props.EnumProperty(
+        name="Default Solver",
+        description="Solver of new booleans and panels (Manifold needs closed meshes; Exact is the safe one)",
+        items=[
+            ('MANIFOLD', "Manifold", "Fastest, needs manifold (closed) meshes"),
+            ('EXACT', "Exact", "Slow, handles almost anything"),
+            ('FLOAT', "Float", "Fast, fails on coplanar faces"),
+        ],
+        default='MANIFOLD',
+    ) # type: ignore
+
     utility_display: bpy.props.EnumProperty(
         name="Utility Display",
         description="How new utilities (boolean cutters, proxies) are shown in the viewport",
@@ -217,6 +228,7 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
             row = box.row(align=True)
             row.prop(self, prop)
             row.prop(self, prop + "_whitelist", toggle=True)
+        box.prop(self, "boolean_solver")
         box.prop(self, "utility_display")
         box.prop(self, "utility_preview_mode")
         box.prop(self, "utility_fill_pattern")

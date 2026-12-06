@@ -220,9 +220,41 @@ for shape in ("cube", "sphere", "scaled"):
     check(deltas[0] < 0 < deltas[1] and abs(deltas[0] + deltas[1]) < 0.003 and abs(deltas[1] - 0.036) < 0.003,
           f"panel {shape}: in and out symmetric, world depth ({deltas[0]:+.4f}, {deltas[1]:+.4f})")
 
+# messy host (booleans + bevel before the panel, like a real model): clean result with every solver
+reset()
+host = cube("Host", (1.0, 0, 0), 2.0)
+for i, loc in enumerate(((1.8, 0.6, 0.6), (1.7, -0.7, -0.4), (0.4, 0.0, 1.0))):
+    bools.bool_objects([host], [cube(f"N{i}", loc, 0.5)], 'DIFFERENCE', solver='EXACT')
+bevel = host.modifiers.new("Bevel", 'BEVEL')
+bevel.width, bevel.segments = 0.05, 2
+bpy.ops.mesh.primitive_uv_sphere_add(radius=0.4, location=(1.4, 0.3, 1.0))
+blob = bpy.context.active_object
+bpy.context.view_layer.update()
+before = volume(host)
+bm = bmesh.new()
+bm.from_object(host, bpy.context.evaluated_depsgraph_get())
+check(all(e.is_manifold for e in bm.edges), "panel messy host: closed input")
+bm.free()
+for raise_ in (True, False):
+    bools.bool_objects([host], [blob], 'PANEL', depth=0.05, raise_=raise_, solver='EXACT') if raise_ else None
+    mod = host.modifiers[-1]
+    bools.set_gn_input(mod, "Raise", raise_)
+    for solver in (bools.PANEL_SOLVERS if hasattr(mod, "properties") else ("Exact",)):   # menu values: 5.2+
+        bools.set_gn_input(mod, "Solver", solver)
+        host.update_tag()
+        bpy.context.view_layer.update()
+        bm = bmesh.new()
+        bm.from_object(host, bpy.context.evaluated_depsgraph_get())
+        broken = sum(1 for e in bm.edges if not e.is_manifold)
+        bm.free()
+        delta = volume(host) - before
+        # Float is the fragile solver by design: only the direction is checked for it
+        ok = (broken == 0 or solver == "Float") and (delta > 0.003 if raise_ else delta < -0.003)
+        check(ok, f"panel messy host {'raise' if raise_ else 'in'} {solver}: closed, right direction (open edges {broken}, {delta:+.4f})")
+
 # an old file's panel group is rebuilt in place
 group = bpy.data.node_groups[bools.PANEL_GROUP]
-group["dnmt_version"] = 1
+group["dnmt_version"] = 2
 check(bools.panel_node_group() is group and group["dnmt_version"] == bools.PANEL_VERSION, "panel: old node group upgraded in place")
 
 # --- poll ------------------------------------------------------------------------------------

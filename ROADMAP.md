@@ -146,3 +146,12 @@ Agreed spec (grill 2026-12-06):
 - Fonts: Blender / Inter Tight / Roboto Condensed / IBM Plex Sans Condensed / Barlow Semi Condensed /
   JetBrains Mono (`assets/hud_*.ttf`, 27-45 KB each, Medium, OFL in `assets/LICENSE-hud-fonts-OFL.txt`).
   Sizes, line spacing and the key colour are in Theme > HUD Text.
+
+## Task 6 (2026-12-06, `Tasks/DNMTools 6.txt` + Debug.blend)
+- [x] Panel kinks (Debug.blend): the even-thickness factor reached 5x on boolean geometry (spikes)
+  -> capped at 2x; the slab's base sat exactly on the host surface (coplanar faces) -> it now
+  reaches 25% of the depth into the host; the slab's weld merged coincident-but-separate
+  vertices of boolean/mirror output -> welds only along open edges. Panel v4.
+- [x] Panel solver on the modifier (menu Exact / Float / Manifold, one branch per solver, lazy);
+  prefs Default Solver = Manifold for booleans and panels (Exact where Manifold is missing).
+  Blender 5.1: menu values are not settable from Python -> the group default (Exact).

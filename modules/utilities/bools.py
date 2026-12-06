@@ -152,12 +152,14 @@ def set_gn_input(mod, name, value):
             if inputs is not None:
                 getattr(inputs, item.identifier).value = value
             else:
+                if isinstance(value, str) and isinstance(mod.get(item.identifier), int):
+                    return False      # menu socket before 5.2: item ids are not exposed, keep the default
                 mod[item.identifier] = value
             return True
     return False
 
 
-PANEL_VERSION = 2                # bump to rebuild the node groups in old files
+PANEL_VERSION = 4                # bump to rebuild the node groups in old files
 SHELL_GROUP = "DNMT Panel Shell"
 
 
@@ -219,7 +221,7 @@ def _even_offset(g, distance):
     on_corner = g.n('GeometryNodeFieldOnDomain', domain='CORNER', data_type='FLOAT')
     on_point = g.n('GeometryNodeFieldOnDomain', domain='POINT', data_type='FLOAT')
     clamp = g.n('ShaderNodeMath', operation='MAXIMUM')
-    clamp.inputs[1].default_value = 0.2
+    clamp.inputs[1].default_value = 0.5      # at most 2x the distance: no spikes on messy normals
     divide = g.n('ShaderNodeMath', operation='DIVIDE')
     scale = g.n('ShaderNodeVectorMath', operation='SCALE')
     g.link(normal.outputs['Normal'], point_n.inputs[0])
@@ -236,48 +238,79 @@ def _even_offset(g, distance):
     return scale.outputs[0]
 
 
+PANEL_SOLVERS = ("Exact", "Float", "Manifold")
+PANEL_OVERLAP = 0.25        # share of the depth the slab reaches into the host (no coplanar faces)
+
+
 def panel_shell_group():
-    """Closed slab between the mesh surface and its copy moved by Offset along the normals
-    (negative = inside, even thickness). Boundary edges of open meshes (a half before Mirror)
-    get side walls, so the slab is closed for them too."""
+    """Closed slab along the mesh surface: from the surface moved by -Overlap to the surface
+    moved by Offset (negative = inside), even thickness capped at 2x. The overlap puts the
+    slab's base inside / outside the host instead of on it: booleans never see coplanar faces.
+    Boundary edges of open meshes (a half before Mirror) get side walls."""
     group, build = _new_group(SHELL_GROUP, PANEL_VERSION)
     _socket(group, "Geometry", 'INPUT', 'NodeSocketGeometry')
     _socket(group, "Offset", 'INPUT', 'NodeSocketFloat', default_value=-0.02)
+    _socket(group, "Overlap", 'INPUT', 'NodeSocketFloat', default_value=0.005)
     _socket(group, "Geometry", 'OUTPUT', 'NodeSocketGeometry')
     if not build:
         return group
     g = _Nodes(group)
     gin = g.n('NodeGroupInput')
+    offset_in, overlap_in = gin.outputs[1], gin.outputs[2]
+    # unit even-thickness direction, captured before any point moves
+    one = g.n('ShaderNodeValue')
+    one.outputs[0].default_value = 1.0
     capture = g.n('GeometryNodeCaptureAttribute', domain='POINT')
-    capture.capture_items.new('VECTOR', "Offset")
+    capture.capture_items.new('VECTOR', "Direction")
     g.link(gin.outputs[0], capture.inputs['Geometry'])
-    g.link(_even_offset(g, gin.outputs[1]), capture.inputs['Offset'])
-    captured = capture.outputs['Offset']
+    g.link(_even_offset(g, one.outputs[0]), capture.inputs['Direction'])
+    unit = capture.outputs['Direction']
+    inside = g.n('FunctionNodeCompare', data_type='FLOAT', operation='LESS_THAN')
+    g.link(offset_in, _input(inside, "A"))
+    _input(inside, "B").default_value = 0.0
+    outside = g.n('FunctionNodeBooleanMath', operation='NOT')
+    g.link(inside.outputs[0], outside.inputs[0])
+    sign = g.n('GeometryNodeSwitch', input_type='FLOAT')        # +1 outside, -1 inside
+    sign.inputs[1].default_value, sign.inputs[2].default_value = 1.0, -1.0
+    g.link(inside.outputs[0], sign.inputs[0])
+    base_d = g.n('ShaderNodeMath', operation='MULTIPLY')        # -sign * overlap
+    g.link(sign.outputs[0], base_d.inputs[0])
+    g.link(overlap_in, base_d.inputs[1])
+    neg = g.n('ShaderNodeMath', operation='MULTIPLY')
+    neg.inputs[1].default_value = -1.0
+    g.link(base_d.outputs[0], neg.inputs[0])
+    wall_d = g.n('ShaderNodeMath', operation='SUBTRACT')        # offset - base
+    g.link(offset_in, wall_d.inputs[0])
+    g.link(neg.outputs[0], wall_d.inputs[1])
+
+    def scaled(distance):
+        v = g.n('ShaderNodeVectorMath', operation='SCALE')
+        g.link(unit, v.inputs[0])
+        g.link(distance, v.inputs['Scale'])
+        return v.outputs[0]
+
+    base = g.n('GeometryNodeSetPosition')
+    g.link(capture.outputs['Geometry'], base.inputs['Geometry'])
+    g.link(scaled(neg.outputs[0]), base.inputs['Offset'])
     moved = g.n('GeometryNodeSetPosition')
     g.link(capture.outputs['Geometry'], moved.inputs['Geometry'])
-    g.link(captured, moved.inputs['Offset'])
-    # walls: boundary edges (one face) extruded by the same offset, original faces dropped
+    g.link(scaled(offset_in), moved.inputs['Offset'])
+    # walls: boundary edges (one face) of the base extruded up to the moved copy
     neighbours = g.n('GeometryNodeInputMeshEdgeNeighbors')
     boundary = g.n('FunctionNodeCompare', data_type='INT', operation='EQUAL')
     g.link(neighbours.outputs['Face Count'], _input(boundary, "A"))
     _input(boundary, "B").default_value = 1
     walls = g.n('GeometryNodeExtrudeMesh', mode='EDGES')
-    g.link(capture.outputs['Geometry'], walls.inputs['Mesh'])
+    g.link(base.outputs[0], walls.inputs['Mesh'])
     g.link(boundary.outputs[0], walls.inputs['Selection'])
-    g.link(captured, walls.inputs['Offset'])
+    g.link(scaled(wall_d.outputs[0]), walls.inputs['Offset'])
     walls.inputs['Offset Scale'].default_value = 1.0
     not_side = g.n('FunctionNodeBooleanMath', operation='NOT')
     g.link(walls.outputs['Side'], not_side.inputs[0])
     only_walls = g.n('GeometryNodeDeleteGeometry', domain='FACE', mode='ALL')
     g.link(walls.outputs['Mesh'], only_walls.inputs['Geometry'])
     g.link(not_side.outputs[0], only_walls.inputs['Selection'])
-    # winding: the slab faces outwards. Inside (offset < 0): flip the moved copy;
-    # outside: flip the original surface and the walls.
-    inside = g.n('FunctionNodeCompare', data_type='FLOAT', operation='LESS_THAN')
-    g.link(gin.outputs[1], _input(inside, "A"))
-    _input(inside, "B").default_value = 0.0
-    outside = g.n('FunctionNodeBooleanMath', operation='NOT')
-    g.link(inside.outputs[0], outside.inputs[0])
+    # winding: the slab faces outwards. Inside: flip the moved copy; outside: flip base and walls
     flip_moved = g.n('GeometryNodeFlipFaces')
     g.link(moved.outputs[0], flip_moved.inputs['Mesh'])
     g.link(inside.outputs[0], flip_moved.inputs['Selection'])
@@ -285,28 +318,49 @@ def panel_shell_group():
     g.link(only_walls.outputs[0], flip_walls.inputs['Mesh'])
     g.link(outside.outputs[0], flip_walls.inputs['Selection'])
     flip_base = g.n('GeometryNodeFlipFaces')
-    g.link(gin.outputs[0], flip_base.inputs['Mesh'])
+    g.link(base.outputs[0], flip_base.inputs['Mesh'])
     g.link(outside.outputs[0], flip_base.inputs['Selection'])
     join = g.n('GeometryNodeJoinGeometry')
     for part in (flip_base, flip_moved, flip_walls):
         g.link(part.outputs[0], join.inputs[0])
+    # weld only along open edges (walls meet the moved copy there); a closed input may hold
+    # coincident but separate vertices (booleans + mirror) that must stay separate
+    open_count = g.n('GeometryNodeInputMeshEdgeNeighbors')
+    is_open = g.n('FunctionNodeCompare', data_type='INT', operation='EQUAL')
+    g.link(open_count.outputs['Face Count'], _input(is_open, "A"))
+    _input(is_open, "B").default_value = 1
+    on_edges = g.n('GeometryNodeFieldOnDomain', domain='EDGE', data_type='BOOLEAN')
+    g.link(is_open.outputs[0], on_edges.inputs[0])
     weld = g.n('GeometryNodeMergeByDistance')
     _input(weld, "Distance").default_value = 1e-6
     g.link(join.outputs[0], weld.inputs['Geometry'])
+    g.link(on_edges.outputs[0], weld.inputs['Selection'])
     gout = g.n('NodeGroupOutput')
     g.link(weld.outputs[0], gout.inputs[0])
     return group
 
 
+def _boolean_node(g, operation, solver):
+    node = g.n('GeometryNodeMeshBoolean', operation=operation)
+    try:
+        node.solver = solver.upper()
+    except TypeError:                     # solver missing in this Blender: Exact
+        node.solver = 'EXACT'
+    if operation != 'INTERSECT':
+        _input(node, "Hole Tolerant").default_value = True
+    return node
+
 
 def panel_node_group():
-    """Panel: host - (cutter & slab inside) or host + (cutter & slab outside).
+    """Panel: host - (cutter & slab inside) or host + (cutter & slab outside), with the solver
+    chosen on the modifier (one branch per solver; only the chosen one is evaluated).
     Depth is in world units (divided by the object's mean scale)."""
     group, build = _new_group(PANEL_GROUP, PANEL_VERSION)
     _socket(group, "Geometry", 'INPUT', 'NodeSocketGeometry')
     _socket(group, "Cutter", 'INPUT', 'NodeSocketObject')
     _socket(group, "Depth", 'INPUT', 'NodeSocketFloat', default_value=0.02, min_value=0.0, subtype='DISTANCE')
     _socket(group, "Raise", 'INPUT', 'NodeSocketBool')
+    solver_socket = _socket(group, "Solver", 'INPUT', 'NodeSocketMenu')
     _socket(group, "Geometry", 'OUTPUT', 'NodeSocketGeometry')
     if not build:
         return group
@@ -333,30 +387,52 @@ def panel_node_group():
     offset = g.n('ShaderNodeMath', operation='MULTIPLY')
     g.link(sign.outputs[0], offset.inputs[0])
     g.link(local.outputs[0], offset.inputs[1])
+    overlap = g.n('ShaderNodeMath', operation='MULTIPLY')
+    overlap.inputs[1].default_value = PANEL_OVERLAP
+    g.link(local.outputs[0], overlap.inputs[0])
     shell = g.n('GeometryNodeGroup')
     shell.node_tree = panel_shell_group()
     g.link(gin.outputs[0], shell.inputs[0])
     g.link(offset.outputs[0], shell.inputs[1])
+    g.link(overlap.outputs[0], shell.inputs[2])
     info = g.n('GeometryNodeObjectInfo', transform_space='RELATIVE')
     g.link(gin.outputs[1], info.inputs['Object'])
-    tool = g.n('GeometryNodeMeshBoolean', operation='INTERSECT', solver='EXACT')
-    g.link(info.outputs['Geometry'], tool.inputs['Mesh 2'])
-    g.link(shell.outputs[0], tool.inputs['Mesh 2'])
-    cut = g.n('GeometryNodeMeshBoolean', operation='DIFFERENCE', solver='EXACT')
-    _input(cut, "Hole Tolerant").default_value = True
-    g.link(gin.outputs[0], cut.inputs['Mesh 1'])
-    g.link(tool.outputs[0], cut.inputs['Mesh 2'])
-    add = g.n('GeometryNodeMeshBoolean', operation='UNION', solver='EXACT')
-    _input(add, "Hole Tolerant").default_value = True
-    g.link(gin.outputs[0], add.inputs['Mesh 2'])
-    g.link(tool.outputs[0], add.inputs['Mesh 2'])
-    final = g.n('GeometryNodeSwitch', input_type='GEOMETRY')
-    g.link(gin.outputs[3], final.inputs[0])
-    g.link(cut.outputs[0], final.inputs[1])
-    g.link(add.outputs[0], final.inputs[2])
+    choose = g.n('GeometryNodeMenuSwitch', data_type='GEOMETRY')
+    choose.enum_items.clear()
+    for name in PANEL_SOLVERS:
+        choose.enum_items.new(name)
+    g.link(gin.outputs[4], choose.inputs[0])
+    for i, name in enumerate(PANEL_SOLVERS):
+        tool = _boolean_node(g, 'INTERSECT', name)
+        g.link(info.outputs['Geometry'], tool.inputs['Mesh 2'])
+        g.link(shell.outputs[0], tool.inputs['Mesh 2'])
+        cut = _boolean_node(g, 'DIFFERENCE', name)
+        g.link(gin.outputs[0], cut.inputs['Mesh 1'])
+        g.link(tool.outputs[0], cut.inputs['Mesh 2'])
+        add = _boolean_node(g, 'UNION', name)
+        g.link(gin.outputs[0], add.inputs['Mesh 2'])
+        g.link(tool.outputs[0], add.inputs['Mesh 2'])
+        final = g.n('GeometryNodeSwitch', input_type='GEOMETRY')
+        g.link(gin.outputs[3], final.inputs[0])
+        g.link(cut.outputs[0], final.inputs[1])
+        g.link(add.outputs[0], final.inputs[2])
+        g.link(final.outputs[0], choose.inputs[i + 1])
     gout = g.n('NodeGroupOutput')
-    g.link(final.outputs[0], gout.inputs[0])
+    g.link(choose.outputs[0], gout.inputs[0])
+    solver_socket.default_value = "Exact"
     return group
+
+
+def panel_solver_name(solver):
+    """Modifier solver id (EXACT / FLOAT / MANIFOLD) -> panel menu item."""
+    return {"EXACT": "Exact", "FLOAT": "Float", "MANIFOLD": "Manifold"}.get(str(solver).upper(), "Exact")
+
+
+def default_solver():
+    """Prefs Default Solver, Exact when this Blender has no such solver."""
+    prefs = get_prefs()
+    solver = getattr(prefs, "boolean_solver", 'MANIFOLD') if prefs is not None else 'MANIFOLD'
+    return solver if solver in main_tools.boolean_solvers() else 'EXACT'
 
 
 def add_modifier(host, cutter, operation, name, solver, depth=0.02, raise_=False):
@@ -366,6 +442,10 @@ def add_modifier(host, cutter, operation, name, solver, depth=0.02, raise_=False
         set_gn_input(mod, "Cutter", cutter)
         set_gn_input(mod, "Depth", depth)
         set_gn_input(mod, "Raise", raise_)
+        try:
+            set_gn_input(mod, "Solver", panel_solver_name(solver))
+        except (TypeError, ValueError, KeyError):     # older Blender: menu value by id
+            pass
     else:
         mod = host.modifiers.new(name, 'BOOLEAN')
         mod.operation = 'DIFFERENCE' if operation == 'SLICE' else operation
@@ -426,6 +506,8 @@ class OBJECT_OT_dnmt_bool(bpy.types.Operator):
     def invoke(self, context, event):
         self.invert = event.alt
         self.proxy = event.shift
+        if not self.properties.is_property_set("solver"):
+            self.solver = default_solver()
         settings = getattr(context.scene, "dnmt_mods", None)
         if settings is not None and not self.properties.is_property_set("print_offset_value"):
             self.print_offset_value = settings.print_offset
