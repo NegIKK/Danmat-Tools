@@ -222,3 +222,23 @@ Agreed spec (grill 2026-12-06):
   sizes and the HUD font from Theme > HUD Text (`theme.sync_hud_style`, dnmt_draw 0.0.27
   `style.HUD_FONT_ID`); the utilities HUD takes the bevel HUD's active-row bar, separators, padding and
   corner. Default sizes 16 / 14 / 12.
+
+## Versions (from 0.8.0, 2026-12-06)
+MAJOR.MINOR.PATCH. PATCH: every commit (fixes, small additions). MINOR: a set of user-visible
+changes or anything that changes behaviour / files (0.8.0: folder structure, booleans + utilities v2,
+detach, bevel removal semantics, panel v5). MAJOR 1.0.0: the first version handed to users as stable;
+after it MAJOR only for breaking changes. While 0.x, MINOR may break things.
+
+## Split proposal (logical blocks, possible separate add-ons)
+Shared by all: `libs/` (dnmt_draw, hud, main_tools, modifier_state, added_geometry) - vendored into each
+add-on by a sync script, as dnmt_draw already is (Blender add-ons cannot share a module safely).
+1. DNMT Modeling (non-destructive, Object Mode): DNMT Boolean (Difference / Union / Intersect / Slice /
+   Panel, proxies, text), Manage Utilities, Toggle Utils, Detach / Light Move, Mirror by Axis, Bevels
+   (edges / vertices; assigned in Edit Mode but they are modifiers and use the same HUD / highlight),
+   Print Offset. Folders: modules/utilities, modules/mods, dev Mirror by Axis.
+2. DNMT Mesh (Edit Mode tools): Align, Symmetrize, Smart Edge, Custom Bridge, Set Length. Folder: modules/mesh
+   (+ Set Length from dev).
+3. DNMT Bake: _low / _high rename, bake group select, Bake Groups browser. Folder: modules/naming.
+4. View (small, can stay in Modeling): Focus + frame, pie menu. Folders: modules/view, ui.
+Optional 5. DNMT Print: Print Offset alone (Solidify clearance for printed fits), if printing users
+should not get the modeling tools.
