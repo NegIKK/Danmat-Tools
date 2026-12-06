@@ -388,6 +388,67 @@ def remove_bevel(scene, name):
     return count
 
 
+def remove_from_selected_edges(objects, name):
+    """Edit Mode: take the selected edges out of bevel ``name`` only; an object left
+    without edges of it loses the modifier and the attribute. Returns edges taken out."""
+    total = 0
+    for obj in objects:
+        members = membership(obj, [name]).get(name, set())
+        hit = members & selected_edges(obj)
+        if not hit:
+            continue
+        set_edges(obj, name, hit, 0.0)
+        total += len(hit)
+        if not (members - hit):
+            remove_mod(obj, name)
+            if not _used_by_other(obj, name):
+                remove_attr(obj, name)
+    return total
+
+
+def remove_from_object(obj, name):
+    """Bevel ``name`` off one object (modifier + attribute); other objects keep it."""
+    removed = remove_mod(obj, name)
+    if not _used_by_other(obj, name):
+        removed = remove_attr(obj, name) or removed
+    return removed
+
+
+def _edge_values(obj, name):
+    """{edge index: weight} of the bevel attribute."""
+    if is_edit(obj):
+        bm = _bm(obj)
+        layer = bm.edges.layers.float.get(name)
+        if layer is None:
+            return {}
+        return {e.index: e[layer] for e in bm.edges if e[layer] != 0.0}
+    attribute = obj.data.attributes.get(name)
+    if attribute is None:
+        return {}
+    return {i: d.value for i, d in enumerate(attribute.data) if d.value != 0.0}
+
+
+def make_unique(objects, name):
+    """Split ``objects`` off bevel ``name`` into a new bevel with the same edges, weights and
+    settings; the other objects keep ``name``. Returns the new attribute name."""
+    new = new_attr_name()
+    for obj in objects:
+        mod = find_mod(obj, name)
+        if mod is None:
+            continue
+        values = _edge_values(obj, name)
+        by_value = {}
+        for index, value in values.items():
+            by_value.setdefault(value, []).append(index)
+        for value, indices in by_value.items():
+            set_edges(obj, new, indices, value)
+        mod.edge_weight = new
+        mod.name = pure.mod_name(pure.bevel_number(new))
+        if not _used_by_other(obj, name):
+            remove_attr(obj, name)
+    return new
+
+
 def unassign_selected(objects):
     """Take selected edges out of every bevel; a bevel left with no edges on an
     object is removed from it. Returns number of edges taken out."""

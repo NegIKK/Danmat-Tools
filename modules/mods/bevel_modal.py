@@ -179,6 +179,17 @@ class DNMTMODS_OT_bevel(bpy.types.Operator):
         context.window_manager.popup_menu(draw, title="Which bevel?", icon="MOD_BEVEL")
 
     def _new_params(self, context, objects):
+        from ...core.preferences import get_prefs
+
+        prefs = get_prefs()
+        if prefs is not None and not prefs.bevel_remember_last:
+            # exact values from the preferences
+            return {
+                "offset_type": prefs.bevel_offset_type, "width": prefs.bevel_width,
+                "segments": prefs.bevel_segments, "profile": prefs.bevel_profile,
+                "harden_normals": prefs.bevel_harden_normals, "use_clamp_overlap": prefs.bevel_clamp_overlap,
+                "loop_slide": prefs.bevel_loop_slide,
+            }
         s = context.scene.dnmt_mods
         params = dict(bevel_data.DEFAULT_PARAMS)
         params["segments"] = max(1, s.last_segments)
@@ -343,6 +354,9 @@ class DNMTMODS_OT_bevel(bpy.types.Operator):
             self.params["loop_slide"] = not self.params["loop_slide"]
         elif kind in {"X", "DEL"}:
             return self._delete(context)
+        elif kind == "U":
+            self._make_unique(context)
+            return {"RUNNING_MODAL"}
         else:
             return {"RUNNING_MODAL"}
         self._apply()
@@ -432,11 +446,47 @@ class DNMTMODS_OT_bevel(bpy.types.Operator):
             self.change.revert()
         self._cleanup(context)
 
+    def _scope(self, context):
+        """Objects the edges / object actions work on: Edit Mode objects with this bevel,
+        else the active object (the one whose dot was clicked)."""
+        if getattr(context, "mode", bpy.context.mode) == "EDIT_MESH":
+            return [o for o in edit_objects(context) if bevel_data.find_mod(o, self.bevel) is not None]
+        active = context.active_object
+        if active is not None and active.name in self.objects:
+            return [active]
+        obj = bpy.data.objects.get(self.objects[0]) if self.objects else None
+        return [obj] if obj is not None else []
+
     def _delete(self, context):
-        count = bevel_data.remove_bevel(context.scene, self.bevel)
-        self.report({"INFO"}, f"{pure.display_name(self.bevel)} removed from {count} object(s)")
+        """X: off the selected edges (Edit Mode) or off this object - never off the whole scene."""
+        self._apply()                                   # the values seen stay on the others
+        if getattr(context, "mode", bpy.context.mode) == "EDIT_MESH":
+            count = bevel_data.remove_from_selected_edges(self._scope(context), self.bevel)
+            self.report({"INFO"}, f"{count} edge(s) taken out of {pure.display_name(self.bevel)}")
+        else:
+            scope = self._scope(context)
+            for obj in scope:
+                bevel_data.remove_from_object(obj, self.bevel)
+            self.report({"INFO"}, f"{pure.display_name(self.bevel)} removed from {', '.join(o.name for o in scope)}")
         self._cleanup(context)
         return {"FINISHED"}
+
+    def _make_unique(self, context):
+        """U: the objects in scope get their own copy of the bevel (same edges and values)."""
+        scope = self._scope(context)
+        if not scope or len(scope) == len(self.objects):
+            self.report({"INFO"}, "Already unique")
+            return
+        new = bevel_data.make_unique(scope, self.bevel)
+        self.before = {o.name: self.before.get(o.name, self.params) for o in scope}
+        self.objects = [o.name for o in scope]
+        self.bevel = new
+        self.hud.title = pure.display_name(new)
+        self.hud.accent = pure.bevel_color(new)
+        bevel_view.state["modal"] = new
+        bevel_view.state["highlight"] = [(o, new) for o in self.objects]
+        bevel_view.invalidate()
+        self.report({"INFO"}, f"{pure.display_name(new)}: own bevel for {len(scope)} object(s)")
 
     # HUD --------------------------------------------------------------------------------
     def build_hud(self):
@@ -465,7 +515,8 @@ class DNMTMODS_OT_bevel(bpy.types.Operator):
         hud.toggle("Clamp overlap", self.params["use_clamp_overlap"], key="C")
         hud.toggle("Loop slide", self.params["loop_slide"], key="S")
         hud.separator()
-        hud.action("Delete bevel", key="X")
+        hud.action("Make unique", key="U")
+        hud.action("Remove from edges" if bpy.context.mode == "EDIT_MESH" else "Remove from object", key="X")
         hud.footer = "LMB / Enter confirm  ·  RMB / Esc cancel  ·  Shift fine  ·  digits type"
 
 

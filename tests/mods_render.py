@@ -221,6 +221,20 @@ def run():
     check(abs(mod.width - w0) < 1e-9 and mod.segments == 1 and not mod.harden_normals, "cancel restores every object")
     check(bevel_view.state["modal"] is None and not bevel_view.state["highlight"], "cancel clears view state")
 
+    # new bevel params: exact values from the preferences
+    from dnmtools.core import preferences as core_prefs
+    fake = types.SimpleNamespace(bevel_remember_last=False, bevel_offset_type="OFFSET", bevel_width=0.0025,
+                                 bevel_segments=3, bevel_profile=0.7, bevel_harden_normals=True,
+                                 bevel_clamp_overlap=False, bevel_loop_slide=True)
+    real_get = core_prefs.get_prefs
+    core_prefs.get_prefs = lambda: fake
+    try:
+        params = make_op(bevel_modal.DNMTMODS_OT_bevel)._new_params(ctx, [a])
+    finally:
+        core_prefs.get_prefs = real_get
+    check(params == {"offset_type": "OFFSET", "width": 0.0025, "segments": 3, "profile": 0.7, "harden_normals": True,
+                     "use_clamp_overlap": False, "loop_slide": True}, f"new bevel: exact prefs values {params}")
+
     # Enter / Space after typing apply the bevel at once
     for confirm in ("RET", "SPACE"):
         op = make_op(bevel_modal.DNMTMODS_OT_bevel)
@@ -254,6 +268,32 @@ def run():
     op._start(ctx, event(x=800), "dnmt_bevel_2")
     check(op.modal(ctx, event("X")) == {"FINISHED"}, "X finishes")
     check(bevel_data.find_mod(a, "dnmt_bevel_2") is None and "dnmt_bevel_2" not in bevel_data.attrs(a), "X deleted the bevel")
+
+    # U: the active object gets its own bevel, the others keep the old one
+    ctx.active_object = a
+    ring_edges = bevel_data.membership(a, ["dnmt_bevel_1"])["dnmt_bevel_1"]
+    op = make_op(bevel_modal.DNMTMODS_OT_bevel)
+    op._start(ctx, event(x=800), "dnmt_bevel_1")
+    op.modal(ctx, event("U"))
+    new = op.bevel
+    check(new != "dnmt_bevel_1" and op.objects == [a.name], f"U: editing a new bevel on A only ({new})")
+    check(bevel_data.find_mod(a, "dnmt_bevel_1") is None and bevel_data.find_mod(b, "dnmt_bevel_1") is not None,
+          "U: B keeps bevel 1, A left it")
+    check(bevel_data.membership(a, [new])[new] == ring_edges, "U: same edges on the new bevel")
+    op.modal(ctx, event(x=900))
+    check(bevel_data.find_mod(a, new).width != bevel_data.find_mod(b, "dnmt_bevel_1").width, "U: editing no longer touches B")
+    op.modal(ctx, event("RET"))
+
+    # X in Object Mode: off this object only
+    b2 = b.copy()
+    b2.data = b.data.copy()
+    bpy.context.collection.objects.link(b2)
+    ctx.active_object = b
+    op = make_op(bevel_modal.DNMTMODS_OT_bevel)
+    op._start(ctx, event(x=800), "dnmt_bevel_1")
+    op.modal(ctx, event("X"))
+    check(bevel_data.find_mod(b, "dnmt_bevel_1") is None and bevel_data.find_mod(b2, "dnmt_bevel_1") is not None,
+          "X in Object Mode: off the active object only, the copy keeps it")
 
     dnmt_modifiers.unregister()
 

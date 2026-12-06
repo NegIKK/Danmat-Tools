@@ -182,6 +182,27 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
         items=lambda self, context: _hud_font_items(),
     ) # type: ignore
 
+    bevel_offset_type: bpy.props.EnumProperty(
+        name="Width Type", description="Width type of a new bevel",
+        items=[('OFFSET', "Offset", ""), ('WIDTH', "Width", ""), ('DEPTH', "Depth", ""),
+               ('PERCENT', "Percent", ""), ('ABSOLUTE', "Absolute", "")],
+        default='OFFSET',
+    ) # type: ignore
+    bevel_width: bpy.props.FloatProperty(
+        name="Width", description="Exact width of a new bevel (Percent: the percentage)",
+        default=0.002, min=0.0, soft_max=0.1, precision=4, subtype='DISTANCE', unit='LENGTH',
+    ) # type: ignore
+    bevel_segments: bpy.props.IntProperty(name="Segments", default=1, min=1, max=64) # type: ignore
+    bevel_profile: bpy.props.FloatProperty(name="Profile", default=0.5, min=0.0, max=1.0) # type: ignore
+    bevel_harden_normals: bpy.props.BoolProperty(name="Harden Normals", default=False) # type: ignore
+    bevel_clamp_overlap: bpy.props.BoolProperty(name="Clamp Overlap", default=False) # type: ignore
+    bevel_loop_slide: bpy.props.BoolProperty(name="Loop Slide", default=False) # type: ignore
+    bevel_remember_last: bpy.props.BoolProperty(
+        name="Remember Last Used",
+        description="New bevels start with the values of the last bevel instead of these defaults",
+        default=False,
+    ) # type: ignore
+
     highlight_offset: bpy.props.FloatProperty(
         name="Highlight Offset",
         description="How far highlighted faces (utilities, bevels) are lifted off the surface, "
@@ -263,6 +284,17 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
         sub.active = self.utility_fade
         sub.prop(self, "utility_fade_distance")
         sub.prop(self, "utility_fade_min")
+
+        box = layout.box()
+        row = box.row()
+        row.label(text="New Bevel")
+        row.prop(self, "bevel_remember_last")
+        sub = box.column()
+        sub.active = not self.bevel_remember_last
+        pairs(sub, ("bevel_offset_type", "bevel_width", "bevel_segments", "bevel_profile"))
+        row = sub.row(align=True)
+        for name in ("bevel_harden_normals", "bevel_clamp_overlap", "bevel_loop_slide"):
+            row.prop(self, name, toggle=True)
 
         box = layout.box()
         box.label(text="HUD")

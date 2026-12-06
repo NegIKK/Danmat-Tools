@@ -208,3 +208,10 @@ Agreed spec (grill 2026-12-06):
 - [x] Prefs Highlight Offset (% of the object's size) lifts utility and bevel highlights (z-fighting).
 - [x] Mirror blink: vertices only (dots), not faces.
 - [x] Bevel modal: Enter / Space after typing a value apply the bevel (no extra press).
+- [x] Prefs "New Bevel": width type (Offset by default), exact width, segments, profile, harden /
+  clamp / loop slide; "Remember Last Used" (off) brings back the old last-used behaviour.
+- [x] Bevel removal like the rest of Blender: X in the modal takes the bevel off the selected edges
+  (Edit Mode) or off this object (Object Mode); the panel's Delete removes from the selected
+  objects (Shift: every object).
+- [x] U in the bevel modal: the objects in scope get their own bevel (same edges, weights, settings),
+  the others stay on the shared one ("linked").

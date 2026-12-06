@@ -134,6 +134,18 @@ def run():
     check(taken == 2, f"edge taken out of both bevels ({taken})")
     check(bevel_data.find_mod(a, second) is None and second not in bevel_data.attrs(a), "empty bevel removed from A")
 
+    # X in Edit Mode: only the selected edges leave this bevel, the rest of it stays
+    members = bevel_data.membership(a, [name])[name]
+    one = sorted(members)[:1]
+    select_edges(a, one)
+    select_edges(b, [])
+    taken = bevel_data.remove_from_selected_edges([a, b], name)
+    left = bevel_data.membership(a, [name])[name]
+    check(taken == 1 and left == members - set(one) and bevel_data.find_mod(a, name) is not None,
+          f"remove from selected edges: one edge out, bevel stays ({taken})")
+    check(bevel_data.find_mod(b, name) is not None, "remove from selected edges: other object untouched")
+    bevel_data.set_edges(a, name, one, 1.0)
+
     # view data (edit mode and object mode)
     entry = bevel_view._compute(a)
     check(len(entry["bevels"].get(name, {}).get("anchors", [])) == 1, "one chain -> one dot (edit mode)")

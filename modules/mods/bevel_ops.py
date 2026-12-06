@@ -9,13 +9,22 @@ from . import bevel_data, bevel_modal, bevel_view, pure
 class DNMTMODS_OT_bevel_delete(bpy.types.Operator):
     bl_idname = "dnmt_mods.bevel_delete"
     bl_label = "Delete Bevel"
-    bl_description = "Remove the bevel from every object: modifiers and edge attributes"
+    bl_description = "Remove the bevel from the selected objects (modifier and edge attribute). Shift: from every object"
     bl_options = {"REGISTER", "UNDO"}
 
     name: bpy.props.StringProperty(options={"HIDDEN"})
+    everywhere: bpy.props.BoolProperty(name="Every Object", default=False, options={"SKIP_SAVE"})
+
+    def invoke(self, context, event):
+        self.everywhere = event.shift
+        return self.execute(context)
 
     def execute(self, context):
-        count = bevel_data.remove_bevel(context.scene, self.name)
+        if self.everywhere or not context.selected_objects:
+            count = bevel_data.remove_bevel(context.scene, self.name)
+        else:
+            count = sum(bool(bevel_data.remove_from_object(o, self.name)) for o in context.selected_objects
+                        if o.type == "MESH")
         bevel_view.invalidate()
         self.report({"INFO"}, f"{pure.display_name(self.name)} removed from {count} object(s)")
         return {"FINISHED"}
