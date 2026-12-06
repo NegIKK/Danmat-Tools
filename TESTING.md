@@ -95,3 +95,9 @@ Tests: `tests/manage_smoke.py`. HUD can be rendered headless with `gpu.init()` (
 - [ ] P toggles print offset on the row's object, U gives a proxy its own mesh.
 - [ ] Prefs > HUD Glyphs: Codicons / Material / Font Awesome / Octicons.
 - [ ] One Ctrl+Z after the modal undoes all its changes.
+
+## Viewport preview (0.7.17)
+- [ ] Prefs > Fill Pattern / F in the modal: Hatch, Cross, Dots, Grid keep their size while zooming; no slowdown.
+- [ ] Fade Method Field vs Vertex on a low-poly cutter (cylinder with long sides): Field fades smoothly along the side.
+- [ ] Highlight (H): orange faces on the host where the boolean cut; Mirror row - Diff shows the mirrored half.
+- [ ] No flicker (z-fighting) of the highlight on the host surface.

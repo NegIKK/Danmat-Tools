@@ -12,8 +12,9 @@ import bpy
 from . import hud_assets
 from . import main_tools
 from . import screen_overlay
+from . import utility_highlight
 from . import utility_tree
-from .dnmt_draw import meshview
+from .dnmt_draw import meshview, patterns
 from .preferences import get_prefs
 
 
@@ -52,8 +53,13 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         self._fade_prefs = None
         if prefs is not None and prefs.utility_fade:
             self._fade_prefs = (prefs.utility_fade_distance, prefs.utility_fade_min)
+        self._fade_method = getattr(prefs, "utility_fade_method", 'VERTEX') if prefs else 'VERTEX'
+        self._pattern = getattr(prefs, "utility_fill_pattern", 'SOLID') if prefs else 'SOLID'
+        self._highlight = getattr(prefs, "utility_highlight", 'NONE') if prefs else 'NONE'
         self._fields = {}
         self._previews = {}
+        self._volumes = {}          # (obj, host) -> DistanceField for the per-pixel fade
+        self._highlights = {}       # (obj, host, mod, method) -> utility_highlight.Highlight
         self._area = context.area
         self._context_depsgraph = context.evaluated_depsgraph_get
         self._fade_start = 0.0
@@ -163,6 +169,7 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         lines = ["Wheel - navigate   Tab - into   Shift+Tab - up   LMB - confirm",
                  f"V - preview: {meshview.MODE_LABELS[self._mode]}   R - rename"
                  + (f"   T - solver: {row.mod.solver.title()}" if row is not None and row.mod.type == 'BOOLEAN' else ""),
+                 f"F - fill: {patterns.PATTERN_LABELS[self._pattern]}   H - highlight: {self._highlight.title()}",
                  "X - remove modifier   Shift+X - delete with subtree",
                  "P - print offset" + ("   U - make unique" if row is not None and row.obj.data is not None
                                         and getattr(row.obj.data, "users", 1) > 1 else "")]
@@ -187,9 +194,27 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
                 field = self._field(row.host)
                 if field is not None:
                     surface, falloff, floor = field
-                    preview.set_fade(surface.distances(preview.coords), falloff, floor)
+                    if self._fade_method == 'FIELD' and len(preview.coords):
+                        volume = patterns.DistanceField(surface, preview.coords.min(axis=0), preview.coords.max(axis=0), falloff)
+                        self._volumes[key] = volume
+                        # lines keep per-vertex weights, read from the same field
+                        preview.set_fade(volume.sample(preview.coords) * falloff, falloff, floor)
+                    else:
+                        preview.set_fade(surface.distances(preview.coords), falloff, floor)
             self._previews[key] = preview
         return preview
+
+    def _highlight_of(self, row):
+        if self._highlight == 'NONE':
+            return None
+        key = (row.obj.name, row.host.name, row.mod.name, self._highlight)
+        if key not in self._highlights:
+            try:
+                self._highlights[key] = utility_highlight.Highlight(row, self._highlight, self._context_depsgraph())
+            except Exception as exc:     # never break the modal on a highlight
+                print("DNMTools highlight:", exc)
+                self._highlights[key] = None
+        return self._highlights[key]
 
     def _set_index(self, context, index):
         rows = self._level[0]
@@ -236,7 +261,13 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         if preview is None:
             return
         alpha = min(1.0, (time.monotonic() - self._fade_start) / self.FADE_SECONDS)
-        preview.draw(context, self._mode, alpha=0.25 + 0.75 * alpha)
+        key = (self.active_row.obj.name, self.active_row.host.name)
+        highlight = self._highlight_of(self.active_row)
+        if highlight is not None:
+            highlight.draw(context, alpha=0.25 + 0.75 * alpha)
+        floor = self._fade_prefs[1] if self._fade_prefs else 0.1
+        preview.draw(context, self._mode, alpha=0.25 + 0.75 * alpha, pattern=self._pattern,
+                     field=self._volumes.get(key), field_floor=floor)
 
     # -- modal -----------------------------------------------------------------------
     def modal(self, context, event):
@@ -275,6 +306,12 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
             self._set_index(context, self._active_index + (-1 if event.type == 'WHEELUPMOUSE' else 1))
         elif event.type == 'V' and plain:
             self._mode = meshview.next_mode(self._mode)
+            self._refresh()
+        elif event.type == 'F' and plain:
+            self._pattern = patterns.PATTERNS[(patterns.pattern_index(self._pattern) + 1) % len(patterns.PATTERNS)]
+            self._refresh()
+        elif event.type == 'H' and plain:
+            self._highlight = utility_highlight.next_method(self._highlight)
             self._refresh()
         elif event.type == 'X' and not (event.ctrl or event.alt):
             if event.shift:
@@ -338,8 +375,11 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         self._set_index(context, rows.index(row) if row in rows else self._active_index)
 
     def _forget_preview(self, obj):
-        for key in [k for k in self._previews if k[0] == obj.name]:
-            del self._previews[key]
+        for cache in (self._previews, self._volumes, self._highlights):
+            for key in [k for k in cache if k[0] == obj.name or k[1] == obj.name]:
+                del cache[key]
+        # the host changed too: its highlights are stale
+        self._highlights.clear()
 
     def _remove_active(self, context):
         row = self.active_row
@@ -391,8 +431,10 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
             new = main_tools.rename_utility(row.host, row.obj, text, self._exclude_mirror)
             if new is not None and new != old:
                 self._edited = True
-                for key in [k for k in self._previews if k[0] == old]:
-                    self._previews[(new, key[1])] = self._previews.pop(key)
+                for cache in (self._previews, self._volumes):
+                    for key in [k for k in cache if k[0] == old]:
+                        cache[(new, key[1])] = cache.pop(key)
+                self._highlights.clear()
             self._rename = None
         elif event.type in {'ESC', 'RIGHTMOUSE'}:
             self._rename = None
@@ -436,6 +478,8 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         self._timer = None
         self._previews.clear()
         self._fields.clear()
+        self._volumes.clear()
+        self._highlights.clear()
         screen_overlay.clear()
 
         if cancelled and self._initial_active:

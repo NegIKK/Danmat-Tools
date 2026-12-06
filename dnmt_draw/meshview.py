@@ -435,9 +435,46 @@ class MeshPreview:
             self._gpu[key] = batch
         return batch
 
-    def draw(self, context, mode="FACES", wire_color=None, face_color=None, alpha=1.0, width=None, occluded_alpha=None):
+    def _pattern_batch(self, field):
+        """Faces for the pattern / field shader: colour = per-vertex weight (white) unless the
+        field fades them, field texture coordinates when a field is given."""
+        from gpu_extras.batch import batch_for_shader
+
+        from . import patterns
+
+        key = ("PTRI", id(field))
+        batch = self._gpu.get(key)
+        if batch is None and len(self.tris):
+            colors = np.ones((len(self.coords), 4), np.float32)
+            if self.weights is not None and field is None:
+                colors[:, 3] = self.weights
+            fieldco = field.coords(self.coords) if field is not None else np.zeros((len(self.coords), 3), np.float32)
+            batch = batch_for_shader(patterns.shader(), "TRIS",
+                                     {"pos": self.coords, "color": colors, "fieldco": fieldco}, indices=self.tris)
+            self._gpu[key] = batch
+        return batch
+
+    def _draw_pattern_faces(self, face_color, alpha, factor, pattern, field, field_floor):
+        from . import patterns
+
+        batch = self._pattern_batch(field)
+        if batch is None:
+            return
+        shader = patterns.shader()
+        shader.bind()
+        shader.uniform_float("tint", (*face_color[:3], face_color[3] * factor * (1.0 if self.weights is not None and field is None else alpha)))
+        spacing = style.PATTERN_SPACING * style.ui_scale()
+        shader.uniform_float("params", (float(patterns.pattern_index(pattern)), spacing,
+                                        1.0 if field is not None else 0.0, float(field_floor)))
+        shader.uniform_sampler("field", field.texture() if field is not None else patterns.dummy_field())
+        batch.draw(shader)
+
+    def draw(self, context, mode="FACES", wire_color=None, face_color=None, alpha=1.0, width=None, occluded_alpha=None,
+             pattern="SOLID", field=None, field_floor=0.1):
         """Draw from a POST_VIEW handler. ``alpha`` scales both colours (fades);
-        with a distance fade (``set_fade``) it is ignored."""
+        with a distance fade (``set_fade``) it is ignored.
+        ``pattern`` (patterns.PATTERNS) fills the faces with a screen-space pattern;
+        ``field`` (patterns.DistanceField) fades the faces per pixel by the true distance."""
         import gpu
 
         rv3d = context.region_data
@@ -462,7 +499,9 @@ class MeshPreview:
         try:
             for depth, factor in (("NONE", occluded), ("LESS_EQUAL", 1.0)):
                 gpu.state.depth_test_set(depth)
-                if show_faces:
+                if show_faces and (pattern != "SOLID" or field is not None):
+                    self._draw_pattern_faces(face_color, alpha, factor, pattern, field, field_floor)
+                elif show_faces:
                     if faded:
                         faces = self._get("TRIS", face_shader, self.tris, face_color, factor)
                     else:

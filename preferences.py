@@ -4,6 +4,7 @@ import bpy
 
 from . import hud_glyphs
 from . import theme
+from . import utility_highlight as highlight_methods
 
 
 def update_panel_category(self, context):
@@ -116,6 +117,34 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
         default='WIRE',
     ) # type: ignore
 
+    utility_fade_method: bpy.props.EnumProperty(
+        name="Fade Method",
+        description="How the distance fade is computed (test)",
+        items=[
+            ('FIELD', "Field (per pixel)", "True distance to the surface per pixel: a small 3D distance field sampled in the shader"),
+            ('VERTEX', "Vertex", "Distance at the preview's vertices, interpolated across faces"),
+        ],
+        default='FIELD',
+    ) # type: ignore
+    utility_fill_pattern: bpy.props.EnumProperty(
+        name="Fill Pattern",
+        description="Fill of the preview faces (Silhouette, Wire + Faces). F cycles in the modal",
+        items=[
+            ('SOLID', "Solid", "Plain translucent fill"),
+            ('HATCH', "Hatch", "Diagonal lines, like a CAD section"),
+            ('CROSS', "Cross Hatch", "Two diagonals"),
+            ('DOTS', "Dots", "Dot screen"),
+            ('GRID', "Grid", "Horizontal and vertical lines"),
+        ],
+        default='HATCH',
+    ) # type: ignore
+    utility_highlight: bpy.props.EnumProperty(
+        name="Highlight",
+        description="Highlight the host geometry made by the utility's modifier. H cycles in the modal",
+        items=highlight_methods.METHODS,
+        default='AUTO',
+    ) # type: ignore
+
     hud_glyph_set: bpy.props.EnumProperty(
         name="HUD Glyphs",
         description="Nerd Font glyph set for the Manage Utilities tree (markers, proxy, print offset, hidden)",
@@ -171,6 +200,8 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
             row.prop(self, prop + "_whitelist", toggle=True)
         box.prop(self, "utility_display")
         box.prop(self, "utility_preview_mode")
+        box.prop(self, "utility_fill_pattern")
+        box.prop(self, "utility_highlight")
         box.prop(self, "hud_glyph_set")
         row = box.row(align=True)
         row.prop(self, "utility_fade")
@@ -178,6 +209,9 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
         sub.active = self.utility_fade
         sub.prop(self, "utility_fade_distance")
         sub.prop(self, "utility_fade_min")
+        sub = box.row()
+        sub.active = self.utility_fade
+        sub.prop(self, "utility_fade_method")
 
         box = layout.box()
         row = box.row()

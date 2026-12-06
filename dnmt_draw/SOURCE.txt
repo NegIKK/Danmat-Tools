@@ -1,2 +1,2 @@
-Copied from DaSerbia/dimensions/dnmt_draw at b436edc v0.0.24: dnmt_draw.meshview - lattices as points + outer surface (silhouette, fill)
+Copied from DaSerbia/dimensions/dnmt_draw at 207cff2 v0.0.25: dnmt_draw.patterns - screen-space hatch/cross/dots/grid fill and per-pixel distance field fade for MeshPreview
 Do not edit here: change DaSerbia and run tools/sync_dnmt_draw.py.

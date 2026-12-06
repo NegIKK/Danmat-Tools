@@ -206,6 +206,103 @@ plan = utility_tree.plan_delete(utility_tree.rows(a)[0])
 check([o.name for o in plan['objects']] == ["B"], "cycle: plan does not run away")
 op.finish(ctx)
 
+# --- viewport: distance field, highlight -----------------------------------------------------
+from dnmtools import utility_highlight  # noqa: E402
+from dnmtools.dnmt_draw import meshview, patterns  # noqa: E402
+import numpy as np  # noqa: E402
+
+reset()
+body = cube("Body", size=2.0)
+pin = cube("Pin", (0, 0, 1.0), 0.6)
+pin.scale.z = 4.0                                  # from z=-0.2 to 2.2, half inside the body
+bpy.context.view_layer.update()
+bools.bool_objects([body], [pin], 'DIFFERENCE')
+dg = bpy.context.evaluated_depsgraph_get()
+surface = meshview.SurfaceDistance(body, dg)
+preview = meshview.MeshPreview(pin, dg)
+field = patterns.DistanceField(surface, preview.coords.min(axis=0), preview.coords.max(axis=0), falloff=1.0)
+near = field.sample(np.array([[0.3, 0.0, 0.9]]))[0]      # on the wall of the cut hole
+far = field.sample(np.array([[0.0, 0.0, 2.15]]))[0]
+check(near < 0.1 and far > 0.9 and max(field.shape) <= 24, f"field: 0 on the surface, 1 far away ({near:.2f}, {far:.2f}, {field.shape})")
+row = utility_tree.rows(body)[0]
+hl = utility_highlight.Highlight(row, 'AUTO', dg)
+check(hl.method == 'CONTACT' and hl.preview is not None and hl.count > 0, "highlight: boolean -> contact faces found")
+centres = hl.preview.coords[hl.preview.tris].mean(axis=1)
+on_pin = meshview.SurfaceDistance(pin, dg).distances(centres)
+check(float(on_pin.max()) < 0.01, f"highlight: contact faces lie on the pin ({float(on_pin.max()):.4f})")
+check(len(hl.preview.edges) > 0, "highlight: outline of the region")
+check(row.mod.show_viewport, "highlight: modifier state untouched")
+
+reset()
+body = cube("Body", (1.5, 0, 0), 2.0)
+axis = cube("Axis", (0, 0, 0), 0.2)
+mirror = body.modifiers.new("Mirror", 'MIRROR'); mirror.mirror_object = axis
+dg = bpy.context.evaluated_depsgraph_get()
+hl = utility_highlight.Highlight(utility_tree.rows(body)[0], 'AUTO', dg)
+centres = hl.preview.coords[hl.preview.tris].mean(axis=1) if hl.preview is not None else np.zeros((0, 3))
+check(hl.method == 'DIFF' and hl.preview is not None and np.all(centres[:, 0] < 0.0), f"highlight: mirror -> diff finds the mirrored half ({hl.method})")
+check(mirror.show_viewport, "highlight: diff restores the modifier")
+
+op, ctx, r = start(body)
+pat0 = op._pattern
+op.modal(ctx, key("F"))
+check(op._pattern != pat0 and op._pattern in patterns.PATTERNS, "F: fill pattern cycles")
+h0 = op._highlight
+op.modal(ctx, key("H"))
+check(op._highlight != h0, "H: highlight method cycles")
+op.finish(ctx)
+
+# --- GPU: hatch / field on an offscreen ---------------------------------------------------------
+import gpu  # noqa: E402
+OUT = pathlib.Path(os.environ.get("DNMT_TEST_OUT", tempfile.mkdtemp()))
+from mathutils import Matrix  # noqa: E402
+try:
+    gpu.init()
+    gpu_ok = True
+except Exception as exc:
+    gpu_ok = False
+    print("skip GPU:", exc)
+if gpu_ok:
+    reset()
+    quad_host = cube("Host", (0, 0, -1.0), 2.0)
+    plate = cube("Plate", (0, 0, 0), 2.0)
+    plate.scale.z = 0.01
+    dg = bpy.context.evaluated_depsgraph_get()
+    preview = meshview.MeshPreview(plate, dg)
+    W = H = 96
+    view = Matrix.Translation((0, 0, -5))
+    proj = Matrix(((4.0, 0, 0, 0), (0, 4.0, 0, 0), (0, 0, -1, -0.2), (0, 0, -1, 0)))
+    fake_ctx = types.SimpleNamespace(region_data=types.SimpleNamespace(view_matrix=view, is_perspective=True, view_rotation=view.to_quaternion()))
+
+    def render(**kw):
+        off = gpu.types.GPUOffScreen(W, H)
+        with off.bind():
+            fb = gpu.state.active_framebuffer_get()
+            fb.clear(color=(0, 0, 0, 1), depth=1.0)
+            with gpu.matrix.push_pop(), gpu.matrix.push_pop_projection():
+                gpu.matrix.load_matrix(view)
+                gpu.matrix.load_projection_matrix(proj)
+                preview.draw(fake_ctx, "FACES", face_color=(1, 1, 1, 0.2), wire_color=(0, 0, 0, 0), **kw)
+            buf = fb.read_color(0, 0, W, H, 4, 0, 'FLOAT')
+        off.free()
+        return np.array(buf.to_list(), np.float32).reshape(H, W, 4)[..., 0]
+
+    solid = render()
+    hatch = render(pattern="HATCH")
+    mid = solid[H // 2 - 10:H // 2 + 10, W // 2 - 10:W // 2 + 10]
+    mid_h = hatch[H // 2 - 10:H // 2 + 10, W // 2 - 10:W // 2 + 10]
+    check(mid.std() < 0.01 and mid.mean() > 0.05, f"gpu: solid fill is even ({mid.mean():.2f})")
+    check(mid_h.std() > 0.1 and mid_h.max() > mid.mean() * 2, f"gpu: hatch makes stripes (std {mid_h.std():.2f})")
+    # field: a small host under the plate's centre; far parts of the plate fade out
+    small = cube("Small", (0, 0, -0.21), 0.4)          # top at z = -0.01, under the plate
+    bpy.context.view_layer.update()
+    surface = meshview.SurfaceDistance(small, bpy.context.evaluated_depsgraph_get())
+    field = patterns.DistanceField(surface, preview.coords.min(axis=0), preview.coords.max(axis=0), falloff=0.3)
+    faded = render(field=field, field_floor=0.0)
+    np.save(OUT / "faded.npy", faded); np.save(OUT / "solid.npy", solid); np.save(OUT / "hatch.npy", hatch)
+    centre, corner = faded[H // 2, W // 2], faded[H // 2 + 30, W // 2 + 30]
+    check(centre > 0.1 and corner < centre * 0.2, f"gpu: field shows the part near the host, fades the rest ({centre:.3f}, {corner:.3f})")
+
 addon.unregister()
 check(True, "unregister")
 print("\n%d failed" % len(FAILS))

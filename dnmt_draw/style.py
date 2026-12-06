@@ -38,6 +38,7 @@ COLOR_PREVIEW_FACE = (0.38, 0.97, 0.56, 0.12)
 PREVIEW_OCCLUDED_ALPHA = 0.3   # wire behind other geometry is drawn this much dimmer
 PREVIEW_WIDTH = 1.5
 PREVIEW_POINT_SIZE = 5.0      # lattice points
+PATTERN_SPACING = 8.0        # px between hatch lines / dots of a patterned fill
 PREVIEW_EDGE_LIMIT = 200000    # above this the preview falls back to the bounding box
 
 # Parameter HUD of modal operators (hud.py) ----------------------------------------

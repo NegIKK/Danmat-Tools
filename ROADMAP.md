@@ -90,9 +90,15 @@ Agreed spec (grill 2026-12-06):
   (adds `print-offset` Solidify to the cutter / proxy). In Manage Utilities: P toggles print
   offset, U makes the proxy mesh unique. 
 ### Viewport (each as a prefs dropdown for testing, performance first)
-- [ ] Highlight the geometry made by the modifier: host faces lying on the cutter surface (BVH, once).
-- [ ] Fade by true distance to the surface (per point / per fragment variants).
-- [ ] Silhouette fill patterns: hatch 45 deg / grid / dots, screen space in the fragment shader.
+- [x] Highlight the geometry made by the modifier: host faces lying on the cutter surface (BVH, once).
+- [x] Fade by true distance to the surface (per point / per fragment variants).
+- [x] Silhouette fill patterns: hatch 45 deg / grid / dots, screen space in the fragment shader.
+- Prefs: Fade Method (Field per pixel / Vertex), Fill Pattern (Solid / Hatch / Cross / Dots / Grid,
+  F cycles), Highlight (Auto / Contact / Diff / None, H cycles). Shaders in DaSerbia
+  `dnmt_draw/patterns.py` (0.0.25). Timing on 84k tris: field 12 ms, contact 34 ms, diff 0.8 s
+  (re-evaluates the host: Exact booleans are the cost; Auto uses Contact for booleans).
+- Field fade is per pixel for faces; wire keeps per-vertex weights read from the same field.
+- GPU checks run headless only on 5.2+ (`gpu.init()`); 5.1 skips them.
 ### Manage Utilities menu
 - [x] Blender's modifier icons: SVG from Blender sources -> PNG atlas in the add-on, tinted by theme.
 - [x] Nerd Font (bundled) for the rest of the HUD glyphs; several glyph sets selectable in prefs.
