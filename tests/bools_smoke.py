@@ -158,7 +158,44 @@ run(operation='PANEL', depth=0.1, raise_panel=True)
 dg = bpy.context.evaluated_depsgraph_get()
 ev = host.evaluated_get(dg).data
 check(abs(min(v.co.z for v in ev.vertices) + 1.1) < 1e-4, "panel raise: bump of 0.1 below the bottom")
-check(len([g for g in bpy.data.node_groups if g.name.startswith(bools.PANEL_GROUP)]) == 1, "panel: node group reused")
+check(sorted(g.name for g in bpy.data.node_groups) == [bools.PANEL_GROUP, bools.SHELL_GROUP], "panel: node groups reused")
+
+# in and out are symmetric on closed shapes, depth in world units
+import bmesh  # noqa: E402
+
+
+def volume(obj):
+    bm = bmesh.new()
+    bm.from_object(obj, bpy.context.evaluated_depsgraph_get())
+    bm.transform(obj.matrix_world)
+    v = bm.calc_volume(signed=True)
+    bm.free()
+    return v
+
+
+for shape in ("cube", "sphere", "scaled"):
+    deltas = []
+    for raise_ in (False, True):
+        reset()
+        if shape == "sphere":
+            bpy.ops.mesh.primitive_uv_sphere_add(radius=1)
+        else:
+            bpy.ops.mesh.primitive_cube_add(size=2 if shape == "cube" else 2 / 3)
+            if shape == "scaled":
+                bpy.context.active_object.scale = (3, 3, 3)
+        host = bpy.context.active_object
+        bpy.context.view_layer.update()
+        before = volume(host)
+        c = cube("C", (0, 0, 1), 0.6)
+        bools.bool_objects([host], [c], 'PANEL', depth=0.1, raise_=raise_)
+        deltas.append(volume(host) - before)
+    check(deltas[0] < 0 < deltas[1] and abs(deltas[0] + deltas[1]) < 0.003 and abs(deltas[1] - 0.036) < 0.003,
+          f"panel {shape}: in and out symmetric, world depth ({deltas[0]:+.4f}, {deltas[1]:+.4f})")
+
+# an old file's panel group is rebuilt in place
+group = bpy.data.node_groups[bools.PANEL_GROUP]
+group["dnmt_version"] = 1
+check(bools.panel_node_group() is group and group["dnmt_version"] == bools.PANEL_VERSION, "panel: old node group upgraded in place")
 
 # --- poll ------------------------------------------------------------------------------------
 reset()

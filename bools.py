@@ -98,94 +98,205 @@ def set_gn_input(mod, name, value):
     return False
 
 
-def panel_node_group():
-    """Node group of the panel: host - (cutter - inset host), or host + (cutter & outset host)."""
-    group = bpy.data.node_groups.get(PANEL_GROUP)
+PANEL_VERSION = 2                # bump to rebuild the node groups in old files
+SHELL_GROUP = "DNMT Panel Shell"
+
+
+def _new_group(name, version):
+    """Existing group of the current version, or a cleared / new one to build (second value True)."""
+    group = bpy.data.node_groups.get(name)
     if group is not None and group.bl_idname == 'GeometryNodeTree':
-        return group
-    group = bpy.data.node_groups.new(PANEL_GROUP, 'GeometryNodeTree')
+        if group.get("dnmt_version") == version:
+            return group, False
+        group.nodes.clear()
+    else:
+        group = bpy.data.node_groups.new(name, 'GeometryNodeTree')
+    group["dnmt_version"] = version
+    return group, True
+
+
+def _socket(group, name, in_out, socket_type, **values):
     face = group.interface
-    face.new_socket("Geometry", in_out='INPUT', socket_type='NodeSocketGeometry')
-    face.new_socket("Cutter", in_out='INPUT', socket_type='NodeSocketObject')
-    depth = face.new_socket("Depth", in_out='INPUT', socket_type='NodeSocketFloat')
-    depth.default_value, depth.min_value = 0.02, 0.0
-    depth.subtype = 'DISTANCE'
-    face.new_socket("Raise", in_out='INPUT', socket_type='NodeSocketBool')
-    face.new_socket("Geometry", in_out='OUTPUT', socket_type='NodeSocketGeometry')
+    for item in face.items_tree:
+        if getattr(item, "in_out", None) == in_out and item.name == name:
+            return item
+    item = face.new_socket(name, in_out=in_out, socket_type=socket_type)
+    for key, value in values.items():
+        setattr(item, key, value)
+    return item
 
-    nodes, links = group.nodes, group.links
-    gin, gout = nodes.new('NodeGroupInput'), nodes.new('NodeGroupOutput')
-    info = nodes.new('GeometryNodeObjectInfo')
-    info.transform_space = 'RELATIVE'
-    normal = nodes.new('GeometryNodeInputNormal')
-    # even thickness: offset / mean cos(point normal, face normal) over the point's corners
-    point_n = nodes.new('GeometryNodeFieldOnDomain')
-    point_n.domain, point_n.data_type = 'POINT', 'FLOAT_VECTOR'
-    face_n = nodes.new('GeometryNodeFieldOnDomain')
-    face_n.domain, face_n.data_type = 'FACE', 'FLOAT_VECTOR'
-    dot = nodes.new('ShaderNodeVectorMath')
-    dot.operation = 'DOT_PRODUCT'
-    on_corner = nodes.new('GeometryNodeFieldOnDomain')
-    on_corner.domain, on_corner.data_type = 'CORNER', 'FLOAT'
-    on_point = nodes.new('GeometryNodeFieldOnDomain')
-    on_point.domain, on_point.data_type = 'POINT', 'FLOAT'
-    clamp = nodes.new('ShaderNodeMath')
-    clamp.operation = 'MAXIMUM'
+
+class _Nodes:
+    """Tiny helper: n(type, **props) adds a node in a row, link(a, b) connects sockets."""
+
+    def __init__(self, group):
+        self.group, self.x = group, 0
+
+    def n(self, kind, **props):
+        node = self.group.nodes.new(kind)
+        for key, value in props.items():
+            setattr(node, key, value)
+        node.location = (self.x, 0)
+        self.x += 180
+        return node
+
+    def link(self, a, b):
+        self.group.links.new(a, b)
+
+
+def _input(node, name):
+    """Input by name; the enabled one first (Compare has one A / B per data type)."""
+    sockets = [s for s in node.inputs if s.name == name]
+    return next((s for s in sockets if s.enabled), sockets[0])
+
+
+def _even_offset(g, distance):
+    """Vector field: point normal * distance / mean cos(point normal, face normals): an even
+    thickness like Solidify's Even Thickness (corners and edges keep the full distance)."""
+    normal = g.n('GeometryNodeInputNormal')
+    point_n = g.n('GeometryNodeFieldOnDomain', domain='POINT', data_type='FLOAT_VECTOR')
+    face_n = g.n('GeometryNodeFieldOnDomain', domain='FACE', data_type='FLOAT_VECTOR')
+    dot = g.n('ShaderNodeVectorMath', operation='DOT_PRODUCT')
+    on_corner = g.n('GeometryNodeFieldOnDomain', domain='CORNER', data_type='FLOAT')
+    on_point = g.n('GeometryNodeFieldOnDomain', domain='POINT', data_type='FLOAT')
+    clamp = g.n('ShaderNodeMath', operation='MAXIMUM')
     clamp.inputs[1].default_value = 0.2
-    divide = nodes.new('ShaderNodeMath')
-    divide.operation = 'DIVIDE'
-    sign = nodes.new('GeometryNodeSwitch')
-    sign.input_type = 'FLOAT'
-    sign.inputs[1].default_value, sign.inputs[2].default_value = -1.0, 1.0
-    mul = nodes.new('ShaderNodeMath')
-    mul.operation = 'MULTIPLY'
-    scale = nodes.new('ShaderNodeVectorMath')
-    scale.operation = 'SCALE'
-    shifted = nodes.new('GeometryNodeSetPosition')
-    cut_in = nodes.new('GeometryNodeMeshBoolean')       # cutter - inset host
-    cut_in.operation = 'DIFFERENCE'
-    cut_out = nodes.new('GeometryNodeMeshBoolean')      # cutter & outset host
-    cut_out.operation = 'INTERSECT'
-    result = nodes.new('GeometryNodeMeshBoolean')       # host -/+ tool
-    result.operation = 'DIFFERENCE'
-    result_add = nodes.new('GeometryNodeMeshBoolean')
-    result_add.operation = 'UNION'
-    final = nodes.new('GeometryNodeSwitch')
-    final.input_type = 'GEOMETRY'
+    divide = g.n('ShaderNodeMath', operation='DIVIDE')
+    scale = g.n('ShaderNodeVectorMath', operation='SCALE')
+    g.link(normal.outputs['Normal'], point_n.inputs[0])
+    g.link(normal.outputs['Normal'], face_n.inputs[0])
+    g.link(point_n.outputs[0], dot.inputs[0])
+    g.link(face_n.outputs[0], dot.inputs[1])
+    g.link(dot.outputs['Value'], on_corner.inputs[0])
+    g.link(on_corner.outputs[0], on_point.inputs[0])
+    g.link(on_point.outputs[0], clamp.inputs[0])
+    g.link(distance, divide.inputs[0])
+    g.link(clamp.outputs[0], divide.inputs[1])
+    g.link(point_n.outputs[0], scale.inputs[0])
+    g.link(divide.outputs[0], scale.inputs['Scale'])
+    return scale.outputs[0]
 
-    links.new(gin.outputs[1], info.inputs['Object'])
-    links.new(gin.outputs[3], sign.inputs[0])
-    links.new(sign.outputs[0], mul.inputs[0])
-    links.new(gin.outputs[2], mul.inputs[1])
-    links.new(normal.outputs['Normal'], point_n.inputs[0])
-    links.new(normal.outputs['Normal'], face_n.inputs[0])
-    links.new(point_n.outputs[0], dot.inputs[0])
-    links.new(face_n.outputs[0], dot.inputs[1])
-    links.new(dot.outputs['Value'], on_corner.inputs[0])
-    links.new(on_corner.outputs[0], on_point.inputs[0])
-    links.new(on_point.outputs[0], clamp.inputs[0])
-    links.new(mul.outputs[0], divide.inputs[0])
-    links.new(clamp.outputs[0], divide.inputs[1])
-    links.new(point_n.outputs[0], scale.inputs[0])
-    links.new(divide.outputs[0], scale.inputs['Scale'])
-    links.new(gin.outputs[0], shifted.inputs['Geometry'])
-    links.new(scale.outputs[0], shifted.inputs['Offset'])
-    # subtract: cutter - inset host
-    links.new(info.outputs['Geometry'], cut_in.inputs['Mesh 1'])
-    links.new(shifted.outputs[0], cut_in.inputs['Mesh 2'])
-    # raise: cutter & outset host
-    links.new(info.outputs['Geometry'], cut_out.inputs['Mesh 2'])
-    links.new(shifted.outputs[0], cut_out.inputs['Mesh 2'])
-    links.new(gin.outputs[0], result.inputs['Mesh 1'])
-    links.new(cut_in.outputs[0], result.inputs['Mesh 2'])
-    links.new(gin.outputs[0], result_add.inputs['Mesh 2'])
-    links.new(cut_out.outputs[0], result_add.inputs['Mesh 2'])
-    links.new(gin.outputs[3], final.inputs[0])
-    links.new(result.outputs[0], final.inputs[1])
-    links.new(result_add.outputs[0], final.inputs[2])
-    links.new(final.outputs[0], gout.inputs[0])
-    for i, node in enumerate((gin, info, normal, point_n, face_n, dot, on_corner, on_point, clamp, sign, mul, divide, scale, shifted, cut_in, cut_out, result, result_add, final, gout)):
-        node.location = (i * 200, 0)
+
+def panel_shell_group():
+    """Closed slab between the mesh surface and its copy moved by Offset along the normals
+    (negative = inside, even thickness). Boundary edges of open meshes (a half before Mirror)
+    get side walls, so the slab is closed for them too."""
+    group, build = _new_group(SHELL_GROUP, PANEL_VERSION)
+    _socket(group, "Geometry", 'INPUT', 'NodeSocketGeometry')
+    _socket(group, "Offset", 'INPUT', 'NodeSocketFloat', default_value=-0.02)
+    _socket(group, "Geometry", 'OUTPUT', 'NodeSocketGeometry')
+    if not build:
+        return group
+    g = _Nodes(group)
+    gin = g.n('NodeGroupInput')
+    capture = g.n('GeometryNodeCaptureAttribute', domain='POINT')
+    capture.capture_items.new('VECTOR', "Offset")
+    g.link(gin.outputs[0], capture.inputs['Geometry'])
+    g.link(_even_offset(g, gin.outputs[1]), capture.inputs['Offset'])
+    captured = capture.outputs['Offset']
+    moved = g.n('GeometryNodeSetPosition')
+    g.link(capture.outputs['Geometry'], moved.inputs['Geometry'])
+    g.link(captured, moved.inputs['Offset'])
+    # walls: boundary edges (one face) extruded by the same offset, original faces dropped
+    neighbours = g.n('GeometryNodeInputMeshEdgeNeighbors')
+    boundary = g.n('FunctionNodeCompare', data_type='INT', operation='EQUAL')
+    g.link(neighbours.outputs['Face Count'], _input(boundary, "A"))
+    _input(boundary, "B").default_value = 1
+    walls = g.n('GeometryNodeExtrudeMesh', mode='EDGES')
+    g.link(capture.outputs['Geometry'], walls.inputs['Mesh'])
+    g.link(boundary.outputs[0], walls.inputs['Selection'])
+    g.link(captured, walls.inputs['Offset'])
+    walls.inputs['Offset Scale'].default_value = 1.0
+    not_side = g.n('FunctionNodeBooleanMath', operation='NOT')
+    g.link(walls.outputs['Side'], not_side.inputs[0])
+    only_walls = g.n('GeometryNodeDeleteGeometry', domain='FACE', mode='ALL')
+    g.link(walls.outputs['Mesh'], only_walls.inputs['Geometry'])
+    g.link(not_side.outputs[0], only_walls.inputs['Selection'])
+    # winding: the slab faces outwards. Inside (offset < 0): flip the moved copy;
+    # outside: flip the original surface and the walls.
+    inside = g.n('FunctionNodeCompare', data_type='FLOAT', operation='LESS_THAN')
+    g.link(gin.outputs[1], _input(inside, "A"))
+    _input(inside, "B").default_value = 0.0
+    outside = g.n('FunctionNodeBooleanMath', operation='NOT')
+    g.link(inside.outputs[0], outside.inputs[0])
+    flip_moved = g.n('GeometryNodeFlipFaces')
+    g.link(moved.outputs[0], flip_moved.inputs['Mesh'])
+    g.link(inside.outputs[0], flip_moved.inputs['Selection'])
+    flip_walls = g.n('GeometryNodeFlipFaces')
+    g.link(only_walls.outputs[0], flip_walls.inputs['Mesh'])
+    g.link(outside.outputs[0], flip_walls.inputs['Selection'])
+    flip_base = g.n('GeometryNodeFlipFaces')
+    g.link(gin.outputs[0], flip_base.inputs['Mesh'])
+    g.link(outside.outputs[0], flip_base.inputs['Selection'])
+    join = g.n('GeometryNodeJoinGeometry')
+    for part in (flip_base, flip_moved, flip_walls):
+        g.link(part.outputs[0], join.inputs[0])
+    weld = g.n('GeometryNodeMergeByDistance')
+    _input(weld, "Distance").default_value = 1e-6
+    g.link(join.outputs[0], weld.inputs['Geometry'])
+    gout = g.n('NodeGroupOutput')
+    g.link(weld.outputs[0], gout.inputs[0])
+    return group
+
+
+
+def panel_node_group():
+    """Panel: host - (cutter & slab inside) or host + (cutter & slab outside).
+    Depth is in world units (divided by the object's mean scale)."""
+    group, build = _new_group(PANEL_GROUP, PANEL_VERSION)
+    _socket(group, "Geometry", 'INPUT', 'NodeSocketGeometry')
+    _socket(group, "Cutter", 'INPUT', 'NodeSocketObject')
+    _socket(group, "Depth", 'INPUT', 'NodeSocketFloat', default_value=0.02, min_value=0.0, subtype='DISTANCE')
+    _socket(group, "Raise", 'INPUT', 'NodeSocketBool')
+    _socket(group, "Geometry", 'OUTPUT', 'NodeSocketGeometry')
+    if not build:
+        return group
+    g = _Nodes(group)
+    gin = g.n('NodeGroupInput')
+    # depth in object space: world depth / mean scale of the object
+    me = g.n('GeometryNodeSelfObject')
+    me_info = g.n('GeometryNodeObjectInfo', transform_space='ORIGINAL')
+    g.link(me.outputs[0], me_info.inputs['Object'])
+    scale_len = g.n('ShaderNodeVectorMath', operation='LENGTH')
+    g.link(me_info.outputs['Scale'], scale_len.inputs[0])
+    mean = g.n('ShaderNodeMath', operation='MULTIPLY')
+    mean.inputs[1].default_value = 3 ** -0.5
+    g.link(scale_len.outputs['Value'], mean.inputs[0])
+    safe = g.n('ShaderNodeMath', operation='MAXIMUM')
+    safe.inputs[1].default_value = 1e-6
+    g.link(mean.outputs[0], safe.inputs[0])
+    local = g.n('ShaderNodeMath', operation='DIVIDE')
+    g.link(gin.outputs[2], local.inputs[0])
+    g.link(safe.outputs[0], local.inputs[1])
+    sign = g.n('GeometryNodeSwitch', input_type='FLOAT')
+    sign.inputs[1].default_value, sign.inputs[2].default_value = -1.0, 1.0
+    g.link(gin.outputs[3], sign.inputs[0])
+    offset = g.n('ShaderNodeMath', operation='MULTIPLY')
+    g.link(sign.outputs[0], offset.inputs[0])
+    g.link(local.outputs[0], offset.inputs[1])
+    shell = g.n('GeometryNodeGroup')
+    shell.node_tree = panel_shell_group()
+    g.link(gin.outputs[0], shell.inputs[0])
+    g.link(offset.outputs[0], shell.inputs[1])
+    info = g.n('GeometryNodeObjectInfo', transform_space='RELATIVE')
+    g.link(gin.outputs[1], info.inputs['Object'])
+    tool = g.n('GeometryNodeMeshBoolean', operation='INTERSECT', solver='EXACT')
+    g.link(info.outputs['Geometry'], tool.inputs['Mesh 2'])
+    g.link(shell.outputs[0], tool.inputs['Mesh 2'])
+    cut = g.n('GeometryNodeMeshBoolean', operation='DIFFERENCE', solver='EXACT')
+    _input(cut, "Hole Tolerant").default_value = True
+    g.link(gin.outputs[0], cut.inputs['Mesh 1'])
+    g.link(tool.outputs[0], cut.inputs['Mesh 2'])
+    add = g.n('GeometryNodeMeshBoolean', operation='UNION', solver='EXACT')
+    _input(add, "Hole Tolerant").default_value = True
+    g.link(gin.outputs[0], add.inputs['Mesh 2'])
+    g.link(tool.outputs[0], add.inputs['Mesh 2'])
+    final = g.n('GeometryNodeSwitch', input_type='GEOMETRY')
+    g.link(gin.outputs[3], final.inputs[0])
+    g.link(cut.outputs[0], final.inputs[1])
+    g.link(add.outputs[0], final.inputs[2])
+    gout = g.n('NodeGroupOutput')
+    g.link(final.outputs[0], gout.inputs[0])
     return group
 
 

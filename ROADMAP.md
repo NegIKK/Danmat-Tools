@@ -116,3 +116,23 @@ Agreed spec (grill 2026-12-06):
 - Shift+X: modifiers where the object is optional (Mirror, Array, Simple Deform, Displace, Cast,
   Wave, Normal Edit, Screw, UV Project) only get the pointer cleared; others are removed.
 - Old vector icons (`utility_icons.py`) removed.
+
+## Task 5 (2026-12-06, `Tasks/DNMTools 5.txt`)
+- [x] Panel inward: rebuilt as a separate node pass `DNMT Panel Shell` (closed slab: surface + even
+  offset copy + walls on open boundaries) -> host - (cutter & slab) / host + (cutter & slab).
+  Root cause of "works on some objects": GN Mesh Boolean defaults to the Float solver in 5.2
+  (coplanar faces break) -> Exact everywhere. Depth in world units. Old files upgrade in place
+  (`dnmt_version` on the group). Open meshes: raise works, inward needs a closed host (put the
+  panel after Mirror); flipped normals swap in / out.
+- [ ] Proxy = one-point mesh + GN `DNMT Instance` (idea of normalMagic "Instance Object":
+  Object Info, Original space, replace). U bakes the geometry into the proxy (editable copy).
+- [ ] Text cutters always go through a proxy; the text becomes Bounds, child of the host.
+- [ ] Toggle Utils: hides every nested utility; shows only the selected objects' direct ones;
+  Shift shows all levels.
+- [ ] Manage Utilities: the confirmed utility becomes the active object.
+- [ ] Booleans / panels: contact highlight only (cutter hidden; silhouette when nothing touches);
+  other modifiers: silhouette only (Diff removed). Host preview cached per host.
+- [ ] Lattice preview visible (grid + points in the theme style).
+- [ ] Hints in columns, keys in their own colour.
+- [ ] Material Design glyphs by default.
+- [ ] HUD font choice (bundled compact fonts, Latin + Cyrillic subsets) + text size.
