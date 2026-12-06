@@ -11,7 +11,7 @@ import bpy
 from mathutils import Vector
 
 from . import screen_overlay
-from .dnmt_draw.axes import AxisFlick
+from ..dnmt_draw.axes import AxisFlick
 
 APPLY = "APPLY"
 CANCEL = "CANCEL"

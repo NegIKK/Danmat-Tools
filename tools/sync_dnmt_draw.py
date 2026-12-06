@@ -2,8 +2,8 @@
 
     python3 tools/sync_dnmt_draw.py [path/to/DaSerbia]
 
-The original lives in DaSerbia/dimensions/dnmt_draw; never edit ./dnmt_draw
-by hand. The copied commit is written to dnmt_draw/SOURCE.txt.
+The original lives in DaSerbia/dimensions/dnmt_draw; never edit ./libs/dnmt_draw
+by hand. The copied commit is written to libs/dnmt_draw/SOURCE.txt.
 """
 
 import pathlib
@@ -20,7 +20,7 @@ def main():
     source = repo / "dimensions" / "dnmt_draw"
     if not source.is_dir():
         raise SystemExit(f"no dnmt_draw in {source}")
-    target = ROOT / "dnmt_draw"
+    target = ROOT / "libs" / "dnmt_draw"
     if target.exists():
         shutil.rmtree(target)
     target.mkdir()

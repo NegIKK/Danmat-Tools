@@ -2,8 +2,8 @@
 
 import bpy
 
-from .dnmt_draw import frame, style
-from .preferences import get_prefs
+from ...libs.dnmt_draw import frame, style
+from ...core.preferences import get_prefs
 
 _handle = None
 

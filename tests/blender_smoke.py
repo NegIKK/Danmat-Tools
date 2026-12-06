@@ -31,9 +31,18 @@ tmp = pathlib.Path(tempfile.mkdtemp())
 os.symlink(ROOT, tmp / "dnmtools")
 sys.path.insert(0, str(tmp))
 import dnmtools as addon  # noqa: E402
-from dnmtools import axis_pick, bake_groups, dev_operators, focus_frame, main_tools, operators, panels, preferences, theme  # noqa: E402
-from dnmtools.config_visual import OverlayConfig  # noqa: E402
-from dnmtools.dnmt_draw import style as draw_style  # noqa: E402
+from dnmtools.libs.hud import axis_pick  # noqa: E402
+from dnmtools.modules.naming import bake_groups  # noqa: E402
+from dnmtools.dev import dev_operators  # noqa: E402
+from dnmtools.modules.view import focus_frame  # noqa: E402
+from dnmtools.libs import main_tools  # noqa: E402
+from dnmtools.modules.mesh import operators as mesh_ops  # noqa: E402
+from dnmtools.modules.utilities import operators as utility_ops  # noqa: E402
+from dnmtools.ui import panels  # noqa: E402
+from dnmtools.core import preferences  # noqa: E402
+from dnmtools.core import theme  # noqa: E402
+from dnmtools.core.config_visual import OverlayConfig  # noqa: E402
+from dnmtools.libs.dnmt_draw import style as draw_style  # noqa: E402
 
 addon.register()
 check(True, "register")
@@ -188,7 +197,7 @@ for name, ortho in (("perspective", False), ("ortho", True)):
     bpy.context.scene.transform_orientation_slots[0].type = "GLOBAL"
 
     ctx = with_edit_context(fake_view(ortho))
-    op = fake_operator(operators.MESH_OT_AlignGeo)
+    op = fake_operator(mesh_ops.MESH_OT_AlignGeo)
     result, picked = flick_run(op, ctx, ("Z", 1))
     check(result == {"FINISHED"}, f"{name} align: flick out of the circle applies ({result})")
     check(picked == ("Z", 1), f"{name} align: flick picks +Z ({picked})")
@@ -199,7 +208,7 @@ for name, ortho in (("perspective", False), ("ortho", True)):
     # wheel switches orientation and keeps the modal running
     bpy.ops.object.mode_set(mode="EDIT")
     ctx = with_edit_context(fake_view(ortho))
-    op = fake_operator(operators.MESH_OT_AlignGeo)
+    op = fake_operator(mesh_ops.MESH_OT_AlignGeo)
     op.invoke(ctx, event("MOUSEMOVE", 800, 450))
     before = op.space_name
     r = op.modal(ctx, event("WHEELUPMOUSE", 800, 450, "PRESS"))
@@ -217,7 +226,7 @@ for name, ortho in (("perspective", False), ("ortho", True)):
             v.co.y += 0.5           # mark the -X side
     bpy.ops.object.mode_set(mode="EDIT")
     ctx = with_edit_context(fake_view(ortho))
-    op = fake_operator(operators.MESH_OT_Symmetrize)
+    op = fake_operator(mesh_ops.MESH_OT_Symmetrize)
     op.remove_redundant_center = True
     op.redundant_threshold = 0.0001
     result, picked = flick_run(op, ctx, ("X", 1))
@@ -280,7 +289,8 @@ check(utils_with(utility_filter_geonodes="GeometryNodes") == every, "filter: geo
 check(utils_with(utility_filter_geonodes="other", utility_filter_geonodes_whitelist=True) == ["cut_a", "cut_b", "mirror_obj"], "filter: geo nodes whitelist")
 
 # --- Manage Utilities modal ---------------------------------------------------------
-from dnmtools import manage_utils, screen_overlay  # noqa: E402
+from dnmtools.modules.utilities import manage_utils  # noqa: E402
+from dnmtools.libs.hud import screen_overlay  # noqa: E402
 for o in bpy.context.view_layer.objects:
     o.select_set(False)
 bpy.context.view_layer.objects.active = base
@@ -292,7 +302,7 @@ bool_b.show_viewport = False
 fade_prefs = types.SimpleNamespace(utility_preview_mode="SILHOUETTE", utility_fade=True, utility_fade_distance=0.3, utility_fade_min=0.1)
 original_get_prefs = manage_utils.get_prefs
 manage_utils.get_prefs = lambda: fade_prefs
-op = fake_operator(operators.VIEW3D_OT_OverlayManageUtils)
+op = fake_operator(utility_ops.VIEW3D_OT_OverlayManageUtils)
 r = op.invoke(ctx, event("MOUSEMOVE", 500, 400))
 manage_utils.get_prefs = original_get_prefs
 first = op._preview(ctx, op.active_row)
@@ -302,7 +312,7 @@ rows = screen_overlay._state["rows"]
 check([row["text"] for row in rows] == ["cut_a", "cut_b", "mirror_obj", "gn_obj"], f"manage: rows in modifier stack order {[row['text'] for row in rows]}")
 check([row["icon"] for row in rows] == ["MOD_BOOLEAN", "MOD_BOOLEAN", "MOD_MIRROR", "GEOMETRY_NODES"], f"manage: Blender modifier icons {[row['icon'] for row in rows]}")
 check([row["dim"] for row in rows] == [False, True, False, False] and "hidden" in rows[1]["flags"], "manage: utility of a disabled modifier is dimmed and flagged")
-from dnmtools import hud_assets  # noqa: E402
+from dnmtools.libs.hud import hud_assets  # noqa: E402
 atlas = hud_assets.atlas_pixels()
 check(atlas is not None and atlas[0] >= 50 and atlas[2].shape == (atlas[0] * atlas[1], atlas[1], 4), "icons: atlas of Blender modifier icons loads")
 check(all(hud_assets.has_icon(row["icon"]) for row in rows), "icons: every row icon is in the atlas")
@@ -361,10 +371,10 @@ r = op.modal(ctx, event("LEFTMOUSE", 500, 400, "PRESS"))
 check(r == {"FINISHED"} and not picked.hide_get() and op._view_handler is None, "manage: LMB confirms, shows the utility, removes handlers")
 check(bpy.context.view_layer.objects.active == picked and picked.select_get(), "manage: confirmed utility is selected and active")
 bpy.context.view_layer.objects.active = base
-op = fake_operator(operators.VIEW3D_OT_OverlayManageUtils)
+op = fake_operator(utility_ops.VIEW3D_OT_OverlayManageUtils)
 op.invoke(ctx, event("MOUSEMOVE", 500, 400))
 check(op.modal(ctx, key("ESC")) == {"CANCELLED"}, "manage: Esc without changes cancels")
-op = fake_operator(operators.VIEW3D_OT_OverlayManageUtils)
+op = fake_operator(utility_ops.VIEW3D_OT_OverlayManageUtils)
 op.invoke(ctx, event("MOUSEMOVE", 500, 400))
 op.modal(ctx, key("T"))
 check(op.modal(ctx, key("ESC")) == {"FINISHED"}, "manage: Esc after a change finishes (undo step)")

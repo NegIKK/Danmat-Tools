@@ -18,7 +18,7 @@ from bpy.app.handlers import persistent
 from mathutils import Vector
 
 from . import bevel_data, pure
-from ..dnmt_draw import prims, style, view
+from ...libs.dnmt_draw import prims, style, view
 
 DOT_RADIUS = 3.5
 DOT_OUTLINE = 1.2

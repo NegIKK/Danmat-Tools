@@ -8,9 +8,9 @@ so the next redraw uses it. "Reset Theme" puts every value back.
 
 import bpy
 
-from . import bake_groups
+from ..modules.naming import bake_groups
 from .config_visual import OverlayConfig
-from .dnmt_draw import style
+from ..libs.dnmt_draw import style
 
 # (property, section, label, target module, target attribute)
 _TARGETS = {"style": style, "overlay": OverlayConfig, "bake": bake_groups}

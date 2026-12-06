@@ -13,8 +13,8 @@ Everything shown in the redo panel (F9): operation, Alt / Shift switches, print 
 
 import bpy
 
-from . import main_tools
-from .preferences import get_prefs
+from ...libs import main_tools
+from ...core.preferences import get_prefs
 
 PANEL_GROUP = "DNMT Panel"
 PROXY_SUFFIX = "_proxy"
@@ -466,7 +466,7 @@ class OBJECT_OT_dnmt_bool(bpy.types.Operator):
                             print_offset=self.print_offset_value if self.print_offset else None)
 
         if self.print_offset:
-            from .mods import print_offset
+            from ..mods import print_offset
             print_offset.sync(context.scene, context.view_layer)
         for obj in context.selected_objects:
             obj.select_set(False)
@@ -504,7 +504,7 @@ def bool_objects(hosts, cutters, operation, proxy=False, solver='EXACT', depth=0
                 apply_utility_display(used)
                 made['proxies'].append(used)
             if print_offset is not None:
-                from .mods import print_offset as po
+                from ..mods import print_offset as po
                 po.ensure_mod(used, print_offset)
             mod = add_modifier(host, used, operation, used.name, solver, depth, raise_)
             made['mods'].append((host, mod))

@@ -3,9 +3,16 @@
 Source task: `Danechka/Tasks/DNMTools 1.txt` (2026-12-02). Agreed spec below.
 
 ## Architecture
+- Folders (0.7.23): `core/` settings (preferences, properties, theme, config_visual) ·
+  `libs/` shared code without operators (`dnmt_draw/`, `hud/` overlay + icons/fonts + axis picker,
+  `main_tools`, `mesh_tools`, `bridge`) · `modules/<feature>/` operators + logic per feature
+  (`utilities`, `naming`, `mesh`, `view`, `mods`) · `ui/` N-panel + pie · `dev/` Testing panel
+  operators and legacy drawing · `assets/` icons and fonts · `tests/` · `tools/`.
+  Package `__init__` files import their children inside `register()` (core.preferences imports
+  parts of modules: eager imports would be circular). Add-on id: `core.ADDON_ID`.
 - Shared drawing package `dnmt_draw`. Original lives in DaSerbia
   (`DaSerbia/dimensions/dnmt_draw/`, inside the shipped module), this add-on gets a
-  copy via `tools/sync_dnmt_draw.py`. Never edit `dnmt_draw/` here directly.
+  copy via `tools/sync_dnmt_draw.py` into `libs/dnmt_draw/`. Never edit it here directly.
 - Everything that must keep a constant on-screen size is drawn in region pixels
   (POST_PIXEL); only depth-dependent geometry (wire / faces) is drawn in POST_VIEW.
 - `draw_3d.py`, `overlay_3d.py` and the duplicates in `viewport_helpers.py` go away.
@@ -43,8 +50,8 @@ Source task: `Danechka/Tasks/DNMTools 1.txt` (2026-12-02). Agreed spec below.
 - [x] N-panel category change applies immediately.
 
 ## Left over
-- `draw_3d.py` / `overlay_3d.py` are now used only by dev debug operators in
-  `dev_operators.py` (test1, debug line/axis tools); remove them together with those
+- `dev/draw_3d.py` / `dev/overlay_3d.py` are now used only by dev debug operators in
+  `dev/dev_operators.py` (test1, debug line/axis tools); remove them together with those
   operators or port the operators to `dnmt_draw`.
 - GPU drawing cannot run headless: preview modes, gizmo and frame need a manual check
   (see TESTING.md).
@@ -54,7 +61,7 @@ Source task: `Danechka/Tasks/DNMTools 1.txt` (2026-12-02). Agreed spec below.
 
 ## Checks
 - `tools/verify.sh` — headless tests (`tests/blender_smoke.py`) on every installed Blender 5.x.
-- `tools/sync_dnmt_draw.py` — refresh `dnmt_draw/` from DaSerbia before committing.
+- `tools/sync_dnmt_draw.py` — refresh `libs/dnmt_draw/` from DaSerbia before committing.
 
 ## Task 3 (2026-12-02): bevels + print offset (`mods/`, merged from DNMT Modifiers 0.0.1)
 Agreed spec and open items: see below; user docs in README (Bevels / Print Offset).
@@ -65,7 +72,7 @@ Agreed spec and open items: see below; user docs in README (Bevels / Print Offse
 - [x] Print offset: Solidify `print-offset` (offset +1, even, HQ normals, fill rim, only rim),
   global value written at once in scope (Selected / All), value groups with names and merge.
 - [x] Panels follow the DNMTools N-panel category.
-- [ ] Final Solidify parameters - `mods/print_offset.py: SOLIDIFY_SETTINGS`.
+- [ ] Final Solidify parameters - `modules/mods/print_offset.py: SOLIDIFY_SETTINGS`.
 - [ ] Bevel colour palette; HUD / dot colours from the theme prefs.
 - [ ] Dot occlusion behind geometry.
 - [ ] Edit-mode undo keeps modifiers (Blender limit): cancel with Esc in the modal or X.

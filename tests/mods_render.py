@@ -85,8 +85,8 @@ def make_op(cls):
 
 def run():
     import dnmtools as dnmt_modifiers
-    from dnmtools.mods import bevel_data, bevel_modal, bevel_view, pure
-    from dnmtools.dnmt_draw import hud
+    from dnmtools.modules.mods import bevel_data, bevel_modal, bevel_view, pure
+    from dnmtools.libs.dnmt_draw import hud
 
     dnmt_modifiers.register()
     for obj in list(bpy.data.objects):

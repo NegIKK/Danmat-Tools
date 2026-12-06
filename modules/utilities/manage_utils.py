@@ -10,13 +10,13 @@ import time
 import bpy
 
 from . import bools
-from . import hud_assets
-from . import main_tools
-from . import screen_overlay
+from ...libs.hud import hud_assets
+from ...libs import main_tools
+from ...libs.hud import screen_overlay
 from . import utility_highlight
 from . import utility_tree
-from .dnmt_draw import meshview, patterns
-from .preferences import get_prefs
+from ...libs.dnmt_draw import meshview, patterns
+from ...core.preferences import get_prefs
 
 
 class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):

@@ -1,10 +1,15 @@
 import bpy
-from . import operators
-from . import dev_operators
+
+from ..core import ADDON_ID
+from ..dev import dev_operators
+from ..modules.mesh import operators as mesh_ops
+from ..modules.naming import operators as naming_ops
+from ..modules.utilities import operators as utility_ops
+from . import pie
 
 def get_panel_category():
     try:
-        prefs = bpy.context.preferences.addons[__package__].preferences
+        prefs = bpy.context.preferences.addons[ADDON_ID].preferences
         return prefs.panel_category.strip() or "Tool"
     except Exception:
         return "Tool"
@@ -34,16 +39,16 @@ class VIEW3D_PT_Main(VIEW3D_PT_DanmatPanel, bpy.types.Panel):
         row = layout.row()
         col = layout.column(align=True)
 
-        col.operator(operators.VIEW3D_OT_MainPieMenu.bl_idname)
+        col.operator(pie.VIEW3D_OT_MainPieMenu.bl_idname)
         col.separator()
-        col.operator(operators.OBJECT_OT_ToggleUtilsVisibility.bl_idname)
-        col.operator(operators.VIEW3D_OT_OverlayManageUtils.bl_idname)
+        col.operator(utility_ops.OBJECT_OT_ToggleUtilsVisibility.bl_idname)
+        col.operator(utility_ops.VIEW3D_OT_OverlayManageUtils.bl_idname)
         col.separator()
         col.prop(scene.danmat_tools_props, "set_selected_util_obj_active")
         col.prop(scene.danmat_tools_props, "exclude_mirror")
         # col.operator(operators.VIEW3D_OT_ToggleFlippedFaces.bl_idname)
-        # col.operator(operators.OBJECT_OT_BoolSetChildren.bl_idname)
-        # col.operator(operators.OBJECT_OT_SelectUnusedUtility.bl_idname)
+        # col.operator(utility_ops.OBJECT_OT_BoolSetChildren.bl_idname)
+        # col.operator(utility_ops.OBJECT_OT_SelectUnusedUtility.bl_idname)
 
         # DEBUG
         # row = layout.row()
@@ -67,10 +72,10 @@ class VIEW3D_PT_Main(VIEW3D_PT_DanmatPanel, bpy.types.Panel):
 
 #         col = layout.column(align=True)
 #         row = col.row(align=True)
-#         row.operator(operators.OBJECT_OT_ToggleUtilsVisibility.bl_idname)
-#         col.operator(operators.VIEW3D_OT_OverlayManageUtils.bl_idname)
-#         col.operator(operators.OBJECT_OT_BoolSetChildren.bl_idname)
-#         # col.operator(operators.OBJECT_OT_SelectUnusedUtility.bl_idname)
+#         row.operator(utility_ops.OBJECT_OT_ToggleUtilsVisibility.bl_idname)
+#         col.operator(utility_ops.VIEW3D_OT_OverlayManageUtils.bl_idname)
+#         col.operator(utility_ops.OBJECT_OT_BoolSetChildren.bl_idname)
+#         # col.operator(utility_ops.OBJECT_OT_SelectUnusedUtility.bl_idname)
 
 
 
@@ -97,10 +102,10 @@ class VIEW3D_PT_Naming(VIEW3D_PT_DanmatPanel, bpy.types.Panel):
 
         col = layout.column()
         row = col.row(align=True)
-        row.operator(operators.OBJECT_OT_RenameSimple.bl_idname)
+        row.operator(naming_ops.OBJECT_OT_RenameSimple.bl_idname)
         # row.operator(operators.OBJECT_OT_RenameIsolate.bl_idname)
 
-        row.operator(operators.OBJECT_OT_BakeGroupSelect.bl_idname)
+        row.operator(naming_ops.OBJECT_OT_BakeGroupSelect.bl_idname)
         col.operator("object.bake_groups_browse", icon="RESTRICT_VIEW_OFF")
         
         row = col.row(align=True)
@@ -123,9 +128,9 @@ class VIEW3D_PT_MeshEdit(VIEW3D_PT_DanmatPanel, bpy.types.Panel):
         col = layout.column()
         row = col.row(align=True)
 
-        col.operator(operators.MESH_OT_SmartEdge.bl_idname)
-        col.operator(operators.MESH_OT_AlignGeo.bl_idname)
-        col.operator(operators.MESH_OT_Symmetrize.bl_idname)
+        col.operator(mesh_ops.MESH_OT_SmartEdge.bl_idname)
+        col.operator(mesh_ops.MESH_OT_AlignGeo.bl_idname)
+        col.operator(mesh_ops.MESH_OT_Symmetrize.bl_idname)
 
 
 
@@ -173,27 +178,6 @@ class VIEW3D_PT_Testing(VIEW3D_PT_DanmatPanel, bpy.types.Panel):
 #         layout = self.layout
         
 
-class VIEW3D_MT_MainPieMenu(bpy.types.Menu):
-    bl_idname = "VIEW3D_MT_main_pie_menu"
-    bl_label = "Danmat Tools"
-
-    def draw(self, context):
-        pie = self.layout.menu_pie()
-        pie.operator(operators.OBJECT_OT_RenameSimple.bl_idname) # left
-        pie.operator(operators.VIEW3D_OT_OverlayManageUtils.bl_idname) # right
-
-        pie.separator()
-        # op = pie.operator("wm.call_panel") # bottom
-        # op.name = "VIEW3D_PT_Main"
-        # op.keep_open = True
-
-
-        pie.operator(operators.OBJECT_OT_ToggleUtilsVisibility.bl_idname) # top
-        pie.menu("VIEW3D_MT_dnmt_bool", icon='MOD_BOOLEAN') # left up
-        pie.separator() # right up
-        pie.operator(operators.OBJECT_OT_BakeGroupSelect.bl_idname)
-
-
 classes_to_register = [
     # VIEW3D_PT_DanmatPanel,
     VIEW3D_PT_Main,
@@ -202,7 +186,6 @@ classes_to_register = [
     VIEW3D_PT_MeshEdit,
     VIEW3D_PT_Naming,
     VIEW3D_PT_Testing,
-    VIEW3D_MT_MainPieMenu
 ]
 
 def _panels():
@@ -230,7 +213,7 @@ def apply_category(category=None):
 def _move_mods_panels(category):
     """Panels of the mods package (bevels, print offset) follow the same tab."""
     try:
-        from .mods import panels as mods_panels
+        from ..modules.mods import panels as mods_panels
     except Exception:
         return
     for cls in reversed(mods_panels.CLASSES):

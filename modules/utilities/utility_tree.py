@@ -17,7 +17,7 @@ from collections import namedtuple
 
 import bpy
 
-from . import main_tools
+from ...libs import main_tools
 
 Row = namedtuple("Row", "host mod obj")
 
@@ -48,7 +48,7 @@ def is_proxy(obj):
 
 
 def has_print_offset(obj):
-    from .mods import print_offset
+    from ..mods import print_offset
 
     return print_offset.get_mod(obj) is not None
 
@@ -224,7 +224,7 @@ def _data_collection(data):
 
 def toggle_print_offset(obj, value):
     """P: add / remove the print-offset Solidify. Returns True when it is on afterwards."""
-    from .mods import print_offset
+    from ..mods import print_offset
 
     mod = print_offset.get_mod(obj)
     if mod is not None:

@@ -8,13 +8,13 @@ import mathutils
 from bpy_extras import view3d_utils
 from mathutils import Vector, Matrix
 
-from . import main_tools
-from . import dev_tools
-from .modules import bridge
-from . import screen_overlay
+from ..libs import main_tools
+from ..libs import mesh_tools as dev_tools
+from ..libs import bridge
+from ..libs.hud import screen_overlay
 from . import draw_3d
 from . import overlay_3d
-from . import axis_pick
+from ..libs.hud import axis_pick
 
 from . import mesh_set_length_core as core
 
@@ -1185,3 +1185,17 @@ def unregister():
 #             bpy.types.SpaceView3D.draw_handler_remove(self._handle_2d, 'WINDOW')
 #             self._handle_2d = None
 #         context.area.tag_redraw()
+
+
+# Unregistered debug operator (was in operators.py)
+class UV_OT_DebugTestA(bpy.types.Operator):
+    bl_idname = "uv.debug_test_a"
+    bl_label = "Select non-aligned Edges"
+    bl_description = "Description that shows in blender tooltips"
+    bl_options = {'UNDO'}
+
+    def execute(self, context):
+
+        return {'FINISHED'}
+
+# BOOL

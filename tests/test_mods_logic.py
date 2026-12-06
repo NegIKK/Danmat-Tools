@@ -5,7 +5,7 @@ import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("pure", ROOT / "mods" / "pure.py")
+spec = importlib.util.spec_from_file_location("pure", ROOT / "modules" / "mods" / "pure.py")
 pure = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pure)
 

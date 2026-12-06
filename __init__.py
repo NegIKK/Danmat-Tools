@@ -2,56 +2,37 @@ bl_info = {
     "name": "DNMTools",
     "description": "Handy naming for bake and better modifier utilities control",
     "author": "Daniel Matus",
-    "version": (0, 7, 22),
+    "version": (0, 7, 23),
     "blender": (5, 0, 1),
     "location": "View3D > N-Panel",
     "category": "Tool (by Default)",
 }
 
-from . import properties
-from . import preferences
-from . import operators
-from . import panels
-from . import draw_3d
-from . import focus_frame
-from . import bake_groups
-from . import mods
-from . import bools
-from . import hud_assets
+"""DNMTools. Layout:
 
-from . import dev_operators
+    core/     preferences, scene properties, theme, visual defaults
+    libs/     shared code (dnmt_draw, hud, main_tools, mesh_tools, bridge)
+    modules/  features: utilities, naming, mesh, view, mods
+    ui/       N-panel and pie menu
+    dev/      testing operators and legacy drawing
+    assets/   bundled icons and fonts (tools/build_hud_assets.py)
+"""
+
+from .core import preferences, properties
+from . import dev, modules, ui
 
 
 def register():
     properties.register()
     preferences.register()
+    modules.register()
+    dev.register()
+    ui.register()
 
-    draw_3d.register()
-    focus_frame.register()
 
-    # preferences.apply_panel_category()
-
-    operators.register()
-    bake_groups.register()
-    dev_operators.register()
-    panels.register()
-    mods.register()
-    bools.register()
-
-def unregister(): # Выгружается все в обратном порядке
-    bools.unregister()
-    hud_assets.unregister()
-    mods.unregister()
-    panels.unregister()
-    bake_groups.unregister()
-    operators.unregister()
-    dev_operators.unregister()
-    focus_frame.unregister()
-    draw_3d.unregister()
+def unregister():  # reverse order
+    ui.unregister()
+    dev.unregister()
+    modules.unregister()
     preferences.unregister()
     properties.unregister()
-
-
-if __name__ == "__main__":
-    register()
-    

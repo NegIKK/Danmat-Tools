@@ -89,7 +89,7 @@ def build_font(font, tmp):
             z.extract(FONT_NAME, tmp)
             (ASSETS / "LICENSE-nerd-fonts.txt").write_bytes(z.read("LICENSE"))
         font = tmp / FONT_NAME
-    glyphs = runpy.run_path(str(ROOT / "hud_glyphs.py"))
+    glyphs = runpy.run_path(str(ROOT / "libs" / "hud" / "hud_glyphs.py"))
     options = subset.Options()
     options.layout_features = []
     options.name_IDs = ["*"]

@@ -2,7 +2,7 @@
 # Blender 5.0.1
 import blf
 from mathutils import Vector
-from .config_visual import OverlayConfig
+from ...core.config_visual import OverlayConfig
 # ------------------------------------------------------------
 # НАСТРОЙКИ ОТРИСОВКИ (можно менять снаружи)
 # ------------------------------------------------------------
@@ -227,7 +227,7 @@ def _fade(color, factor):
 def _draw_rows(rows, base_x, base_y):
     """Tree of utilities: guides, open / children marker, Blender modifier icon, name, flags."""
     from . import hud_assets
-    from .dnmt_draw import prims
+    from ..dnmt_draw import prims
 
     fid = font_id()
     size = OverlayConfig.FONT_SIZE_MAIN

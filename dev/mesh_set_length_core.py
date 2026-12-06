@@ -3,7 +3,7 @@ import bmesh
 from mathutils import Vector
 
 from . import viewport_helpers as vh
-from . import screen_overlay
+from ..libs.hud import screen_overlay
 
 
 UNIT_CONFIG = {

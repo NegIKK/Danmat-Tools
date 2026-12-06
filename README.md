@@ -159,6 +159,18 @@ Blender → Edit → Preferences → Add-ons → Danmat Tools
 
 ---
 
+## Структура
+
+| Папка | Что внутри |
+|------|------------|
+| `core/` | настройки аддона: preferences, свойства сцены, тема, визуальные константы |
+| `libs/` | общий код без операторов: `dnmt_draw/` (отрисовка, общая с DaSerbia), `hud/` (экранный HUD, иконки и шрифты), `main_tools`, `mesh_tools`, `bridge` |
+| `modules/` | функции: `utilities/` (Manage Utilities, Boolean, Toggle), `naming/`, `mesh/`, `view/` (Focus), `mods/` (Bevels, Print Offset) |
+| `ui/` | N-панель и пай-меню |
+| `dev/` | тестовые операторы (панель Testing) и старые модули отрисовки |
+| `assets/` | иконки модификаторов, шрифты (собираются `tools/build_hud_assets.py`) |
+| `tests/`, `tools/` | проверки (`tools/verify.sh`), сборка ассетов, синхронизация `dnmt_draw` |
+
 ## Как это работает (технически)
 
 **Поиск утилит**: Аддон ищет объекты в модификаторах:
@@ -188,7 +200,7 @@ Blender → Edit → Preferences → Add-ons → Danmat Tools
 Если аддон полезен —consider support on **[Gumroad]()** 💙
 ---
 
-## Bevels и Print Offset (модуль `mods/`)
+## Bevels и Print Offset (модуль `modules/mods/`)
 
 Основа бевелов — аддон ND (HugeMenace, GPL-3), главное отличие — работа сразу с несколькими объектами.
 Панели **Bevels** и **Print Offset** — в той же вкладке N-панели, что и остальной DNMTools.

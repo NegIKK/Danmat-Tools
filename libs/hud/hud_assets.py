@@ -13,7 +13,7 @@ import bpy
 
 from . import hud_glyphs
 
-ASSETS = pathlib.Path(__file__).resolve().parent / "assets"
+ASSETS = pathlib.Path(__file__).resolve().parents[2] / "assets"
 FONT_PATH = ASSETS / "dnmt_symbols.ttf"
 DIM_ALPHA = 0.35      # icon / text opacity of a modifier hidden in the viewport
 
@@ -38,7 +38,7 @@ def text_font_items():
 def text_font_id(choice=None):
     """blf id of the HUD text font from prefs (0 = Blender's font)."""
     if choice is None:
-        from .preferences import get_prefs
+        from ...core.preferences import get_prefs
 
         prefs = get_prefs()
         choice = getattr(prefs, "hud_font", 'DEFAULT') if prefs is not None else 'DEFAULT'
@@ -165,7 +165,7 @@ def font_id():
 
 def glyph(role):
     """(text, blf font id) of a HUD glyph from the set chosen in prefs."""
-    from .preferences import get_prefs
+    from ...core.preferences import get_prefs
 
     prefs = get_prefs()
     set_id = getattr(prefs, "hud_glyph_set", 'MATERIAL') if prefs is not None else 'MATERIAL'

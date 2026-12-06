@@ -25,7 +25,7 @@ tmp = pathlib.Path(tempfile.mkdtemp())
 os.symlink(ROOT, tmp / "dnmtools")
 sys.path.insert(0, str(tmp))
 import dnmtools as addon  # noqa: E402
-from dnmtools import bools  # noqa: E402
+from dnmtools.modules.utilities import bools  # noqa: E402
 
 addon.register()
 
@@ -119,7 +119,7 @@ check(proxy is not text and proxy.type == 'MESH' and bools.proxy_source(proxy) i
 check(text.display_type == 'BOUNDS' and text.parent is host and proxy.parent is text, "text: bounds, child of the host, proxy under it")
 dg = bpy.context.evaluated_depsgraph_get()
 check(len(host.evaluated_get(dg).data.vertices) > 8, "text: letters cut into the host")
-from dnmtools import utility_tree  # noqa: E402
+from dnmtools.modules.utilities import utility_tree  # noqa: E402
 check(utility_tree.make_unique(proxy) and bools.proxy_source(proxy) is None and len(proxy.data.vertices) > 1,
       "U: proxy baked into its own editable mesh")
 for obj in list(bpy.data.objects):
@@ -177,7 +177,7 @@ zs = sorted({round(v.co.z, 4) for v in ev.vertices})
 check(evaluated_volume_verts(host) > before and 0.9 in zs, f"panel: recess of depth 0.1 on top (z levels {zs})")
 bounds_top = max(v.co.z for v in ev.vertices)
 check(abs(bounds_top - 1.0) < 1e-4, "panel: nothing above the surface when recessed")
-from dnmtools.main_tools import modifier_objects  # noqa: E402
+from dnmtools.libs.main_tools import modifier_objects  # noqa: E402
 check(c in modifier_objects(mod), "panel: cutter counts as a utility of the host")
 
 c2 = cube("C2", (0, 0, -1), 0.8)

@@ -26,7 +26,10 @@ tmp = pathlib.Path(tempfile.mkdtemp())
 os.symlink(ROOT, tmp / "dnmtools")
 sys.path.insert(0, str(tmp))
 import dnmtools as addon  # noqa: E402
-from dnmtools import bools, manage_utils, screen_overlay, utility_tree  # noqa: E402
+from dnmtools.modules.utilities import bools  # noqa: E402
+from dnmtools.modules.utilities import manage_utils  # noqa: E402
+from dnmtools.libs.hud import screen_overlay  # noqa: E402
+from dnmtools.modules.utilities import utility_tree  # noqa: E402
 
 addon.register()
 
@@ -108,7 +111,7 @@ check(rows[0]["marker"] == "children" and rows[1]["marker"] is None, "tree: row 
 check("proxy" in rows[1]["flags"], "tree: proxy flagged")
 keys = [k for k, _v in op.hints()]
 check("T" in keys and "U" not in keys and screen_overlay._state["hints"], f"hints: grid of shortcuts for a boolean row ({keys})")
-from dnmtools import hud_assets  # noqa: E402
+from dnmtools.libs.hud import hud_assets  # noqa: E402
 fonts = [k for k, _l, _d in hud_assets.text_font_items()]
 check(len(fonts) == 6 and hud_assets.text_font_id('INTER_TIGHT') not in (0, -1) and hud_assets.text_font_id('DEFAULT') == 0,
       f"fonts: bundled HUD fonts load ({fonts})")
@@ -136,7 +139,7 @@ check(bools.proxy_source(proxy) is None and len(proxy.data.vertices) == len(scre
       "U: proxy gets its own copy of the geometry")
 
 # --- toggle utils: hide all levels, show direct (Shift: all) -------------------------------
-from dnmtools import main_tools  # noqa: E402
+from dnmtools.libs import main_tools  # noqa: E402
 for o in (hole, notch, proxy):
     o.hide_set(False)
 check(main_tools.toggle_utilities([body]) is False and all(not o.visible_get() for o in (hole, notch, proxy)), "toggle: hides every level")
@@ -225,8 +228,8 @@ check([o.name for o in plan['objects']] == ["B"], "cycle: plan does not run away
 op.finish(ctx)
 
 # --- viewport: distance field, highlight -----------------------------------------------------
-from dnmtools import utility_highlight  # noqa: E402
-from dnmtools.dnmt_draw import meshview, patterns  # noqa: E402
+from dnmtools.modules.utilities import utility_highlight  # noqa: E402
+from dnmtools.libs.dnmt_draw import meshview, patterns  # noqa: E402
 import numpy as np  # noqa: E402
 
 reset()

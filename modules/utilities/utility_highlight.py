@@ -10,7 +10,7 @@ import copy
 
 import numpy as np
 
-from .dnmt_draw import meshview
+from ...libs.dnmt_draw import meshview
 
 METHODS = [
     ('CONTACT', "Contact", "Booleans and panels: the host faces made by the cut; the cutter itself is not drawn"),

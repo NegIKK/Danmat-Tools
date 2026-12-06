@@ -15,8 +15,8 @@ bevel, LMB / Enter confirm, RMB / Esc revert everything this run did.
 import bpy
 
 from . import bevel_data, bevel_view, pure
-from ..dnmt_draw import hud as dhud
-from ..dnmt_draw import view
+from ...libs.dnmt_draw import hud as dhud
+from ...libs.dnmt_draw import view
 
 WIDTH_TYPES = ["OFFSET", "WIDTH", "DEPTH", "PERCENT", "ABSOLUTE"]
 SEGMENT_PIXELS = 14.0          # mouse travel per segment with Alt held

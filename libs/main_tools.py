@@ -276,7 +276,7 @@ def geonodes_input_values(mod):
 
 def utility_modifiers(obj, exclude_mirror=False):
     """Modifiers of ``obj`` that give utilities (exclude_mirror + prefs filters)."""
-    from .preferences import get_prefs, modifier_is_utility_source
+    from ..core.preferences import get_prefs, modifier_is_utility_source
 
     prefs = get_prefs()
     for mod in obj.modifiers:

@@ -58,12 +58,12 @@ def top_ring(obj):
 
 def run():
     import dnmtools as dnmt_modifiers
-    from dnmtools.mods import bevel_data, bevel_modal, bevel_view, print_offset, pure
+    from dnmtools.modules.mods import bevel_data, bevel_modal, bevel_view, print_offset, pure
 
     dnmt_modifiers.register()
     check(hasattr(bpy.types.Scene, "dnmt_mods"), "registered")
-    from dnmtools import panels as host_panels
-    from dnmtools.mods import panels as mods_panels
+    from dnmtools.ui import panels as host_panels
+    from dnmtools.modules.mods import panels as mods_panels
 
     host_panels.apply_category("DNMT")
     check(mods_panels.DNMTMODS_PT_bevels.bl_category == "DNMT", "mods panels follow the DNMTools tab")

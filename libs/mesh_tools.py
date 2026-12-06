@@ -1,7 +1,6 @@
 import bpy
 import bmesh
 import mathutils
-from . import draw_3d
 
 from mathutils import Vector
 from bpy_extras.view3d_utils import location_3d_to_region_2d

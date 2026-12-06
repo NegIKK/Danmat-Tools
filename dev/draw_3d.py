@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from bpy_extras import view3d_utils
 from mathutils import Vector
 
-from .config_visual import Draw3DConfig, AXIS_COLORS
+from ..core.config_visual import Draw3DConfig, AXIS_COLORS
 
 
 @dataclass

@@ -1,167 +1,12 @@
-from multiprocessing import context
-import bpy
+"""Edit-mesh operators: Align, Symmetrize (axis flick gizmo), Custom Bridge, Smart Edge."""
+
 import bmesh
-import time
-# import mathutils
+import bpy
+from bpy.props import BoolProperty, EnumProperty
+from mathutils import Vector
 
-# from bpy_extras import view3d_utils
-from mathutils import Vector, Matrix
-
-from . import main_tools
-from .modules import bridge
-from . import dev_tools
-from . import screen_overlay
-from . import axis_pick
-from .dnmt_draw import meshview
-from .preferences import get_prefs
-
-from bpy.props import EnumProperty, BoolProperty
-
-class UV_OT_DebugTestA(bpy.types.Operator):
-    bl_idname = "uv.debug_test_a"
-    bl_label = "Select non-aligned Edges"
-    bl_description = "Description that shows in blender tooltips"
-    bl_options = {'UNDO'}
-
-    def execute(self, context):
-
-        return {'FINISHED'}
-
-# BOOL
-class OBJECT_OT_ToggleUtilsVisibility(bpy.types.Operator):
-    """Hide every utility (all levels) of the selected objects, or show their direct utilities.
-Shift - show every level"""
-    bl_label = "Toggle Utils"
-    bl_idname = "object.bool_hide"
-    bl_options = {'REGISTER', 'UNDO'}
-
-    show_all: BoolProperty(name="All Levels", description="Show nested utilities too (Shift)", default=False)  # type: ignore
-
-    def invoke(self, context, event):
-        self.show_all = event.shift
-        return self.execute(context)
-
-    def execute(self, context):
-        exclude_mirror = getattr(context.scene.danmat_tools_props, 'exclude_mirror', False)
-        objects = list(context.selected_objects) or ([context.active_object] if context.active_object else [])
-        main_tools.toggle_utilities(objects, exclude_mirror, self.show_all)
-        return {'FINISHED'}
-
-
-class OBJECT_OT_BoolSetChildren(bpy.types.Operator):
-    """Делает бъекты булевых операций дочерними главному, отправляет в отдельную коллекцию и скрывает"""
-    bl_label = "Contain and Hide"
-    bl_idname = "object.bool_set_children"
-    bl_options = {'UNDO'}
-   
-    def execute(self, context):
-        
-        obj = bpy.context.object
-        main_tools.show_utility_objects(obj)
-        main_tools.set_utility_as_child(obj)
-        main_tools.to_collection(obj)
-        main_tools.hide_utility_objects(obj)
-
-        return {'FINISHED'}
-    
-
-class OBJECT_OT_SelectUnusedUtility(bpy.types.Operator):
-    """Делает бъекты булевых операций дочерними главному, отправляет в отдельную коллекцию и скрывает"""
-    bl_label = "Select Unused Utility"
-    bl_idname = "object.select_unused_utility"
-    bl_options = {'UNDO'}
-
-    def execute(self, context):
-
-        main_tools.select_unused_children_utility()
-
-        return {'FINISHED'}
-
-
-class OBJECT_OT_DebugModifiers(bpy.types.Operator):
-    """Отладка: вывести информацию об объектах в модификаторах"""
-    bl_label = "Debug Modifiers"
-    bl_idname = "object.debug_modifiers"
-    bl_options = {'UNDO'}
-
-    def execute(self, context):
-        obj = bpy.context.object
-        if obj:
-            main_tools.debug_modifier_objects(obj)
-        return {'FINISHED'}
-
-#region Rename
-class OBJECT_OT_RenameSimple(bpy.types.Operator):
-    """Set suffixes. Active object - Lowpoly, Other Selected objects - Highpoly
-    ALT - rename and isolate renamed objects"""
-    bl_label = "Rename"
-    bl_idname = "object.rename_simple"
-    bl_options = {'UNDO'}
-   
-    def invoke(self, context, event):
-
-        active_object = bpy.context.active_object
-        objects = bpy.context.selected_objects
-
-        scene = bpy.context.scene
-
-        separator = getattr(scene.danmat_tools_props, 'digits_separator')
-        wire_after_rename = getattr(scene.danmat_tools_props, 'wire_after_rename')
-        hide_after_rename = getattr(scene.danmat_tools_props, 'hide_after_rename')
-        
-        if len(objects) <= 1:
-            self.report({'WARNING'}, "Nothing to rename")
-            
-            return {'CANCELLED'}
-        
-        main_tools.rename()
-        main_tools.swap_num_separator(objects, separator)
-
-        if wire_after_rename:
-            active_object.display_type = 'WIRE'
-
-        if hide_after_rename:
-            for obj in objects:
-                obj.hide_set(True)
-
-        # if getattr(scene.danmat_tools_props, 'use_alt_separator') == True:
-            
-
-        if event.alt:
-            main_tools.set_wire_mode()
-            bpy.ops.view3d.localview()
-
-        # if event.alt:
-
-        self.report({'INFO'}, "Bake Group Renamed")
-
-        return {'FINISHED'}
-
-#region BakeGroupSelect
-class OBJECT_OT_BakeGroupSelect(bpy.types.Operator):
-    """Select all objects in bake group
-    ALT - select and isolate objects"""
-    bl_label = "Select Bake Group"
-    bl_idname = "object.bake_group_select"
-    bl_options = {'UNDO'}
-   
-    def invoke(self, context, event):
-
-        active_object = bpy.context.active_object
-        objects = bpy.context.selected_objects
-        scene = bpy.context.scene
-
-        for obj in objects:
-            main_tools.select_bake_group(obj)
-
-        if event.alt:
-            bpy.ops.view3d.localview()
-
-        return {'FINISHED'}   
-
-#region ManageUtils
-from .manage_utils import VIEW3D_OT_OverlayManageUtils  # noqa: E402  (registered below)
-
+from ...libs import bridge, mesh_tools
+from ...libs.hud import axis_pick
 
 class MESH_OT_AlignGeo(bpy.types.Operator):
     """Align selected geometry to extreme bound along axis"""
@@ -191,7 +36,7 @@ class MESH_OT_AlignGeo(bpy.types.Operator):
         except ValueError:
             self.orientation_idx = 0
         self.space_name = self.orientations[self.orientation_idx]
-        self.mx = dev_tools.get_orientation_matrix(context, self.space_name)
+        self.mx = mesh_tools.get_orientation_matrix(context, self.space_name)
 
         self.pick = axis_pick.AxisPick(
             context, event, centre, self.mx, "Align", self._subtitle(), use_wheel=True
@@ -207,7 +52,7 @@ class MESH_OT_AlignGeo(bpy.types.Operator):
             step = 1 if event.type == 'WHEELUPMOUSE' else -1
             self.orientation_idx = (self.orientation_idx + step) % len(self.orientations)
             self.space_name = self.orientations[self.orientation_idx]
-            self.mx = dev_tools.get_orientation_matrix(context, self.space_name)
+            self.mx = mesh_tools.get_orientation_matrix(context, self.space_name)
             self.pick.set_matrix(context, self.mx, self._subtitle())
             context.area.tag_redraw()
             return {'RUNNING_MODAL'}
@@ -220,10 +65,10 @@ class MESH_OT_AlignGeo(bpy.types.Operator):
             return {'CANCELLED'}
         if result == axis_pick.APPLY:
             self.pick.finish()
-            _axis_idx, dir_sign, world_vec = dev_tools.get_selected_axis_data(
+            _axis_idx, dir_sign, world_vec = mesh_tools.get_selected_axis_data(
                 self.mx, self.pick.axis, self.pick.direction
             )
-            dev_tools.align_selected_geometry(context, world_vec)
+            mesh_tools.align_selected_geometry(context, world_vec)
             self.report({'INFO'}, f"Aligned to {self.space_name} {dir_sign:+d}{self.pick.axis}")
             return {'FINISHED'}
         return {'RUNNING_MODAL'}
@@ -273,7 +118,7 @@ class MESH_OT_Symmetrize(bpy.types.Operator):
 
     def invoke(self, context, event):
         obj = context.active_object
-        self.mx = dev_tools.get_orientation_matrix(context, orientation_name='LOCAL')
+        self.mx = mesh_tools.get_orientation_matrix(context, orientation_name='LOCAL')
         self.pick = axis_pick.AxisPick(
             context, event, obj.matrix_world.translation, self.mx, "Symmetrize", "Local  (flick toward the side to replace)"
         )
@@ -545,99 +390,18 @@ class MESH_OT_SmartEdge(bpy.types.Operator):
         return False
 
 
-class VIEW3D_OT_Focus(bpy.types.Operator):
-    """Deep Isolation mode / Step Back"""
-    bl_idname = "view3d.focus"
-    bl_label = "Focus / Unfocus"
-    bl_options = {'REGISTER', 'UNDO'}
-
-    # 1. Объявляем свойства оператора (появятся в нижнем левом окне)
-    exclude_modifiers: bpy.props.BoolProperty(
-        name="Hide Mirror & Array",
-        description="Hide Mirror and Array modifiers when entering Focus mode",
-        default=True
-    ) # type: ignore
-
-    # 2. Отрисовка интерфейса нижнего левого окна
-    def draw(self, context):
-        layout = self.layout
-        layout.use_property_split = True
-        layout.use_property_decorate = False
-
-        col = layout.column(align=True)
-        col.prop(self, "exclude_modifiers")
-
-    def execute(self, context):
-        view = context.space_data
-        if view.type != 'VIEW_3D':
-            self.report({'WARNING'}, "3D Viewport only")
-            return {'CANCELLED'}
-
-        props = context.scene.danmat_tools_props
-        history = props.focus_history
-
-        selected_objs = context.selected_objects
-        visible_objs = context.visible_objects
-
-        # 1. Шаг углубления в изоляцию объектов
-        if selected_objs and (not view.local_view or visible_objs != selected_objs):
-            if not view.local_view and history:
-                main_tools.clear_focus_history(history)
-            
-            # Передаем значение свойства self.exclude_modifiers из этого оператора
-            main_tools.focus_step(context, view, selected_objs, history, self.exclude_modifiers)
-
-        # 2. Шаг назад из изоляции объектов
-        elif view.local_view:
-            if history:
-                main_tools.unfocus_step(context, view, history)
-            else:
-                bpy.ops.view3d.localview(frame_selected=False)
-
-        return {'FINISHED'}
-
-
-class VIEW3D_OT_MainPieMenu(bpy.types.Operator):
-    bl_idname = "view3d.main_pie_menu"
-    bl_label = "Danmat Tools Pie Menu"
-    bl_description = "Description that shows in blender tooltips"
-    bl_options = {"REGISTER"}
-
-    @classmethod
-    def poll(cls, context):
-        if context.mode == 'OBJECT' and context.active_object:
-            return True
-        return False
-
-    def execute(self, context):
-        if context.mode != 'OBJECT':
-            self.report({'WARNING'}, "Object mode only")
-            return {'CANCELLED'}
-
-        bpy.ops.wm.call_menu_pie(name="VIEW3D_MT_main_pie_menu")
-        return {"FINISHED"}
-
-
 classes_to_register = [
-    # UV_OT_DebugTestA,
-    OBJECT_OT_ToggleUtilsVisibility,
-    OBJECT_OT_BoolSetChildren,
-    OBJECT_OT_DebugModifiers,
-    OBJECT_OT_RenameSimple,
-    OBJECT_OT_BakeGroupSelect,
-    VIEW3D_OT_OverlayManageUtils,
     MESH_OT_AlignGeo,
     MESH_OT_Symmetrize,
     MESH_OT_CustomBridge,
     MESH_OT_SmartEdge,
-    VIEW3D_OT_Focus,
-    VIEW3D_OT_MainPieMenu,
-    # VIEW3D_OT_ToggleFlippedFaces,
 ]
+
 
 def register():
     for cls in classes_to_register:
         bpy.utils.register_class(cls)
+
 
 def unregister():
     for cls in reversed(classes_to_register):

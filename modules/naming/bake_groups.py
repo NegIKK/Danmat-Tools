@@ -23,7 +23,8 @@ and are undone with Ctrl+Z.
 import bpy
 from mathutils import Vector
 
-from . import main_tools, screen_overlay
+from ...libs import main_tools
+from ...libs.hud import screen_overlay
 
 LP_MODES = ("NORMAL", "TRANSLUCENT", "WIRE", "HIDDEN")
 LP_LABELS = {"NORMAL": "Normal", "TRANSLUCENT": "Translucent", "WIRE": "Wire", "HIDDEN": "Hidden"}

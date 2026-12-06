@@ -2,13 +2,15 @@ import fnmatch
 
 import bpy
 
-from . import hud_glyphs
+from . import ADDON_ID
+
+from ..libs.hud import hud_glyphs
 from . import theme
-from . import utility_highlight as highlight_methods
+from ..modules.utilities import utility_highlight as highlight_methods
 
 
 def update_panel_category(self, context):
-    from . import panels
+    from ..ui import panels
 
     panels.apply_category(self.panel_category)
 
@@ -16,7 +18,7 @@ def update_panel_category(self, context):
 def get_prefs():
     """Add-on preferences, or None when the add-on is not enabled (tests)."""
     try:
-        return bpy.context.preferences.addons[__package__].preferences
+        return bpy.context.preferences.addons[ADDON_ID].preferences
     except Exception:
         return None
 
@@ -63,14 +65,14 @@ _FONT_ITEMS = []
 
 def _hud_font_items():
     # dynamic enum items must stay referenced from Python
-    from . import hud_assets
+    from ..libs.hud import hud_assets
 
     _FONT_ITEMS[:] = hud_assets.text_font_items()
     return _FONT_ITEMS
 
 
 class DNMTools_prefs(bpy.types.AddonPreferences):
-    bl_idname = __package__
+    bl_idname = ADDON_ID
 
     panel_category: bpy.props.StringProperty(
         name="N-Panel Category",

@@ -10,7 +10,7 @@ CATEGORY = "Tool"
 def category():
     """N-panel tab of the host add-on (DNMTools prefs), else the default."""
     try:
-        from ..panels import get_panel_category
+        from ...ui.panels import get_panel_category
 
         return get_panel_category()
     except Exception:
