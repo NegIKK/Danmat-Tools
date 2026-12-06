@@ -325,11 +325,9 @@ check(op._previews[("mirror_obj", base.name)].weights is None and op._previews[(
 check(base.modifiers.active == mirror, "manage: the row's modifier becomes active")
 op.modal(ctx, event("WHEELUPMOUSE", 500, 400, "PRESS"))
 check(len(op._previews) == 3, "manage: going back reuses the cache")
-modes = []
-for _ in range(3):
-    op.modal(ctx, event("V", 500, 400, "PRESS"))
-    modes.append(op._mode)
-check(modes == ["FACES", "WIRE", "SILHOUETTE"], f"manage: V cycles preview modes {modes}")
+mode = op._mode
+op.modal(ctx, event("V", 500, 400, "PRESS"))
+check(op._mode == mode and "V" not in [k for k, _v in op.hints()], "manage: V no longer in the modal (prefs only)")
 
 
 def key(kind, text="", ctrl=False, shift=False):

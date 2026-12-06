@@ -665,9 +665,8 @@ Shift on an existing Mirror: add the axis, or remove it when already on"""
                 space = mod.mirror_object.matrix_world if mod.mirror_object is not None else None
                 size = max(obj.dimensions) or 1.0
                 # bisect keeps the positive side and mirrors it to the negative one (Flip: the reverse)
-                flash.flash(flash.side_triangles(coords, tris, obj.matrix_world, idx,
-                                                 positive=bool(mod.use_bisect_flip_axis[idx]),
-                                                 space=space, lift=size * 1e-3))
+                flash.flash(flash.side_points(coords, obj.matrix_world, idx,
+                                              positive=bool(mod.use_bisect_flip_axis[idx]), space=space))
         except Exception as exc:          # a blink must never break the operator
             print("DNMTools flash:", exc)
 

@@ -178,9 +178,7 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         """(key, action) pairs for the shortcut grid; only what applies to the current row."""
         row = self.active_row
         pairs = [("Wheel", "navigate"), ("Alt+Wheel", "all levels"), ("Tab", "into"), ("Shift+Tab", "up"),
-                 ("LMB", "confirm"), ("Esc", "close"), ("R", "rename"),
-                 ("V", meshview.MODE_LABELS[self._mode]), ("F", "fill: " + patterns.PATTERN_LABELS[self._pattern]),
-                 ("H", "highlight: " + self._highlight.title())]
+                 ("LMB", "confirm"), ("Esc", "close"), ("R", "rename")]
         if row is not None and row.mod.type == 'BOOLEAN':
             pairs.append(("T", "solver: " + row.mod.solver.title()))
         pairs += [("X", "remove modifier"), ("Shift+X", "delete subtree"), ("P", "print offset")]
@@ -336,15 +334,6 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
             self._walk(context, -1 if event.type == 'WHEELUPMOUSE' else 1)
         elif event.type in {'WHEELUPMOUSE', 'WHEELDOWNMOUSE'} and not (event.ctrl or event.alt):
             self._set_index(context, self._active_index + (-1 if event.type == 'WHEELUPMOUSE' else 1))
-        elif event.type == 'V' and plain:
-            self._mode = meshview.next_mode(self._mode)
-            self._refresh()
-        elif event.type == 'F' and plain:
-            self._pattern = patterns.PATTERNS[(patterns.pattern_index(self._pattern) + 1) % len(patterns.PATTERNS)]
-            self._refresh()
-        elif event.type == 'H' and plain:
-            self._highlight = utility_highlight.next_method(self._highlight)
-            self._refresh()
         elif event.type == 'X' and not (event.ctrl or event.alt):
             if event.shift:
                 self._confirm = utility_tree.plan_delete(self.active_row)

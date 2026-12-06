@@ -20,7 +20,7 @@ def flash_mirrored_edit(obj, axis, positive):
         tris = np.array([[loop.vert.index for loop in tri] for tri in bm.calc_loop_triangles()], np.int32)
         size = float(np.linalg.norm(obj.dimensions)) or 1.0
         index = {'X': 0, 'Y': 1, 'Z': 2}[axis]
-        flash.flash(flash.side_triangles(coords, tris, obj.matrix_world, index, positive, lift=size * 1e-3))
+        flash.flash(flash.side_points(coords, obj.matrix_world, index, positive))
     except Exception as exc:          # a blink must never break the operator
         print("DNMTools flash:", exc)
 

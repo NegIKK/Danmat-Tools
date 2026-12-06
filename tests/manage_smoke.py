@@ -276,12 +276,10 @@ hl = utility_highlight.Highlight(utility_tree.rows(body)[0], dg)
 check(hl.preview is None, "highlight: none for a mirror (silhouette instead)")
 
 op, ctx, r = start(body)
-pat0 = op._pattern
+pat0, h0 = op._pattern, op._highlight
 op.modal(ctx, key("F"))
-check(op._pattern != pat0 and op._pattern in patterns.PATTERNS, "F: fill pattern cycles")
-h0 = op._highlight
 op.modal(ctx, key("H"))
-check(op._highlight != h0, "H: highlight method cycles")
+check(op._pattern == pat0 and op._highlight == h0 and not {"F", "H"} & {k for k, _v in op.hints()}, "F / H: prefs only, not in the modal")
 op.finish(ctx)
 
 # --- GPU: hatch / field on an offscreen ---------------------------------------------------------

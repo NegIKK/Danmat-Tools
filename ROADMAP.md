@@ -202,3 +202,9 @@ Agreed spec (grill 2026-12-06):
   - Panel solver menu cannot be set from Python on Blender 5.1 (group default Exact).
 - [x] Old panel node groups are rebuilt when a file is loaded (and for the open file when the add-on
   is enabled), not only when a new panel is made.
+
+## Task 7 (2026-12-06, pasted)
+- [x] V / F / H out of the Manage Utilities modal (preview mode, fill, highlight: prefs only).
+- [x] Prefs Highlight Offset (% of the object's size) lifts utility and bevel highlights (z-fighting).
+- [x] Mirror blink: vertices only (dots), not faces.
+- [x] Bevel modal: Enter / Space after typing a value apply the bevel (no extra press).

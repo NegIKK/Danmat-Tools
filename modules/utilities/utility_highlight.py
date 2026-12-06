@@ -96,7 +96,9 @@ class Highlight:
         preview = copy.copy(base)            # own arrays and GPU cache, the base stays intact
         preview._gpu = {}
         preview.weights = None
-        preview.coords = (coords + vertex_normals / length[:, None] * size * 5e-4).astype(np.float32)
+        from ...core.preferences import highlight_lift
+
+        preview.coords = (coords + vertex_normals / length[:, None] * highlight_lift(size)).astype(np.float32)
         preview.tris = tris
         preview.edges = unique[counts == 1].astype(np.int32)
         preview.wire_edges = None

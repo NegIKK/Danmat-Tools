@@ -300,9 +300,7 @@ class DNMTMODS_OT_bevel(bpy.types.Operator):
             return {"RUNNING_MODAL"}
         if kind in CONFIRM:
             if self.typed is not None:
-                self._commit_typed()
-                if kind != "LEFTMOUSE":
-                    return {"RUNNING_MODAL"}
+                self._commit_typed()          # Enter / Space after typing apply the bevel too
             return self._finish(context)
         if kind in CANCEL:
             if self.typed is not None and kind == "ESC":

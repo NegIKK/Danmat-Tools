@@ -15,6 +15,13 @@ def update_panel_category(self, context):
     panels.apply_category(self.panel_category)
 
 
+def highlight_lift(size):
+    """World distance highlighted faces are lifted by, for an object of ``size``."""
+    prefs = get_prefs()
+    percent = getattr(prefs, "highlight_offset", 0.2) if prefs is not None else 0.2
+    return max(size, 1e-6) * percent / 100.0
+
+
 def get_prefs():
     """Add-on preferences, or None when the add-on is not enabled (tests)."""
     try:
@@ -175,6 +182,13 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
         items=lambda self, context: _hud_font_items(),
     ) # type: ignore
 
+    highlight_offset: bpy.props.FloatProperty(
+        name="Highlight Offset",
+        description="How far highlighted faces (utilities, bevels) are lifted off the surface, "
+                    "% of the object's size. Raise it if the highlight flickers (z-fighting)",
+        default=0.2, min=0.0, soft_max=2.0, precision=3, subtype='PERCENTAGE',
+    ) # type: ignore
+
     hud_glyph_set: bpy.props.EnumProperty(
         name="HUD Glyphs",
         description="Nerd Font glyph set for the Manage Utilities tree (markers, proxy, print offset, hidden)",
@@ -241,7 +255,8 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
 
         box = layout.box()
         box.label(text="Preview")
-        pairs(box, ("utility_preview_mode", "utility_fill_pattern", "utility_highlight", "utility_fade_method"))
+        pairs(box, ("utility_preview_mode", "utility_fill_pattern", "utility_highlight", "utility_fade_method",
+                    "highlight_offset"))
         row = box.row(align=True)
         row.prop(self, "utility_fade")
         sub = row.row(align=True)

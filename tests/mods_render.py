@@ -213,13 +213,24 @@ def run():
     check(abs(bevel_data.find_mod(b, "dnmt_bevel_1").width - expected) < 1e-6, f"typed 2.5 -> {expected}")
     op.build_hud()
     check(any(r.typed == "2.5" for r in op.hud.rows), "HUD shows typed value")
-    op.modal(ctx, event("RET"))
-    check(op.typed is None and bevel_view.state["modal"] == "dnmt_bevel_1", "Enter commits typing, modal goes on")
+    op.modal(ctx, event("ESC"))
+    check(op.typed is None and bevel_view.state["modal"] == "dnmt_bevel_1", "Esc drops typing, modal goes on")
     result = op.modal(ctx, event("ESC"))
     check(result == {"CANCELLED"}, "Esc cancels")
     mod = bevel_data.find_mod(b, "dnmt_bevel_1")
     check(abs(mod.width - w0) < 1e-9 and mod.segments == 1 and not mod.harden_normals, "cancel restores every object")
     check(bevel_view.state["modal"] is None and not bevel_view.state["highlight"], "cancel clears view state")
+
+    # Enter / Space after typing apply the bevel at once
+    for confirm in ("RET", "SPACE"):
+        op = make_op(bevel_modal.DNMTMODS_OT_bevel)
+        op._start(ctx, event(x=800), "dnmt_bevel_1")
+        for key in ("ONE", "PERIOD", "FIVE"):
+            op.modal(ctx, event(key))
+        result = op.modal(ctx, event(confirm))
+        expected = 1.5 / pure.display_factor(unit.system, unit.length_unit, unit.scale_length)
+        check(result == {"FINISHED"} and abs(bevel_data.find_mod(b, "dnmt_bevel_1").width - expected) < 1e-6,
+              f"{confirm} after typing applies the bevel")
 
     # confirm remembers params for new bevels
     op = make_op(bevel_modal.DNMTMODS_OT_bevel)
