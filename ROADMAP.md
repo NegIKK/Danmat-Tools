@@ -242,3 +242,10 @@ add-on by a sync script, as dnmt_draw already is (Blender add-ons cannot share a
 4. View (small, can stay in Modeling): Focus + frame, pie menu. Folders: modules/view, ui.
 Optional 5. DNMT Print: Print Offset alone (Solidify clearance for printed fits), if printing users
 should not get the modeling tools.
+
+## Task 7 (2026-12-16, `Tasks/archive/2026-12-16/nodes.blend`): node modifiers
+- [x] 0.8.1 `DNMT Attach` (collection + 8 objects), `DNMT Instance` (shared with the proxies),
+  `DNMT Radial Array`. Source of truth: `assets/dnmt_nodes.blend`, edited by hand;
+  `modules/utilities/nodes.py` appends from it. One object of a multi-object modifier can be
+  removed in Manage Utilities without losing the others.
+- [ ] Distribute + Proximity: only reviewed, proposals in the task's RESULT.md.

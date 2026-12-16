@@ -81,22 +81,10 @@ NEEDS_PROXY = PROXY_TYPES - {'MESH'}                             # a Boolean tak
 
 def instance_node_group():
     """Replace the geometry with an object's evaluated geometry in its own space (the idea of
-    normalMagic's "Instance Object": Object Info in Original space, realized)."""
-    group, build = _new_group(INSTANCE_GROUP, 1)
-    _socket(group, "Geometry", 'INPUT', 'NodeSocketGeometry')
-    _socket(group, "Object", 'INPUT', 'NodeSocketObject')
-    _socket(group, "Geometry", 'OUTPUT', 'NodeSocketGeometry')
-    if not build:
-        return group
-    g = _Nodes(group)
-    gin = g.n('NodeGroupInput')
-    info = g.n('GeometryNodeObjectInfo', transform_space='ORIGINAL')
-    g.link(gin.outputs[1], info.inputs['Object'])
-    realize = g.n('GeometryNodeRealizeInstances')
-    g.link(info.outputs['Geometry'], realize.inputs[0])
-    gout = g.n('NodeGroupOutput')
-    g.link(realize.outputs[0], gout.inputs[0])
-    return group
+    normalMagic's "Instance Object"); the same group the user adds by hand (nodes.py)."""
+    from . import nodes
+
+    return nodes.node_group(INSTANCE_GROUP)
 
 
 def proxy_point_mesh():
@@ -583,7 +571,7 @@ def bool_objects(hosts, cutters, operation, proxy=False, solver='EXACT', depth=0
             parent_keep(cutter, hosts[0])
         for host in hosts:
             if not via_proxy and any(main_tools.modifier_objects(m) == {cutter} for m in host.modifiers
-                                     if m.type in {'BOOLEAN', 'NODES'}):
+                                     if m.type == 'BOOLEAN' or getattr(getattr(m, "node_group", None), "name", "").startswith(PANEL_GROUP)):
                 made['skipped'].append((host, cutter))      # already cut by it: no duplicate
                 continue
             used = cutter

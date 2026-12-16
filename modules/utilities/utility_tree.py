@@ -5,7 +5,8 @@ Geometry Nodes input ...), in modifier stack order; an object in two modifiers g
 A row's object can have utilities of its own: that is the next level of the tree.
 
 Removing:
-- ``remove_row`` (X): the modifier only; an object no longer used anywhere becomes a normal
+- ``remove_row`` (X): the modifier only (a node modifier with more objects, like DNMT Attach,
+  only lets go of this one); an object no longer used anywhere becomes a normal
   object again (shown, textured, no prefix, unparented keeping transform), a proxy is deleted.
 - ``plan_delete`` / ``apply_delete`` (Shift+X): the object with its whole subtree: its own
   utilities and proxies used by nothing else, every modifier in the file pointing at them,
@@ -76,6 +77,8 @@ def _pointer_props(mod, obj):
 def detach(host, mod, obj):
     """Stop ``mod`` using ``obj``: clear the pointer when the modifier works without it,
     else remove the modifier. Returns 'cleared' or 'removed'."""
+    if release(host, mod, obj):
+        return 'cleared'
     props = _pointer_props(mod, obj)
     if mod.type in OPTIONAL_OBJECT and props:
         for prop in props:
@@ -83,6 +86,38 @@ def detach(host, mod, obj):
         return 'cleared'
     _remove_modifier(host, mod)
     return 'removed'
+
+
+def keeps_working(host, mod, obj):
+    """A node modifier that goes on without ``obj``: it has other objects too (DNMT Attach), or
+    the object is optional (the center of DNMT Radial Array)."""
+    from . import nodes
+
+    if mod.type != 'NODES':
+        return False
+    return bool(main_tools.modifier_objects(mod) - {obj, host}) or nodes.is_group(mod, nodes.RADIAL)
+
+
+def release(host, mod, obj):
+    """Empty the Object slots holding ``obj`` and take it out of the modifier's collections.
+    False when the modifier has to be removed instead."""
+    from . import bools
+    from .detach import _gn_object_inputs, _set_gn
+
+    if not keeps_working(host, mod, obj):
+        return False
+    for identifier, value in _gn_object_inputs(mod):
+        if value is obj:
+            _set_gn(mod, identifier, None)
+    for value in main_tools.geonodes_input_values(mod):
+        if isinstance(value, bpy.types.Collection):
+            for collection in (value, *value.children_recursive):
+                if obj.name in collection.objects:
+                    collection.objects.unlink(obj)
+    if not obj.users_collection:
+        bools.link_like(obj, host)
+    host.update_tag()
+    return True
 
 
 def _remove_modifier(host, mod):
@@ -120,7 +155,8 @@ def remove_row(row):
     """Remove the row's modifier; returns what happened to the object:
     'kept' (used elsewhere), 'restored', 'deleted' (proxy)."""
     host, mod, obj = row
-    _remove_modifier(host, mod)
+    if not (main_tools.modifier_objects(mod) - {obj, host} and release(host, mod, obj)):
+        _remove_modifier(host, mod)
     if users(obj):
         return 'kept'
     if is_proxy(obj):
@@ -175,7 +211,7 @@ def plan_delete(row):
 def describe_plan(plan, limit=8):
     names = [o.name for o in plan['objects']]
     lines = [f"Delete {len(names)} object(s): " + ", ".join(names[:limit]) + (" ..." if len(names) > limit else "")]
-    removed = sum(1 for _h, m, _o in plan['detach'] if m.type not in OPTIONAL_OBJECT)
+    removed = sum(1 for h, m, o in plan['detach'] if m.type not in OPTIONAL_OBJECT and not keeps_working(h, m, o))
     cleared = len(plan['detach']) - removed
     lines.append(f"{removed} modifier(s) removed" + (f", {cleared} cleared" if cleared else ""))
     if plan['reparent']:

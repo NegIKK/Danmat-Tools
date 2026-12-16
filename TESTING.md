@@ -111,3 +111,10 @@ Tests: `tests/manage_smoke.py`. HUD can be rendered headless with `gpu.init()` (
 - [ ] Boolean rows: only orange contact faces, no lag while scrolling; Mirror rows: silhouette.
 - [ ] Lattice rows visible (silhouette + points, V Wire = grid).
 - [ ] Hints in columns, keys amber (Theme > HUD Text > Shortcut Key); Prefs > HUD Font: pick one.
+
+## DNMT Nodes (0.8.1)
+Tests: `tests/nodes_smoke.py`.
+- [ ] Object > DNMT Nodes and Add Modifier > DNMT Nodes are there.
+- [ ] Attach: several selected + active -> one modifier, parts wire and parented; F9: New Modifier / Make Utilities.
+- [ ] Radial Array alone and with a second object selected; Axes Of switches the axes.
+- [ ] Manage Utilities on an Attach host: X lets go of one part, the rest stays.
