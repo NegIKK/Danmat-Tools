@@ -260,6 +260,62 @@ add('RADIAL', [obj], obj)
 put(obj.modifiers[0], Merge_by_Distance=True)
 check(len(centers(obj, 1)) == 7, "radial: merged slices share the center and the edges")
 
+# the array of another object lives on the host
+reset()
+host, part = cube("Host", (1, 2, 0), (0, 0, 0.4)), cube("Part", (4, 2, 0), size=0.5)
+check(add('RADIAL', [host, part], host, array_selected=True) == {'FINISHED'}, "radial other: added to the host")
+mod = host.modifiers[0]
+expected = [tuple(host.location)] + ring(part.location, host.location, (0, 0, 1), full6)
+check(close(centers(host), expected), "radial other: host first, copies around its origin")
+check(part.parent is host and part.display_type == 'WIRE', "radial other: the part is a utility")
+third = cube("Third", (0, 0, 0))
+put(mod, Center_Object=third)
+check(close(centers(host), [tuple(host.location)] + ring(part.location, third.location, (0, 0, 1), full6)), "radial other: a third object as the center")
+utility_tree.remove_row(next(r for r in utility_tree.rows(host) if r.obj is part))
+check(len(host.modifiers) == 0, "radial other: X on the copied object removes the modifier")
+
+# set the array up on the part first, attach / cut later: no cycle, no new setup
+for use in ("attach", "bool", "proxy"):
+    reset()
+    host = cube("Host", (1, 2, 0), (0, 0.3, 0), size=4.0)
+    part = cube("Part", (3, 2, 0), (0, 0.3, 0.2), size=0.5)
+    add('RADIAL', [part, host], part)
+    mod = part.modifiers[0]
+    put(mod, Count=4, Axes_Of="Center Object")
+    was = centers(part)
+    if use == "attach":
+        add('ATTACH', [host, part], host)
+    else:
+        bools.bool_objects([host], [part], 'DIFFERENCE', proxy=use == "proxy")
+    bpy.context.view_layer.update()
+    center = nodes.input_value(mod, "Center Object")
+    check(center is not host and nodes.is_center(center) and center.parent is host, f"{use}: the host as center became its Empty")
+    check(close(centers(part), was) and nodes.input_value(mod, "Count") == 4, f"{use}: the array did not change")
+    n = len(centers(host, 1))
+    check(n == (40 if use == "attach" else 8 + 4 * 8), f"{use}: the host sees all copies ({n} vertices)")
+    host.location.x += 2
+    bpy.context.view_layer.update()
+    check(same_set(centers(part), [p + Vector((2, 0, 0)) for p in was]), f"{use}: moves with the host")
+    # the other order: used by the host already, then arrayed around it
+    part.modifiers.clear()
+    add('RADIAL', [part, host], part)
+    check(nodes.input_value(part.modifiers[0], "Center Object") is center, f"{use}: arrayed afterwards - the same Empty")
+
+reset()
+host, part, free = cube("Host"), cube("Part", (2, 0, 0)), cube("Free", (5, 0, 0))
+add('RADIAL', [part, free], part)
+add('ATTACH', [host, part], host)
+check(nodes.input_value(part.modifiers[0], "Center Object") is free, "a center that makes no cycle is left alone")
+add('RADIAL', [free, host], free)
+put(part.modifiers[0], Center_Object=host)
+put(free.modifiers[0], Center_Object=host)
+add('ATTACH', [host, free, part], host)
+center = nodes.input_value(part.modifiers[0], "Center Object")
+check(nodes.is_center(center) and nodes.input_value(free.modifiers[0], "Center Object") is center, "attach again repairs a center set by hand; one Empty per host")
+utility_tree.remove_row(utility_tree.rows(part)[0])
+check(center.name in bpy.data.objects, "manage: a shared Empty stays")
+check(utility_tree.remove_row(utility_tree.rows(free)[0]) == 'deleted' and not any(nodes.is_center(o) for o in bpy.data.objects), "manage: the last user takes the Empty with it")
+
 # a boolean by an object that is the array's center is not "already cut"
 reset()
 host, cutter = cube("Host", (1, 0, 0)), cube("Cutter")

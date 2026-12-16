@@ -95,7 +95,9 @@ def keeps_working(host, mod, obj):
 
     if mod.type != 'NODES':
         return False
-    return bool(main_tools.modifier_objects(mod) - {obj, host}) or nodes.is_group(mod, nodes.RADIAL)
+    if nodes.is_group(mod, nodes.RADIAL):
+        return not (nodes.input_value(mod, "Array Other Object") and nodes.input_value(mod, "Object") is obj)
+    return bool(main_tools.modifier_objects(mod) - {obj, host})
 
 
 def release(host, mod, obj):
@@ -153,13 +155,15 @@ def restore_object(obj, host=None):
 
 def remove_row(row):
     """Remove the row's modifier; returns what happened to the object:
-    'kept' (used elsewhere), 'restored', 'deleted' (proxy)."""
+    'kept' (used elsewhere), 'restored', 'deleted' (proxy, array center)."""
+    from . import nodes
+
     host, mod, obj = row
     if not (main_tools.modifier_objects(mod) - {obj, host} and release(host, mod, obj)):
         _remove_modifier(host, mod)
     if users(obj):
         return 'kept'
-    if is_proxy(obj):
+    if is_proxy(obj) or nodes.is_center(obj):
         delete_objects([obj])
         return 'deleted'
     restore_object(obj, host)
@@ -170,6 +174,8 @@ def remove_row(row):
 
 def plan_delete(row):
     """{'objects': [...], 'detach': [(host, mod, obj)], 'reparent': [(child, new parent)]}"""
+    from . import nodes
+
     doomed = []
 
     def visit(obj):
@@ -179,7 +185,7 @@ def plan_delete(row):
         for sub in rows(obj, skip={row.host, *doomed}):
             visit(sub.obj)
         for child in obj.children:
-            if is_proxy(child):
+            if is_proxy(child) or nodes.is_center(child):
                 visit(child)
 
     visit(row.obj)

@@ -117,4 +117,6 @@ Tests: `tests/nodes_smoke.py`.
 - [ ] Object > DNMT Nodes and Add Modifier > DNMT Nodes are there.
 - [ ] Attach: several selected + active -> one modifier, parts wire and parented; F9: New Modifier / Make Utilities.
 - [ ] Radial Array alone and with a second object selected; Axes Of switches the axes.
+- [ ] Array a part around a host, then Attach / Boolean it to that host: works at once, settings kept, Host_center Empty.
+- [ ] Radial Array, F9 > Array Selected Object: copies of the selected object on the active one.
 - [ ] Manage Utilities on an Attach host: X lets go of one part, the rest stays.

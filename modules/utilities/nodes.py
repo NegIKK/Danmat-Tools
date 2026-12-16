@@ -16,13 +16,15 @@ from ...libs import main_tools
 
 BLEND = pathlib.Path(__file__).resolve().parents[2] / "assets" / "dnmt_nodes.blend"
 ATTACH, INSTANCE, RADIAL = "DNMT Attach", "DNMT Instance", "DNMT Radial Array"
+CENTER_KEY = "dnmt_center"           # Empty standing in for an object as the center of an array
 HOST_TYPES = {'MESH', 'CURVE', 'FONT'}
 
 KINDS = [
     ('ATTACH', "Attach", "Join the selected objects to the active one without a boolean. "
                          "An existing Attach modifier gets them in its free slots", 'AUTOMERGE_ON', 0),
     ('INSTANCE', "Instance", "The active object shows the selected object's final geometry instead of its own", 'DUPLICATE', 1),
-    ('RADIAL', "Radial Array", "Copies of the active object around its origin, or around the selected object", 'MOD_ARRAY', 2),
+    ('RADIAL', "Radial Array", "Copies of the active object around its origin, or around the selected object. "
+                              "F9: copies of the selected object added to the active one", 'MOD_ARRAY', 2),
 ]
 GROUPS = {'ATTACH': ATTACH, 'INSTANCE': INSTANCE, 'RADIAL': RADIAL}
 
@@ -83,6 +85,78 @@ def attach_objects(host, objects, new_modifier=False):
     return used, [o for o in objects if o in there]
 
 
+def input_value(mod, name):
+    """Value of a Geometry Nodes modifier input by its interface name (None when missing)."""
+    for item in mod.node_group.interface.items_tree:
+        if getattr(item, "in_out", None) == 'INPUT' and item.name == name:
+            inputs = getattr(getattr(mod, "properties", None), "inputs", None)
+            return getattr(inputs, item.identifier).value if inputs is not None else mod.get(item.identifier)
+    return None
+
+
+# --- array centers without dependency cycles ---------------------------------------------------
+# Object Info makes a modifier wait for the whole geometry of its object, even when only the
+# transform is read. A part arrayed around its host and then attached to / cut from that host is
+# a cycle; an Empty at the host's origin gives the same center and axes without the geometry.
+
+def is_center(obj):
+    return bool(obj.get(CENTER_KEY))
+
+
+def _geometry_sources(obj):
+    """Objects whose geometry the modifiers of ``obj`` wait for."""
+    from .utility_tree import OPTIONAL_OBJECT
+
+    found = set()
+    for mod in getattr(obj, "modifiers", ()):
+        if mod.type not in OPTIONAL_OBJECT:          # those read only the transform
+            found |= main_tools.modifier_objects(mod)
+    found.discard(obj)
+    return found
+
+
+def _closure(obj):
+    """``obj`` and everything its geometry depends on."""
+    seen, todo = {obj}, [obj]
+    while todo:
+        for source in _geometry_sources(todo.pop()):
+            if source not in seen:
+                seen.add(source)
+                todo.append(source)
+    return seen
+
+
+def center_empty(host):
+    """The Empty at the origin of ``host`` (a child without own transform), made when missing."""
+    from . import bools
+
+    for child in host.children:
+        if is_center(child):
+            return child
+    empty = bpy.data.objects.new(f"{bools.base_name(host.name)}_center", None)
+    empty[CENTER_KEY] = True
+    empty.empty_display_type = 'ARROWS'
+    empty.empty_display_size = 0.1
+    bools.link_like(empty, host)
+    empty.parent = host
+    return empty
+
+
+def free_centers(host):
+    """Replace the array centers that depend on their own array, among everything ``host`` is
+    made of. All other settings stay. Returns the changed objects."""
+    changed = []
+    for obj in _closure(host):
+        for mod in getattr(obj, "modifiers", ()):
+            center = input_value(mod, "Center Object") if is_group(mod, RADIAL) else None
+            if center is not None and center is not obj and obj in _closure(center):
+                from .bools import set_gn_input
+                set_gn_input(mod, "Center Object", center_empty(center))
+                obj.update_tag()
+                changed.append(obj)
+    return changed
+
+
 class OBJECT_OT_dnmt_add_nodes(bpy.types.Operator):
     bl_idname = "object.dnmt_add_nodes"
     bl_label = "DNMT Nodes"
@@ -95,6 +169,9 @@ class OBJECT_OT_dnmt_add_nodes(bpy.types.Operator):
     as_utility: bpy.props.BoolProperty(
         name="Make Utilities", description="Attached objects: utility display, not rendered, parented to the active object",
         default=True)  # type: ignore
+    array_selected: bpy.props.BoolProperty(
+        name="Array Selected Object", description="Copies of the selected object are added to the active one, around "
+        "the active object's origin. Off: the active object is copied around the selected one", default=False)  # type: ignore
 
     @classmethod
     def poll(cls, context):
@@ -110,6 +187,10 @@ class OBJECT_OT_dnmt_add_nodes(bpy.types.Operator):
         if self.kind == 'ATTACH':
             layout.prop(self, "new_modifier")
             layout.prop(self, "as_utility")
+        elif self.kind == 'RADIAL':
+            layout.prop(self, "array_selected")
+            if self.array_selected:
+                layout.prop(self, "as_utility")
 
     def execute(self, context):
         from . import bools
@@ -128,6 +209,7 @@ class OBJECT_OT_dnmt_add_nodes(bpy.types.Operator):
                 if self.as_utility and obj not in known:
                     bools.apply_utility_display(obj)
                     bools.parent_keep(obj, host)
+            free_centers(host)
             note = f"Attached {len(others) - len(known)} object(s)"
             if known:
                 note += f"; {len(known)} attached already"
@@ -135,8 +217,17 @@ class OBJECT_OT_dnmt_add_nodes(bpy.types.Operator):
             return {'FINISHED'}
 
         mod = add_modifier(host, GROUPS[self.kind])
-        if others:
+        if others and self.kind == 'RADIAL' and self.array_selected:
+            if not (bools.set_gn_input(mod, "Array Other Object", True) and bools.set_gn_input(mod, "Object", others[0])):
+                host.modifiers.remove(mod)
+                self.report({'WARNING'}, f"This file has an older {RADIAL}: rename that node group and try again")
+                return {'CANCELLED'}
+            if self.as_utility:
+                bools.apply_utility_display(others[0])
+                bools.parent_keep(others[0], host)
+        elif others:
             bools.set_gn_input(mod, "Object" if self.kind == 'INSTANCE' else "Center Object", others[0])
+        free_centers(host)
         scale = host.matrix_world.to_scale()
         if self.kind == 'RADIAL' and max(scale) - min(scale) > 1e-4 * max(abs(v) for v in scale):
             self.report({'WARNING'}, "The object has a non-uniform scale: the circle is squashed until it is applied (Ctrl+A)")

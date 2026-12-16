@@ -555,6 +555,8 @@ class OBJECT_OT_dnmt_bool(bpy.types.Operator):
 def bool_objects(hosts, cutters, operation, proxy=False, solver='EXACT', depth=0.02, raise_=False, print_offset=None):
     """Add ``operation`` of every cutter to every host. Returns what was made:
     {'mods': [(host, mod)], 'proxies': [...], 'slices': [...]}."""
+    from . import nodes
+
     made = {'mods': [], 'proxies': [], 'slices': [], 'skipped': []}
     prefix = PREFIXES[operation]
     single_host = len(hosts) == 1
@@ -587,6 +589,8 @@ def bool_objects(hosts, cutters, operation, proxy=False, solver='EXACT', depth=0
             made['mods'].append((host, mod))
             if operation == 'SLICE':
                 made['slices'].append(make_slice(host, mod))
+    for host in (*hosts, *made['slices']):      # a cutter arrayed around its host: no dependency cycle
+        nodes.free_centers(host)
     return made
 
 

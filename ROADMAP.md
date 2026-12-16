@@ -248,4 +248,6 @@ should not get the modeling tools.
   `DNMT Radial Array`. Source of truth: `assets/dnmt_nodes.blend`, edited by hand;
   `modules/utilities/nodes.py` appends from it. One object of a multi-object modifier can be
   removed in Manage Utilities without losing the others.
+- [x] 0.8.2 Radial Array: Array Other Object (modifier on the host); a center that would make a
+  dependency cycle is replaced by an Empty at its origin (`nodes.free_centers`) on Attach / Boolean.
 - [ ] Distribute + Proximity: only reviewed, proposals in the task's RESULT.md.

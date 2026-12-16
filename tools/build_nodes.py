@@ -173,15 +173,31 @@ def build_instance(name):
 
 
 def build_radial(name):
-    t = Tree(name, "Copies around this object's origin or around another object")
+    t = Tree(name, "Copies of this object, or of another object added to it, around an origin")
     t.socket("Count", 'Int', default_value=6, min_value=1, max_value=10000)
     spread = t.socket("Spread", 'Menu', description="Full Circle: evenly over 360 degrees. Arc: first to last copy over Angle")
     t.socket("Angle", 'Float', default_value=math.pi / 2, subtype='ANGLE', description="Arc from the first to the last copy")
     centre = t.panel("Center")
-    t.socket("Center Object", 'Object', centre, description="Rotate around its origin. Empty: around this object's origin")
+    t.socket("Center Object", 'Object', centre, description="Rotate around its origin. Empty: around this object's origin. "
+                         "Not an object that itself uses this one (Attach, Boolean): take an Empty there")
     axis = t.socket("Axis", 'Menu', centre)
     axes_of = t.socket("Axes Of", 'Menu', centre, description="Whose local axes are used when Center Object is set")
     merge_panel(t)
+    source = t.panel("Source")
+    t.socket("Array Other Object", 'Bool', source, default_value=False,
+             description="Keep this object as it is and add the copies of Object to it")
+    t.socket("Object", 'Object', source, description="What is copied. Its own array is not needed: remove or disable it")
+
+    t.step("What is copied")
+    use_other = t.inputs(1140, 760, "Array Other Object")
+    this = t.inputs(1140, 660, "Geometry")
+    given = t.inputs(920, 500, "Object")
+    other = t.node('GeometryNodeObjectInfo', 1140, 560, "Other Object", transform_space='RELATIVE')
+    t.link(given.outputs["Object"], other.inputs['Object'])
+    copied = t.node('GeometryNodeSwitch', 1360, 700, "This or Other", input_type=GEOMETRY)
+    t.link(use_other.outputs["Array Other Object"], copied.inputs['Switch'])
+    t.link(this.outputs["Geometry"], copied.inputs['False'])
+    t.link(other.outputs['Geometry'], copied.inputs['True'])
 
     t.step("Center (no object: own origin, no rotation)")
     given = t.inputs(0, 240, "Center Object")
@@ -222,9 +238,9 @@ def build_radial(name):
     t.link(arc.outputs[0], step.inputs[2])
 
     t.step("Copies turned around the center")
-    given = t.inputs(1420, 400, "Geometry", "Count")
+    given = t.inputs(1620, 340, "Count")
     single = t.node('GeometryNodeGeometryToInstance', 1620, 460)
-    t.link(given.outputs["Geometry"], single.inputs[0])
+    t.link(copied.outputs[0], single.inputs[0])
     copies = t.node('GeometryNodeDuplicateElements', 1820, 460, domain='INSTANCE')
     t.link(single.outputs[0], copies.inputs['Geometry'])
     t.link(given.outputs["Count"], copies.inputs['Amount'])
@@ -244,9 +260,19 @@ def build_radial(name):
     real = t.node('GeometryNodeRealizeInstances', 2680, 460)
     t.link(turn.outputs[0], real.inputs['Geometry'])
 
+    t.step("Other Object: this one stays too")
+    use_other = t.inputs(2940, 760, "Array Other Object")
+    this = t.inputs(2940, 660, "Geometry")
+    keep = t.node('GeometryNodeSwitch', 3160, 700, "Nothing or This", input_type=GEOMETRY)
+    t.link(use_other.outputs["Array Other Object"], keep.inputs['Switch'])
+    t.link(this.outputs["Geometry"], keep.inputs['True'])
+    joined = t.node('GeometryNodeJoinGeometry', 3380, 460, "This + Copies")
+    t.link(real.outputs[0], joined.inputs[0])
+    t.link(keep.outputs[0], joined.inputs[0])                 # linked last = first
+
     t.step("Merge by Distance (optional)")
-    result = t.weld(real.outputs[0], 2940, 460)
-    t.finish(result, 3640, 460)
+    result = t.weld(joined.outputs[0], 3640, 460)
+    t.finish(result, 4340, 460)
     spread.default_value, axis.default_value, axes_of.default_value = "Full Circle", "Z", "This Object"
 
 
