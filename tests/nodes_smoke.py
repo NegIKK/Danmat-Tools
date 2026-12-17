@@ -292,8 +292,8 @@ for use in ("attach", "bool", "proxy"):
     else:
         bools.bool_objects([host], [part], 'DIFFERENCE', proxy=use == "proxy")
     bpy.context.view_layer.update()
-    center = nodes.input_value(mod, "Center Object")
-    check(center is not host and nodes.is_center(center) and center.parent is host, f"{use}: the host as center became its Empty")
+    check(nodes.input_value(mod, "Center Object") is None and nodes.followed_host(mod) is host, f"{use}: the array follows the host by drivers")
+    check(not any(o.type == 'EMPTY' for o in bpy.data.objects), f"{use}: no Empty")
     check(close(centers(part), was) and nodes.input_value(mod, "Count") == 4, f"{use}: the array did not change")
     n = len(centers(host, 1))
     check(n == (40 if use == "attach" else 8 + 4 * 8), f"{use}: the host sees all copies ({n} vertices)")
@@ -303,7 +303,7 @@ for use in ("attach", "bool", "proxy"):
     # the other order: used by the host already, then arrayed around it
     part.modifiers.clear()
     add('RADIAL', [part, host], host)
-    check(nodes.input_value(part.modifiers[0], "Center Object") is center, f"{use}: arrayed afterwards - the same Empty")
+    check(nodes.followed_host(part.modifiers[0]) is host and len(centers(part)) == 6, f"{use}: arrayed afterwards - follows the host at once")
 
 reset()
 host, part, free = cube("Host"), cube("Part", (2, 0, 0)), cube("Free", (5, 0, 0))
@@ -314,11 +314,11 @@ add('RADIAL', [free, host], host)
 put(part.modifiers[0], Center_Object=host)
 put(free.modifiers[0], Center_Object=host)
 add('ATTACH', [host, free, part], host)
-center = nodes.input_value(part.modifiers[0], "Center Object")
-check(nodes.is_center(center) and nodes.input_value(free.modifiers[0], "Center Object") is center, "attach again repairs a center set by hand; one Empty per host")
-utility_tree.remove_row(utility_tree.rows(part)[0])
-check(center.name in bpy.data.objects, "manage: a shared Empty stays")
-check(utility_tree.remove_row(utility_tree.rows(free)[0]) == 'deleted' and not any(nodes.is_center(o) for o in bpy.data.objects), "manage: the last user takes the Empty with it")
+check(nodes.followed_host(part.modifiers[0]) is host and nodes.followed_host(free.modifiers[0]) is host,
+      "attach again repairs a center set by hand")
+utility_tree.remove_row(next(r for r in utility_tree.rows(host) if r.obj is part))
+utility_tree._remove_modifier(part, part.modifiers[0])
+check(not part.animation_data.drivers, "removing the array removes its drivers")
 
 # a boolean by an object that is the array's center is not "already cut"
 reset()
@@ -337,19 +337,36 @@ check(all(len(centers(p)) == 6 for p in parts), "radial: every selected copied")
 cut = cube("Cut", (0, 1, 0), size=0.6)
 bools.bool_objects([host], [cut], 'DIFFERENCE')
 add('RADIAL', [host, cut], host)
-center = nodes.input_value(cut.modifiers[0], "Center Object")
-check(nodes.is_center(center) and center.parent is host, "radial: a cutter of the active gets the Empty at once")
+check(nodes.followed_host(cut.modifiers[0]) is host, "radial: a cutter of the active follows it at once")
 check(len(centers(cut)) == 6 and len(centers(host, 1)) > 8, "radial: works in the boolean")
 
-# the Empty deleted by hand: not a row, comes back on the next fix
-bpy.ops.object.select_all(action='DESELECT')
-center.select_set(True)
-bpy.ops.object.delete()
-check(center.name in bpy.data.objects and not center.users_scene, "deleted Empty: still held by the array")
-check(not any(r.obj is center for r in utility_tree.rows(cut)), "deleted Empty: not in the utility list")
-check(center not in main_tools.get_modifier_objects(cut), "deleted Empty: not a utility")
-add('RADIAL', [host, cut], host)
-check(center.users_scene and nodes.input_value(cut.modifiers[1], "Center Object") is center, "deleted Empty: back on the next array")
+put(cut.modifiers[0], Axes_Of="Center Object")
+host.rotation_euler = (0.4, 0.2, 0.7)
+host.location = (1, -2, 0.5)
+bpy.context.view_layer.update()
+axis = host.matrix_world.to_3x3() @ Vector((0, 0, 1))
+check(close(centers(cut), ring(cut.matrix_world.translation, host.location, axis, full6)), "radial: follows the host's turn and axes")
+
+# files of 0.8.2 - 0.9.0: an Empty center gives way to drivers
+empty = bpy.data.objects.new("Host_center", None)
+empty["dnmt_center"] = True
+scene.collection.objects.link(empty)
+empty.parent = host
+nodes.set_center(cut.modifiers[0], empty)
+was = centers(cut)
+nodes.drop_legacy_centers()
+check("Host_center" not in bpy.data.objects and nodes.followed_host(cut.modifiers[0]) is host, "old Empty center: replaced")
+check(close(centers(cut), was), "old Empty center: the array did not change")
+
+# a project with an older Radial Array: replaced, values kept by name
+reset()
+obj = cube("Obj", size=0.2)
+mod = nodes.add_modifier(obj, nodes.RADIAL)
+put(mod, Count=5)
+group = mod.node_group
+group.interface.remove(next(i for i in group.interface.items_tree if i.name == "Follow Host"))
+check(nodes.node_group(nodes.RADIAL) is not group and nodes.input_value(obj.modifiers[0], "Count") == 5, "older group: upgraded, Count kept")
+check(len([g for g in bpy.data.node_groups if g.name.startswith(nodes.RADIAL)]) == 1, "older group: removed")
 
 # --- instance to original ----------------------------------------------------------------------
 reset()
@@ -361,15 +378,19 @@ far = cube("Far", (0, 0, 9))
 mirror = src.modifiers.new("Mirror", 'MIRROR')
 mirror.mirror_object = far
 mirror.use_axis[0] = False          # a world-space utility gives another result elsewhere: only shared here
+twirl = nodes.add_modifier(src, nodes.RADIAL)
+put(twirl, Count=1)                 # around a world-space object: only the drivers are compared
+nodes.follow_host(twirl, far)
 user = cube("User", (0, 6, 1), (0.5, 0, 0))
 add('INSTANCE', [user, src], src)
 user.modifiers.new("After", 'TRIANGULATE')
 before = sorted(tuple(round(c, 4) for c in p) for p in centers(user, 1))
 made = nodes.instance_to_original(user)
 check(made is not None and len(made) == 1 and made[0] is not hole, "to original: the own cutter copied")
-check([m.type for m in user.modifiers] == ['BEVEL', 'BOOLEAN', 'MIRROR', 'TRIANGULATE'], "to original: modifiers in place of the instance")
+check([m.type for m in user.modifiers] == ['BEVEL', 'BOOLEAN', 'MIRROR', 'NODES', 'TRIANGULATE'], "to original: modifiers in place of the instance")
 check(user.modifiers[1].object is made[0] and made[0].parent is user, "to original: the copy cuts the copy, parented")
 check(user.modifiers[2].mirror_object is far, "to original: utilities from elsewhere are shared")
+check(nodes.followed_host(user.modifiers[3]) is far, "to original: Follow Host drivers copied")
 check(user.data is not src.data and len(user.data.vertices) == 8, "to original: an own copy of the mesh")
 after = sorted(tuple(round(c, 4) for c in p) for p in centers(user, 1))
 check(len(after) == len(before) and close(after, before, 1e-3), "to original: the same result")

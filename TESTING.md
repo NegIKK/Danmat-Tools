@@ -118,10 +118,10 @@ Tests: `tests/nodes_smoke.py`.
 - [ ] Pie: bottom box (booleans + Attach, nodes, detach), right-up Radial Array; Alt / Shift on the box's boolean buttons.
 - [ ] Attach: several selected + active -> one modifier, parts wire and parented; F9: New Modifier / Make Utilities.
 - [ ] Radial Array: one object - around itself; two or more - each selected around the active one; Axes Of switches the axes.
-- [ ] Radial Array on a cutter of the active: Host_center Empty at once, the cut follows.
+- [ ] Radial Array on a cutter of the active: no Empty, Host Center > Follow Host on, the cut follows the host when it moves / turns.
 - [ ] Array a part around a host, then Attach / Boolean it: works at once, settings kept.
 - [ ] F9 > Copies Join Active: copies of the selected objects on the active one.
-- [ ] Delete Host_center by hand: Manage Utilities still works (no row, no error); the next Radial / Attach brings it back.
+- [ ] A file of 0.8.2 - 0.9.0 with Host_center Empties: after opening they are gone, the arrays look the same.
 - [ ] Instance: select targets, the original last -> all show it in their own place.
 - [ ] Instance to Original on an instance and on a Shift-proxy: mesh + modifiers + cutter copies, looks the same.
 - [ ] Manage Utilities on an Attach host: X lets go of one part, the rest stays.

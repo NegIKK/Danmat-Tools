@@ -261,5 +261,8 @@ should not get the modeling tools.
 - [x] Instance to Original: mesh + modifiers in place + copies of the original's own utilities.
 - [x] N-panel Booleans / Nodes; pie: bottom box of buttons, Radial Array right-up.
   The user will say later how the bottom box should be formed.
-- [x] An Empty center deleted by hand: not listed / not a utility any more (was an error on select),
-  relinked on the next fix.
+- [x] An object deleted by hand while a modifier still holds it: not listed / not a utility
+  (was an error on select).
+- [x] 0.9.1 No Empty centers: a cycle-making center becomes Follow Host (Host Location / Rotation
+  driven by the host's world transform, read in this object's space via Self Object). Older
+  Radial groups in a project are replaced (values kept by name); old Empties replaced on load.

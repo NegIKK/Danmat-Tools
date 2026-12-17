@@ -179,9 +179,15 @@ def build_radial(name):
     t.socket("Angle", 'Float', default_value=math.pi / 2, subtype='ANGLE', description="Arc from the first to the last copy")
     centre = t.panel("Center")
     t.socket("Center Object", 'Object', centre, description="Rotate around its origin. Empty: around this object's origin. "
-                         "Not an object that itself uses this one (Attach, Boolean): take an Empty there")
+                         "Not an object that itself uses this one (Attach, Boolean): the add-on sets Host Center instead")
     axis = t.socket("Axis", 'Menu', centre)
     axes_of = t.socket("Axes Of", 'Menu', centre, description="Whose local axes are used when Center Object is set")
+    host = t.panel("Host Center", closed=True)
+    t.socket("Follow Host", 'Bool', host, default_value=False,
+             description="Set by the add-on: the center is the origin of the object this one is attached to / cuts, "
+                         "given by drivers (that object cannot be the Center Object: dependency cycle)")
+    t.socket("Host Location", 'Vector', host, subtype='TRANSLATION', description="World location (driven)")
+    t.socket("Host Rotation", 'Vector', host, subtype='EULER', description="World rotation (driven)")
     merge_panel(t)
     source = t.panel("Source")
     t.socket("Array Other Object", 'Bool', source, default_value=False,
@@ -201,8 +207,34 @@ def build_radial(name):
 
     t.step("Center (no object: own origin, no rotation)")
     given = t.inputs(0, 240, "Center Object")
-    info = t.node('GeometryNodeObjectInfo', 220, 300, "Center Object", transform_space='RELATIVE')
-    t.link(given.outputs["Center Object"], info.inputs['Object'])
+    object_info = t.node('GeometryNodeObjectInfo', 220, 300, "Center Object", transform_space='RELATIVE')
+    t.link(given.outputs["Center Object"], object_info.inputs['Object'])
+
+    t.step("Host Center: driven world transform, in this object's space")
+    driven = t.inputs(-760, 1120, "Host Location", "Host Rotation")
+    world = t.node('FunctionNodeCombineTransform', -520, 1120, "Host in World")
+    t.link(driven.outputs["Host Location"], world.inputs['Translation'])
+    t.link(driven.outputs["Host Rotation"], world.inputs['Rotation'])
+    me = t.node('GeometryNodeSelfObject', -760, 920)
+    mine = t.node('GeometryNodeObjectInfo', -520, 920, "This Object", transform_space='ORIGINAL')
+    t.link(me.outputs[0], mine.inputs['Object'])
+    inverse = t.node('FunctionNodeInvertMatrix', -300, 920, "World to This")
+    t.link(mine.outputs['Transform'], inverse.inputs[0])
+    relative = t.node('FunctionNodeMatrixMultiply', -80, 1040, "Host in This")
+    t.link(inverse.outputs[0], relative.inputs[0])
+    t.link(world.outputs[0], relative.inputs[1])
+    split = t.node('FunctionNodeSeparateTransform', 140, 1040)
+    t.link(relative.outputs[0], split.inputs[0])
+
+    t.step("Object or Host Center")
+    follow = t.inputs(440, 620, "Follow Host")
+    loc = t.node('GeometryNodeSwitch', 700, 620, "Location", input_type=VECTOR)
+    rot = t.node('GeometryNodeSwitch', 700, 420, "Rotation", input_type='ROTATION')
+    for switch, a, b in ((loc, 'Location', 'Translation'), (rot, 'Rotation', 'Rotation')):
+        t.link(follow.outputs["Follow Host"], switch.inputs['Switch'])
+        t.link(object_info.outputs[a], switch.inputs['False'])
+        t.link(split.outputs[b], switch.inputs['True'])
+    info = {'Location': loc.outputs[0], 'Rotation': rot.outputs[0]}
 
     t.step("Rotation axis")
     given = t.inputs(480, -120, "Axis")
@@ -212,7 +244,7 @@ def build_radial(name):
     t.link(given.outputs["Axis"], pick.inputs[0])
     turned = t.node('FunctionNodeRotateVector', 920, 40, "Center's Axis")
     t.link(pick.outputs[0], turned.inputs['Vector'])
-    t.link(info.outputs['Rotation'], turned.inputs['Rotation'])
+    t.link(info['Rotation'], turned.inputs['Rotation'])
     whose = t.inputs(920, -160, "Axes Of")
     axis_out = t.menu(1140, 40, VECTOR, ("This Object", "Center Object"), "Axes Of")
     t.link(whose.outputs["Axes Of"], axis_out.inputs[0])
@@ -251,7 +283,7 @@ def build_radial(name):
     t.link(axis_out.outputs[0], rotation.inputs['Axis'])
     t.link(angle.outputs[0], rotation.inputs['Angle'])
     pivot = t.node('NodeReroute', 2380, 235, "Center")
-    t.link(info.outputs['Location'], pivot.inputs[0])
+    t.link(info['Location'], pivot.inputs[0])
     turn = t.node('GeometryNodeRotateInstances', 2480, 460)
     turn.inputs['Local Space'].default_value = False
     t.link(copies.outputs['Geometry'], turn.inputs['Instances'])

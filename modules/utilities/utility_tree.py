@@ -123,7 +123,10 @@ def release(host, mod, obj):
 
 
 def _remove_modifier(host, mod):
+    from .nodes import drop_drivers
+
     group = getattr(mod, "node_group", None) if mod.type == 'NODES' else None
+    drop_drivers(host, mod)
     host.modifiers.remove(mod)
     _drop_group(group)
 

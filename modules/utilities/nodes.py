@@ -21,7 +21,6 @@ from ...libs import main_tools
 
 BLEND = pathlib.Path(__file__).resolve().parents[2] / "assets" / "dnmt_nodes.blend"
 ATTACH, INSTANCE, RADIAL = "DNMT Attach", "DNMT Instance", "DNMT Radial Array"
-CENTER_KEY = "dnmt_center"           # Empty standing in for an object as the center of an array
 HOST_TYPES = {'MESH', 'CURVE', 'FONT'}
 
 KINDS = [
@@ -35,20 +34,54 @@ KINDS = [
 GROUPS = {'ATTACH': ATTACH, 'INSTANCE': INSTANCE, 'RADIAL': RADIAL}
 
 
+REQUIRED = {RADIAL: ("Array Other Object", "Follow Host")}   # inputs an older copy in a project lacks
+
+
+def _input_names(group):
+    return {i.name for i in group.interface.items_tree if getattr(i, "in_out", None) == 'INPUT'}
+
+
+def _append(name):
+    with bpy.data.libraries.load(str(BLEND), link=False) as (source, target):
+        if name not in source.node_groups:
+            raise RuntimeError(f"{name} is missing in {BLEND.name}")
+        target.node_groups = [name]
+    group = target.node_groups[0]
+    if group.asset_data is not None:
+        group.asset_clear()             # an asset of the library, not of every project
+    group.use_fake_user = False
+    return group
+
+
 def node_group(name):
-    """The group of this file, appended from the add-on's .blend when missing."""
+    """The group of this file, appended from the add-on's .blend when missing. A copy older than
+    the add-on (without inputs it needs) is replaced, the modifiers keep their values by name."""
     group = bpy.data.node_groups.get(name)
     if group is None or group.bl_idname != 'GeometryNodeTree':
-        with bpy.data.libraries.load(str(BLEND), link=False) as (source, target):
-            if name not in source.node_groups:
-                raise RuntimeError(f"{name} is missing in {BLEND.name}")
-            target.node_groups = [name]
-        group = target.node_groups[0]
-        if group.asset_data is not None:
-            group.asset_clear()             # an asset of the library, not of every project
-        group.use_fake_user = False
+        group = _append(name)
+    elif not set(REQUIRED.get(name, ())) <= _input_names(group):
+        group = _upgrade(group)
     group.is_modifier = True                # older files: the group could not be picked in a modifier
     return group
+
+
+def _upgrade(old):
+    name = old.name
+    users = [(obj, mod) for obj in bpy.data.objects for mod in getattr(obj, "modifiers", ())
+             if mod.type == 'NODES' and mod.node_group is old]
+    kept = [(obj, mod.name, {n: input_value(mod, n) for n in _input_names(old)}) for obj, mod in users]
+    old.name = name + " (old)"
+    new = _append(name)
+    new.name = name
+    for obj, mod_name, values in kept:
+        mod = obj.modifiers[mod_name]
+        mod.node_group = new
+        for key, value in values.items():
+            if key in _input_names(new) and key != "Geometry" and value is not None:
+                set_input(mod, key, value)
+    if old.users == 0:
+        bpy.data.node_groups.remove(old)
+    return new
 
 
 def object_slots(mod):
@@ -96,17 +129,86 @@ def input_value(mod, name):
     for item in mod.node_group.interface.items_tree:
         if getattr(item, "in_out", None) == 'INPUT' and item.name == name:
             inputs = getattr(getattr(mod, "properties", None), "inputs", None)
-            return getattr(inputs, item.identifier).value if inputs is not None else mod.get(item.identifier)
+            return getattr(getattr(inputs, item.identifier), "value", None) if inputs is not None else mod.get(item.identifier)
     return None
 
 
 # --- array centers without dependency cycles ---------------------------------------------------
 # Object Info makes a modifier wait for the whole geometry of its object, even when only the
 # transform is read. A part arrayed around its host and then attached to / cut from that host is
-# a cycle; an Empty at the host's origin gives the same center and axes without the geometry.
+# a cycle. Then the array follows the host by drivers (they read only the transform): Center
+# Object is cleared, Follow Host is on, Host Location / Host Rotation are driven by the host.
+
+LEGACY_CENTER_KEY = "dnmt_center"     # 0.8.2 - 0.9.0: an Empty stood in for the host
+
 
 def is_center(obj):
-    return bool(obj.get(CENTER_KEY))
+    """An Empty of an older version standing in for a host (replaced by drivers when met)."""
+    return bool(obj.get(LEGACY_CENTER_KEY))
+
+
+def _input_path(mod, name):
+    for item in mod.node_group.interface.items_tree:
+        if getattr(item, "in_out", None) == 'INPUT' and item.name == name:
+            if getattr(getattr(mod, "properties", None), "inputs", None) is not None:
+                return f'modifiers["{mod.name}"].properties.inputs.{item.identifier}.value'
+            return f'modifiers["{mod.name}"]["{item.identifier}"]'
+    return None
+
+
+DRIVEN = (("Host Location", ('LOC_X', 'LOC_Y', 'LOC_Z')), ("Host Rotation", ('ROT_X', 'ROT_Y', 'ROT_Z')))
+
+
+def drop_drivers(obj, mod):
+    """Remove the drivers of ``mod``'s inputs."""
+    anim = obj.animation_data
+    if anim is None:
+        return
+    prefix = f'modifiers["{mod.name}"]'
+    for curve in [c for c in anim.drivers if c.data_path.startswith(prefix)]:
+        anim.drivers.remove(curve)
+
+
+def followed_host(mod):
+    """The object a Follow Host array is driven by (None when not following)."""
+    obj = mod.id_data
+    path = _input_path(mod, "Host Location") if is_group(mod, RADIAL) else None
+    if path is None or not input_value(mod, "Follow Host") or obj.animation_data is None:
+        return None
+    for curve in obj.animation_data.drivers:
+        if curve.data_path == path and curve.driver.variables:
+            return curve.driver.variables[0].targets[0].id
+    return None
+
+
+def follow_host(mod, host):
+    """The array of ``mod`` turns around ``host``'s origin and axes without reading its geometry."""
+    obj = mod.id_data
+    drop_drivers(obj, mod)
+    set_input(mod, "Center Object", None)
+    set_input(mod, "Follow Host", True)
+    for name, kinds in DRIVEN:
+        path = _input_path(mod, name)
+        for index, kind in enumerate(kinds):
+            driver = obj.driver_add(path, index).driver
+            driver.type = 'AVERAGE'              # one variable, no Python expression
+            var = driver.variables.new()
+            var.name = kind.lower()
+            var.type = 'TRANSFORMS'
+            target = var.targets[0]
+            target.id = host
+            target.transform_type = kind
+            target.transform_space = 'WORLD_SPACE'
+            target.rotation_mode = 'XYZ'
+    obj.update_tag()
+
+
+def set_center(mod, center):
+    """An ordinary Center Object (or none): no drivers."""
+    if input_value(mod, "Follow Host"):
+        drop_drivers(mod.id_data, mod)
+        set_input(mod, "Follow Host", False)
+    set_input(mod, "Center Object", center)
 
 
 def _geometry_sources(obj):
@@ -132,37 +234,60 @@ def _closure(obj):
     return seen
 
 
-def center_empty(host):
-    """The Empty at the origin of ``host`` (a child without own transform), made when missing."""
-    from . import bools
-
-    for child in host.children:
-        if is_center(child):
-            if not child.users_collection:      # deleted by hand while an array still used it
-                bools.link_like(child, host)
-            return child
-    empty = bpy.data.objects.new(f"{bools.base_name(host.name)}_center", None)
-    empty[CENTER_KEY] = True
-    empty.empty_display_type = 'ARROWS'
-    empty.empty_display_size = 0.1
-    bools.link_like(empty, host)
-    empty.parent = host
-    return empty
-
-
 def free_centers(host):
-    """Replace the array centers that depend on their own array, among everything ``host`` is
-    made of. All other settings stay. Returns the changed objects."""
-    changed = []
+    """Arrays among everything ``host`` is made of whose center depends on them: they follow the
+    center by drivers instead. An Empty of an older version gives way to its host. All other
+    settings stay. Returns the changed objects."""
+    changed, legacy = [], []
     for obj in _closure(host):
-        for mod in getattr(obj, "modifiers", ()):
-            center = input_value(mod, "Center Object") if is_group(mod, RADIAL) else None
-            if center is not None and center is not obj and obj in _closure(center):
-                from .bools import set_gn_input
-                set_gn_input(mod, "Center Object", center_empty(center))
-                obj.update_tag()
+        for mod in list(getattr(obj, "modifiers", ())):
+            if not is_group(mod, RADIAL):
+                continue
+            center = input_value(mod, "Center Object")
+            if center is not None and is_center(center) and center.parent is not None:
+                mod = _upgraded(obj, mod)
+                follow_host(mod, center.parent)
+                legacy.append(center)
                 changed.append(obj)
+            elif center is not None and center is not obj and obj in _closure(center):
+                mod = _upgraded(obj, mod)
+                follow_host(mod, center)
+                changed.append(obj)
+    for empty in set(legacy):
+        _drop_legacy(empty)
     return changed
+
+
+def _upgraded(obj, mod):
+    name = mod.name
+    node_group(RADIAL)                      # an older group without Follow Host is replaced
+    return obj.modifiers[name]
+
+
+def _drop_legacy(empty):
+    from .utility_tree import users
+
+    if not users(empty):
+        bpy.data.objects.remove(empty, do_unlink=True)
+
+
+def drop_legacy_centers():
+    """Files of 0.8.2 - 0.9.0: every array around an Empty center follows the Empty's host."""
+    for name in [o.name for o in bpy.data.objects if is_center(o)]:
+        empty = bpy.data.objects.get(name)
+        if empty is None:
+            continue
+        for user, _mod in _users_of(empty):
+            free_centers(user)
+        empty = bpy.data.objects.get(name)
+        if empty is not None:
+            _drop_legacy(empty)
+
+
+def _users_of(obj):
+    from .utility_tree import users
+
+    return users(obj)
 
 
 class OBJECT_OT_dnmt_add_nodes(bpy.types.Operator):
@@ -280,8 +405,8 @@ class OBJECT_OT_dnmt_add_nodes(bpy.types.Operator):
             self._scale_note([active])
             return {'FINISHED'}
         for part in parts:                              # every part around the active object
-            set_input(add_modifier(part, RADIAL), "Center Object", active)
-        for obj in (active, *parts):                    # a part the active one is made of: its Empty
+            set_center(add_modifier(part, RADIAL), active)
+        for obj in (active, *parts):                    # a part the active one is made of: drivers
             free_centers(obj)
         self._scale_note(parts)
         return {'FINISHED'}
@@ -345,6 +470,12 @@ def _remap(obj, mapping):
             for identifier, value in _gn_object_inputs(mod):
                 if value in mapping:
                     _set_gn(mod, identifier, mapping[value])
+    if obj.animation_data is not None:                  # Follow Host drivers came with copy()
+        for curve in obj.animation_data.drivers:
+            for var in curve.driver.variables:
+                for target in var.targets:
+                    if target.id in mapping:
+                        target.id = mapping[target.id]
 
 
 def _copy_modifiers(source, target, index):
@@ -358,6 +489,7 @@ def _copy_modifiers(source, target, index):
         names += [m.name for m in target.modifiers if m.name not in before]
     for k, name in enumerate(names):
         target.modifiers.move(target.modifiers.find(name), index + k)
+    return list(zip(source.modifiers, names))
 
 
 def instance_to_original(obj, linked=False):
@@ -383,7 +515,7 @@ def instance_to_original(obj, linked=False):
         if slot.link == 'OBJECT':
             own.link = 'OBJECT'
             own.material = slot.material
-    _copy_modifiers(source, obj, index)
+    pairs = _copy_modifiers(source, obj, index)
 
     utilities = _own_utilities(source)
     mapping = {source: obj}
@@ -400,6 +532,10 @@ def instance_to_original(obj, linked=False):
         copy.matrix_parent_inverse = inverse
         _remap(copy, mapping)
     _remap(obj, mapping)
+    for mod_of_source, name in pairs:                  # drivers do not come with the modifiers
+        host = followed_host(mod_of_source)
+        if host is not None:
+            follow_host(obj.modifiers[name], mapping.get(host, host))
     obj.update_tag()
     return [mapping[u] for u in utilities]
 
@@ -448,14 +584,27 @@ def menu_item(self, context):
     self.layout.menu(OBJECT_MT_dnmt_nodes.bl_idname, icon='GEOMETRY_NODES')
 
 
+@bpy.app.handlers.persistent
+def _on_load(*_args):
+    try:
+        drop_legacy_centers()
+    except Exception as exc:
+        print("DNMTools array centers:", exc)
+
+
 def register():
     for cls in classes:
         bpy.utils.register_class(cls)
+    bpy.app.handlers.load_post.append(_on_load)
+    # the file open while the add-on is enabled (bpy.data is not writable during register)
+    bpy.app.timers.register(lambda: _on_load() or None, first_interval=0.1)
     for name in MENUS:
         getattr(bpy.types, name).append(menu_item)
 
 
 def unregister():
+    if _on_load in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.remove(_on_load)
     for name in MENUS:
         getattr(bpy.types, name).remove(menu_item)
     for cls in reversed(classes):
