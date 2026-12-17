@@ -270,3 +270,24 @@ should not get the modeling tools.
   attaches is converted to a Radial Cutter automatically (report says so), X in Manage Utilities
   converts back. Slice / Panel refused for now (later: Slice = Difference + a host copy with
   Intersect, Panel = the panel node with the copies as input). No migration of 0.8.2 - 0.9.1 test files.
+
+## Task 9 (2026-12-17, grill): DNMT Distribute — spec, not started
+Replaces the user's "Distribute + Proximity Size" for new work (the old node is left alone).
+- Purpose: cutters and decor equally. Realize toggle (mesh for booleans / instances). Copies below
+  Cull Below (default 1% of Max Size) are removed before Realize.
+- Grid: Square / Diagonal / Hexagonal as one grid (type = row step + row shift). Fill: Count
+  (X / Y Count) or Size (width / height, count computed). One row per step on each axis, hex too.
+  Centered on the pivot with a copy always at the pivot (even count: extra row to +X / +Y);
+  Anchor: Corner keeps the old placement.
+- Shape: Flat / Cylinder (the flat grid wrapped around an axis, any grid type) / Disc (rings,
+  equal spacing). Around the circle no seam: count rounded, step adjusted. Cylinder axis: local
+  X / Y / Z or an axis object (warn: the host it cuts = cycle). Own axis block, not shared with
+  the radial nodes.
+- Falloff: None / Axis (local axis, Start / End in metres: 0 at Start, Max Size at End) /
+  Object (edge of Proximity Object: 0 outside and on the edge, growing inside to Max Size over
+  Fade; closed mesh or curve) + Invert. Min / Max Size, Freeze Z kept. Proximity Object = the
+  host it cuts: warn (cycle).
+- Structure: subgroups Grid -> Shape -> Falloff -> Place; Merge by Distance as in the other
+  nodes (no "Megre", one Distance).
+- Add-on: Nodes -> Distribute; modifier on the active, the other selected object becomes the
+  Proximity Object (utility, wire).
