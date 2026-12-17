@@ -334,3 +334,9 @@ Replaces the user's "Distribute + Proximity Size" for new work (the old node is 
   reach old projects. N-panel > Nodes > Update DNMT Nodes: the public groups are appended anew,
   modifiers are switched through RNA (so 5.0 / 5.1 create the new inputs), settings restored by input
   name, the old groups and their old inner groups removed.
+
+## 0.9.10 (2026-12-17): Bisect speed
+- The wedge prism was open at the bottom (Extrude Mesh leaves no bottom face): only Exact (Hole
+  Tolerant) could use it. Now closed (flipped fill + extrude, welded), and the cut runs with the
+  Manifold solver; Exact is evaluated only when Manifold gives nothing for a non-empty input (open
+  or non-manifold mesh). Test object (bevel + subsurf, 6 copies): 42 ms -> 5 ms.
