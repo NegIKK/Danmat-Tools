@@ -910,14 +910,15 @@ def build_dist_shape(name):
     drop = t.node('GeometryNodeDeleteGeometry', 3300, 600, "Disc: past the ring", domain='POINT')
     t.link(points.outputs["Points"], drop.inputs['Geometry'])
     t.link(drop_it, drop.inputs['Selection'])
-    place = t.node('GeometryNodeSetPosition', 3500, 600)
-    t.link(drop.outputs[0], place.inputs['Geometry'])
-    t.link(where, place.inputs['Position'])
-    store = t.node('GeometryNodeStoreNamedAttribute', 3700, 600, "Copy Rotation", data_type='FLOAT_VECTOR', domain='POINT')
+    store = t.node('GeometryNodeStoreNamedAttribute', 3500, 600, "Copy Rotation (before the move: it reads the grid "
+                   "position)", data_type='FLOAT_VECTOR', domain='POINT')
     store.inputs['Name'].default_value = "dnmt_euler"
-    t.link(place.outputs[0], store.inputs['Geometry'])
+    t.link(drop.outputs[0], store.inputs['Geometry'])
     t.link(turn, store.inputs['Value'])
-    t.finish(store.outputs[0], 3940, 600, internal=True)
+    place = t.node('GeometryNodeSetPosition', 3750, 600)
+    t.link(store.outputs[0], place.inputs['Geometry'])
+    t.link(where, place.inputs['Position'])
+    t.finish(place.outputs[0], 3940, 600, internal=True)
 
 
 def build_dist_falloff(name):

@@ -537,6 +537,31 @@ put(dist, Freeze_Z=True)
 check(sizes(item) == [0.2, 0.2, 0.2, 0.2], "distribute: Freeze Z")
 
 reset()
+arrow = bpy.data.meshes.new("Arrow")
+arrow.from_pydata([(0, 0, 0), (0.1, 0, 0), (0, 0, 0.3)], [], [(0, 1, 2)])     # origin, +X tip, +Z tip
+pin = bpy.data.objects.new("Pin", arrow)
+scene.collection.objects.link(pin)
+bpy.context.view_layer.update()
+add('DISTRIBUTE', [pin], pin)
+put(pin.modifiers[0], Shape="Cylinder", Radius=1.0, Y_Count=2)
+
+
+def frames(obj):
+    obj.update_tag()
+    bpy.context.view_layer.update()
+    ev = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    vs = [v.co.copy() for v in ev.to_mesh().vertices]
+    ev.to_mesh_clear()
+    return [(vs[i], (vs[i + 1] - vs[i]).normalized(), (vs[i + 2] - vs[i]).normalized()) for i in range(0, len(vs), 3)]
+
+
+out = [(p, z) for p, _x, z in frames(pin)]
+check(len(out) == 12 and all((z - Vector((p.x, p.y, 0)).normalized()).length < 1e-3 for p, z in out),
+      "distribute: on the cylinder every copy faces out (its Z = from the axis)")
+put(pin.modifiers[0], Shape="Disc", Y_Count=2)
+check(all((z - Vector((0, 0, 1))).length < 1e-3 for _p, _x, z in frames(pin)), "distribute: disc copies keep Z up")
+
+reset()
 item = cube("Stud", size=0.2)
 area = cube("Area", size=2.0)
 add('DISTRIBUTE', [item, area], item)

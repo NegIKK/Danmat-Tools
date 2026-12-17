@@ -340,3 +340,8 @@ Replaces the user's "Distribute + Proximity Size" for new work (the old node is 
   Tolerant) could use it. Now closed (flipped fill + extrude, welded), and the cut runs with the
   Manifold solver; Exact is evaluated only when Manifold gives nothing for a non-empty input (open
   or non-manifold mesh). Test object (bevel + subsurf, 6 copies): 42 ms -> 5 ms.
+
+## 0.9.11 (2026-12-17): Distribute cylinder orientation
+- Bug: DNMT Distribute Shape stored the copy rotation after Set Position, so the cylinder angle was
+  read from the moved point (R cos θ instead of the grid X): copies turned in a jumble. Stored
+  before the move now; copies face out (Z from the axis, X along the circle). Test added.
