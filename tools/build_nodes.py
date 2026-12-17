@@ -118,6 +118,9 @@ def bisect_panel(tree, what):
     tree.socket("Bisect", 'Bool', panel, default_value=False,
                 description=f"Like Mirror's Bisect: only the wedge of one step around the axis is kept of {what}, "
                             "the copies close the circle and the seams are welded (Distance of Merge)")
+    tree.socket("Mirror Wedge", 'Bool', panel, default_value=True,
+                description="Kaleidoscope: half of the wedge is kept and mirrored, so the seams always meet. "
+                            "Off: the whole wedge (seams meet only when the object is symmetric about its middle)")
     tree.socket("Wedge Rotation", 'Float', panel, default_value=0.0, subtype='ANGLE',
                 description="Turn the kept wedge around the axis (0: centered on the object's origin; "
                             "copies around their own origin: on local +X for the Z axis)")
@@ -391,6 +394,7 @@ def build_wedge(name):
     t.socket("Pivot", 'Vector', subtype='TRANSLATION')
     t.socket("Axis", 'Vector', default_value=(0.0, 0.0, 1.0))
     t.socket("Wedge Rotation", 'Float', subtype='ANGLE')
+    t.socket("Mirror Wedge", 'Bool', default_value=True)
     t.socket("Toward", 'Vector', subtype='TRANSLATION', description="The wedge points from Pivot to here "
              "(the object's origin); at the pivot: local +X")
     x, y = 0, 0
@@ -419,12 +423,24 @@ def build_wedge(name):
     t.link(step, start.inputs[0])
     start.inputs[1].default_value = -0.5
     t.link(rotate.outputs["Wedge Rotation"], start.inputs[2])
+    mirrored = t.inputs(x + 440, y - 250, "Mirror Wedge")
+    half = t.node('ShaderNodeMath', x + 640, y - 300, "Step / 2", operation='MULTIPLY')
+    t.link(step, half.inputs[0])
+    half.inputs[1].default_value = 0.5
+    start_m = t.node('GeometryNodeSwitch', x + 640, y - 480, "Mirror: from the middle", input_type=FLOAT)
+    t.link(mirrored.outputs["Mirror Wedge"], start_m.inputs['Switch'])
+    t.link(start.outputs[0], start_m.inputs['False'])
+    t.link(rotate.outputs["Wedge Rotation"], start_m.inputs['True'])
+    sweep = t.node('GeometryNodeSwitch', x + 640, y - 660, "Mirror: half the step", input_type=FLOAT)
+    t.link(mirrored.outputs["Mirror Wedge"], sweep.inputs['Switch'])
+    t.link(step, sweep.inputs['False'])
+    t.link(half.outputs[0], sweep.inputs['True'])
     arc = t.node('GeometryNodeCurveArc', x + 860, y + 100, "Wedge Outline", mode='RADIUS')
     arc.inputs['Resolution'].default_value = 16
     arc.inputs['Connect Center'].default_value = True
     t.link(reach.outputs[0], arc.inputs['Radius'])
-    t.link(start.outputs[0], arc.inputs['Start Angle'])
-    t.link(step, arc.inputs['Sweep Angle'])
+    t.link(start_m.outputs[0], arc.inputs['Start Angle'])
+    t.link(sweep.outputs[0], arc.inputs['Sweep Angle'])
     fill = t.node('GeometryNodeFillCurve', x + 1080, y + 100)
     fill.inputs['Mode'].default_value = 'N-gons'                 # no fan of triangles: it would split the faces
     t.link(arc.outputs['Curve'], fill.inputs[0])
@@ -472,19 +488,46 @@ def build_wedge(name):
     clean.inputs['Name'].default_value = "dnmt_wedge"
     t.link(drop.outputs[0], clean.inputs['Geometry'])
 
+    t.step("Mirror Wedge: the half mirrored over the wedge's middle (seams always meet)")
+    given = t.inputs(x + 2800, y - 200, "Wedge Rotation", "Mirror Wedge")
+    c = Calc(t, x + 3000, y - 200)
+    rot = given.outputs["Wedge Rotation"]
+    plane = c.xyz(c.f('MULTIPLY', c.f('SINE', rot), -1.0), c.f('COSINE', rot), 0.0, "Middle Plane Normal")
+    x0, y0 = c.at()
+    normal = t.node('FunctionNodeRotateVector', x0, y0, "Around the Axis")
+    t.link(plane, normal.inputs['Vector'])
+    t.link(align.outputs[0], normal.inputs['Rotation'])
+    pos = t.node('GeometryNodeInputPosition', x + 2800, y - 500)
+    depth = c.v('DOT_PRODUCT', c.v('SUBTRACT', pos.outputs[0], pivot), normal.outputs[0], "Distance to the Plane")
+    back = c.v('SCALE', normal.outputs[0], label="Over the Plane")
+    back_node = back.node
+    t.link(c.f('MULTIPLY', depth, -2.0), back_node.inputs['Scale'])
+    moved = t.node('GeometryNodeSetPosition', x + 3900, y + 260, "Mirror")
+    t.link(clean.outputs[0], moved.inputs['Geometry'])
+    t.link(back, moved.inputs['Offset'])
+    flip = t.node('GeometryNodeFlipFaces', x + 4100, y + 260)
+    t.link(moved.outputs[0], flip.inputs['Mesh'])
+    whole = t.node('GeometryNodeJoinGeometry', x + 4300, y + 260, "Half + Mirror")
+    t.link(flip.outputs[0], whole.inputs[0])
+    t.link(clean.outputs[0], whole.inputs[0])
+    kaleido = t.node('GeometryNodeSwitch', x + 4500, y + 260, "Mirror Wedge?", input_type=GEOMETRY)
+    t.link(given.outputs["Mirror Wedge"], kaleido.inputs['Switch'])
+    t.link(clean.outputs[0], kaleido.inputs['False'])
+    t.link(whole.outputs[0], kaleido.inputs['True'])
+
     t.step("Bisect on (and more than one copy)")
-    given = t.inputs(x + 2900, y - 60, "Bisect", "Count")
-    several = t.node('FunctionNodeCompare', x + 3120, y - 100, "Count > 1", data_type='INT', operation='GREATER_THAN')
+    given = t.inputs(x + 4800, y - 60, "Bisect", "Count")
+    several = t.node('FunctionNodeCompare', x + 5020, y - 100, "Count > 1", data_type='INT', operation='GREATER_THAN')
     t.link(given.outputs["Count"], several.inputs[2])
     several.inputs[3].default_value = 1
-    both = t.node('FunctionNodeBooleanMath', x + 3340, y - 40, "", operation='AND')
+    both = t.node('FunctionNodeBooleanMath', x + 5240, y - 40, "", operation='AND')
     t.link(given.outputs["Bisect"], both.inputs[0])
     t.link(several.outputs[0], both.inputs[1])
-    pick = t.node('GeometryNodeSwitch', x + 3560, y + 200, "Whole or Wedge", input_type=GEOMETRY)
+    pick = t.node('GeometryNodeSwitch', x + 5460, y + 200, "Whole or Wedge", input_type=GEOMETRY)
     t.link(both.outputs[0], pick.inputs['Switch'])
     t.link(geometry, pick.inputs['False'])
-    t.link(clean.outputs[0], pick.inputs['True'])
-    t.finish(pick.outputs[0], x + 3800, y + 200, internal=True)
+    t.link(kaleido.outputs[0], pick.inputs['True'])
+    t.finish(pick.outputs[0], x + 5700, y + 200, internal=True)
     out = next(n for n in t.group.nodes if n.bl_idname == 'NodeGroupOutput')
     t.link(both.outputs[0], out.inputs["Bisecting"])
 
@@ -492,10 +535,10 @@ def build_wedge(name):
 def wedge_node(t, geometry, step, pivot, axis, x, y, toward=None):
     """(geometry: whole or the wedge, bisecting) through DNMT Radial Wedge."""
     t.step("Bisect (DNMT Radial Wedge)")
-    given = t.inputs(x, y - 120, "Bisect", "Count", "Wedge Rotation")
+    given = t.inputs(x, y - 120, "Bisect", "Count", "Mirror Wedge", "Wedge Rotation")
     node = t.subgroup(WEDGE, x + 220, y)
     t.link(geometry, node.inputs["Geometry"])
-    for name in ("Bisect", "Count", "Wedge Rotation"):
+    for name in ("Bisect", "Count", "Mirror Wedge", "Wedge Rotation"):
         t.link(given.outputs[name], node.inputs[name])
     t.link(step, node.inputs["Step"])
     t.link(pivot, node.inputs["Pivot"])

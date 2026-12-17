@@ -126,6 +126,7 @@ Tests: `tests/nodes_smoke.py`.
 - [ ] F9 > Copies Join Active: Radial Cutter (Join) for every selected object.
 - [ ] Radial Array, Bisect (F9 or the Bisect panel): one wedge, seams welded, no faces inside; Wedge Rotation turns it; Count 1 does not cut.
 - [ ] Bisect kept when the array becomes a Radial Cutter and back (X in Manage Utilities).
+- [ ] Bisect around another object (Center Object on the far side): not empty. Mirror Wedge on (default): seams closed on a non-symmetric object; off: whole wedge.
 - [ ] Distribute on one object: 5 x 5 with a copy at the pivot; Hexagonal +1 row / column per step; Corner anchor; Fill Size.
 - [ ] Distribute Cylinder: no seam, count follows Radius; Axis X / Y / Z and Axis Object; Disc rings.
 - [ ] Distribute with an area selected first: Proximity Object, wire, parented; Fade / Invert / Freeze Z / Cull Below; closed curve as the area.

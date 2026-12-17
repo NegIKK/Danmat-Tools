@@ -321,3 +321,10 @@ Replaces the user's "Distribute + Proximity Size" for new work (the old node is 
   origin is at the pivot. Checked on 5.0.1, 5.1, 5.2.
 - Known: an object not symmetric about the wedge's middle leaves open seams (the cut at one side
   of the wedge differs from the cut at the other). Option to discuss: a mirrored half wedge.
+
+## 0.9.8 (2026-12-17): Mirror Wedge (kaleidoscope), on by default
+- Bisect panel: Mirror Wedge. Half of the wedge (from its middle, Wedge Rotation) is cut, mirrored
+  over the middle plane (Set Position offset -2 (p - pivot)·n n, Flip Faces) and joined; the seams
+  then always meet. Off: the whole wedge as in 0.9.5. Kept on conversion Array <-> Cutter.
+- Known: input with touching volumes (Array with copies face to face) can still leave open edges
+  after the Exact intersect.
