@@ -34,7 +34,7 @@ def rows(host, exclude_mirror=False, skip=()):
     out = []
     for mod in main_tools.utility_modifiers(host, exclude_mirror):
         for obj in sorted(main_tools.modifier_objects(mod), key=lambda o: o.name):
-            if obj is host or obj in skip:
+            if obj is host or obj in skip or not obj.users_scene:   # deleted, still held by the modifier
                 continue
             out.append(Row(host, mod, obj))
     return out

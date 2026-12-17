@@ -138,7 +138,7 @@ mod = host.modifiers[0]
 put(mod, Collection=col)
 check(same_set(centers(host), [(0, 0, 0), (3, 0, 0), (0, 5, 0), (0, 0, 7)]), "attach: collection with children + object")
 inst = cube("Nested", (0, -4, 0))
-add('INSTANCE', [inst, a], inst)
+add('INSTANCE', [inst, a], a)
 put(mod, Object_2=inst)
 check(len(centers(host)) == 5, "attach: an instance attaches too")
 
@@ -202,12 +202,16 @@ reset()
 src = cube("Src", (4, 0, 0), size=2.0)
 src.modifiers.new("Array", 'ARRAY').count = 3
 user = cube("User", (0, 5, 0))
-add('INSTANCE', [user, src], user)
+add('INSTANCE', [user, src], src)
 check(len(centers(user)) == 3 and close(centers(user)[:1], [(0, 5, 0)]), "instance: final geometry at the own transform")
 check(user.modifiers[0].name == bools.INSTANCE_GROUP and bools.proxy_source(user) is src, "instance: same group as the proxy")
 check(user.modifiers[0].node_group is bools.make_proxy(src).modifiers[0].node_group, "instance: shared with the proxies")
-third = cube("Third")
-check(add('INSTANCE', [user, src, third], user) == {'CANCELLED'}, "instance: two sources refused")
+third = cube("Third", (0, -5, 0))
+check(add('INSTANCE', [third, src], src) == {'FINISHED'} and bools.proxy_source(third) is src, "instance: one more object gets it")
+check(close(centers(third)[:1], [(0, -5, 0)]), "instance: stays in its own place")
+cutter = cube("Cutter", (4, 0, 0))
+bools.bool_objects([src], [cutter], 'DIFFERENCE')
+check(add('INSTANCE', [cutter, src], src) == {'CANCELLED'} and bools.proxy_source(cutter) is None, "instance: not on what the original is made of")
 
 # --- radial array -------------------------------------------------------------------------------
 
@@ -234,7 +238,7 @@ check(close(centers(obj), [(2, 0, 0)]), "radial: arc of one copy")
 reset()
 obj = cube("Obj", (3, 0, 1), (0.3, 0, 0), size=0.2)
 center = cube("Center", (1, 1, 0), (0, math.pi / 2, 0.4))
-add('RADIAL', [obj, center], obj)
+add('RADIAL', [obj, center], center)
 mod = obj.modifiers[0]
 own, theirs = obj.matrix_world.to_3x3() @ Vector((0, 0, 1)), center.matrix_world.to_3x3() @ Vector((0, 0, 1))
 check(close(centers(obj), ring(obj.location, center.location, own, full6)), "radial: around an object, own axes by default")
@@ -279,7 +283,7 @@ for use in ("attach", "bool", "proxy"):
     reset()
     host = cube("Host", (1, 2, 0), (0, 0.3, 0), size=4.0)
     part = cube("Part", (3, 2, 0), (0, 0.3, 0.2), size=0.5)
-    add('RADIAL', [part, host], part)
+    add('RADIAL', [part, host], host)
     mod = part.modifiers[0]
     put(mod, Count=4, Axes_Of="Center Object")
     was = centers(part)
@@ -298,15 +302,15 @@ for use in ("attach", "bool", "proxy"):
     check(same_set(centers(part), [p + Vector((2, 0, 0)) for p in was]), f"{use}: moves with the host")
     # the other order: used by the host already, then arrayed around it
     part.modifiers.clear()
-    add('RADIAL', [part, host], part)
+    add('RADIAL', [part, host], host)
     check(nodes.input_value(part.modifiers[0], "Center Object") is center, f"{use}: arrayed afterwards - the same Empty")
 
 reset()
 host, part, free = cube("Host"), cube("Part", (2, 0, 0)), cube("Free", (5, 0, 0))
-add('RADIAL', [part, free], part)
+add('RADIAL', [part, free], free)
 add('ATTACH', [host, part], host)
 check(nodes.input_value(part.modifiers[0], "Center Object") is free, "a center that makes no cycle is left alone")
-add('RADIAL', [free, host], free)
+add('RADIAL', [free, host], host)
 put(part.modifiers[0], Center_Object=host)
 put(free.modifiers[0], Center_Object=host)
 add('ATTACH', [host, free, part], host)
@@ -319,9 +323,65 @@ check(utility_tree.remove_row(utility_tree.rows(free)[0]) == 'deleted' and not a
 # a boolean by an object that is the array's center is not "already cut"
 reset()
 host, cutter = cube("Host", (1, 0, 0)), cube("Cutter")
-add('RADIAL', [host, cutter], host)
+add('RADIAL', [host, cutter], cutter)
 made = bools.bool_objects([host], [cutter], 'DIFFERENCE')
 check(len(made['mods']) == 1, "boolean by the array's center is added")
+
+# several parts around the active one; a part that is already the active's utility: no cycle
+reset()
+host = cube("Host", size=2.0)
+parts = [cube(f"Part{i}", (3, i, 0), size=0.3) for i in range(2)]
+check(add('RADIAL', [host, *parts], host) == {'FINISHED'} and not host.modifiers, "radial: the active one is the center only")
+check(all(nodes.input_value(p.modifiers[0], "Center Object") is host for p in parts), "radial: every selected around the active")
+check(all(len(centers(p)) == 6 for p in parts), "radial: every selected copied")
+cut = cube("Cut", (0, 1, 0), size=0.6)
+bools.bool_objects([host], [cut], 'DIFFERENCE')
+add('RADIAL', [host, cut], host)
+center = nodes.input_value(cut.modifiers[0], "Center Object")
+check(nodes.is_center(center) and center.parent is host, "radial: a cutter of the active gets the Empty at once")
+check(len(centers(cut)) == 6 and len(centers(host, 1)) > 8, "radial: works in the boolean")
+
+# the Empty deleted by hand: not a row, comes back on the next fix
+bpy.ops.object.select_all(action='DESELECT')
+center.select_set(True)
+bpy.ops.object.delete()
+check(center.name in bpy.data.objects and not center.users_scene, "deleted Empty: still held by the array")
+check(not any(r.obj is center for r in utility_tree.rows(cut)), "deleted Empty: not in the utility list")
+check(center not in main_tools.get_modifier_objects(cut), "deleted Empty: not a utility")
+add('RADIAL', [host, cut], host)
+check(center.users_scene and nodes.input_value(cut.modifiers[1], "Center Object") is center, "deleted Empty: back on the next array")
+
+# --- instance to original ----------------------------------------------------------------------
+reset()
+src = cube("Src", (4, 0, 0), (0, 0, 0.3), size=2.0)
+src.modifiers.new("Bevel", 'BEVEL').width = 0.1
+hole = cube("Hole", (4.8, 0, 0), size=0.6)
+bools.bool_objects([src], [hole], 'DIFFERENCE')
+far = cube("Far", (0, 0, 9))
+mirror = src.modifiers.new("Mirror", 'MIRROR')
+mirror.mirror_object = far
+mirror.use_axis[0] = False          # a world-space utility gives another result elsewhere: only shared here
+user = cube("User", (0, 6, 1), (0.5, 0, 0))
+add('INSTANCE', [user, src], src)
+user.modifiers.new("After", 'TRIANGULATE')
+before = sorted(tuple(round(c, 4) for c in p) for p in centers(user, 1))
+made = nodes.instance_to_original(user)
+check(made is not None and len(made) == 1 and made[0] is not hole, "to original: the own cutter copied")
+check([m.type for m in user.modifiers] == ['BEVEL', 'BOOLEAN', 'MIRROR', 'TRIANGULATE'], "to original: modifiers in place of the instance")
+check(user.modifiers[1].object is made[0] and made[0].parent is user, "to original: the copy cuts the copy, parented")
+check(user.modifiers[2].mirror_object is far, "to original: utilities from elsewhere are shared")
+check(user.data is not src.data and len(user.data.vertices) == 8, "to original: an own copy of the mesh")
+after = sorted(tuple(round(c, 4) for c in p) for p in centers(user, 1))
+check(len(after) == len(before) and close(after, before, 1e-3), "to original: the same result")
+check(nodes.instance_to_original(user) is None, "to original: nothing left to do")
+proxy = bools.make_proxy(src)
+check(nodes.instance_to_original(proxy) is not None and len(proxy.data.vertices) == 8, "to original: a proxy too")
+
+# --- menus --------------------------------------------------------------------------------------
+drawn = bpy.types.VIEW3D_MT_object._dyn_ui_initialize()
+check(nodes.menu_item not in drawn and not any(getattr(f, "__module__", "").endswith("bools") for f in drawn),
+      "not in the Object menu")
+check(nodes.menu_item in bpy.types.OBJECT_MT_modifier_add._dyn_ui_initialize(), "in Add Modifier")
 
 addon.unregister()
 check(not hasattr(bpy.types, "OBJECT_OT_dnmt_add_nodes"), "unregister")

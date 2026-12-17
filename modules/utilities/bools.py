@@ -603,13 +603,16 @@ class VIEW3D_MT_dnmt_bool(bpy.types.Menu):
         layout.label(text="Alt: active cuts selected   Shift: proxy")
         for ident, label, _desc, icon, _n in OPERATIONS:
             layout.operator(OBJECT_OT_dnmt_bool.bl_idname, text=label, icon=icon).operation = ident
+        draw_attach(layout)
+
+
+def draw_attach(layout, text="Attach"):
+    """Attach next to the booleans: a light union (joined, no boolean)."""
+    op = layout.operator("object.dnmt_add_nodes", text=text, icon='AUTOMERGE_ON')
+    op.kind = 'ATTACH'
 
 
 classes = (OBJECT_OT_dnmt_bool, VIEW3D_MT_dnmt_bool)
-
-
-def menu_object(self, context):
-    self.layout.menu(VIEW3D_MT_dnmt_bool.bl_idname)
 
 
 def upgrade_panels():
@@ -632,7 +635,6 @@ def _on_load(*_args):
 def register():
     for cls in classes:
         bpy.utils.register_class(cls)
-    bpy.types.VIEW3D_MT_object.append(menu_object)
     bpy.app.handlers.load_post.append(_on_load)
     # the file open while the add-on is enabled (bpy.data is not writable during register)
     bpy.app.timers.register(lambda: _on_load() or None, first_interval=0.1)
@@ -641,6 +643,5 @@ def register():
 def unregister():
     if _on_load in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(_on_load)
-    bpy.types.VIEW3D_MT_object.remove(menu_object)
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)

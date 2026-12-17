@@ -75,7 +75,7 @@ Headless tests (`tools/verify.sh`) cover the logic; these need a real viewport.
    значение группы; «→» слить; Selected / All.
 
 ## Bool (0.7.15)
-Object > DNMT Boolean, or the pie (left-up). Tests: `tests/bools_smoke.py`.
+N-panel > Booleans, or the pie (left-up / bottom box). Tests: `tests/bools_smoke.py`.
 - [ ] Difference with 2+ cutters: cutters wire (prefs Utility Display), parented, D_ prefix.
 - [ ] Alt+click a menu item: the active cuts every selected; cutter not parented.
 - [ ] Shift+click: proxy (linked copy) cuts, original stays solid; moving the original moves the cut.
@@ -112,11 +112,16 @@ Tests: `tests/manage_smoke.py`. HUD can be rendered headless with `gpu.init()` (
 - [ ] Lattice rows visible (silhouette + points, V Wire = grid).
 - [ ] Hints in columns, keys amber (Theme > HUD Text > Shortcut Key); Prefs > HUD Font: pick one.
 
-## DNMT Nodes (0.8.1)
+## DNMT Nodes (0.9.0)
 Tests: `tests/nodes_smoke.py`.
-- [ ] Object > DNMT Nodes and Add Modifier > DNMT Nodes are there.
+- [ ] Object menu: no DNMT Nodes / DNMT Boolean; Add Modifier > DNMT Nodes is there; N-panel: Booleans, Nodes.
+- [ ] Pie: bottom box (booleans + Attach, nodes, detach), right-up Radial Array; Alt / Shift on the box's boolean buttons.
 - [ ] Attach: several selected + active -> one modifier, parts wire and parented; F9: New Modifier / Make Utilities.
-- [ ] Radial Array alone and with a second object selected; Axes Of switches the axes.
-- [ ] Array a part around a host, then Attach / Boolean it to that host: works at once, settings kept, Host_center Empty.
-- [ ] Radial Array, F9 > Array Selected Object: copies of the selected object on the active one.
+- [ ] Radial Array: one object - around itself; two or more - each selected around the active one; Axes Of switches the axes.
+- [ ] Radial Array on a cutter of the active: Host_center Empty at once, the cut follows.
+- [ ] Array a part around a host, then Attach / Boolean it: works at once, settings kept.
+- [ ] F9 > Copies Join Active: copies of the selected objects on the active one.
+- [ ] Delete Host_center by hand: Manage Utilities still works (no row, no error); the next Radial / Attach brings it back.
+- [ ] Instance: select targets, the original last -> all show it in their own place.
+- [ ] Instance to Original on an instance and on a Shift-proxy: mesh + modifiers + cutter copies, looks the same.
 - [ ] Manage Utilities on an Attach host: X lets go of one part, the rest stays.

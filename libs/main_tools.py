@@ -292,7 +292,7 @@ def utility_modifiers(obj, exclude_mirror=False):
 def get_modifier_objects(obj, exclude_mirror=False):
     result = set()
     for mod in utility_modifiers(obj, exclude_mirror):
-        result.update(modifier_objects(mod))
+        result.update(o for o in modifier_objects(mod) if o.users_scene)   # deleted ones stay in data while used
     result.discard(obj)
     return result
 

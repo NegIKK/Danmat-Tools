@@ -5,7 +5,7 @@ from ..dev import dev_operators
 from ..modules.mesh import operators as mesh_ops
 from ..modules.naming import operators as naming_ops
 from ..modules.utilities import operators as utility_ops
-from . import pie
+from . import pie, sections
 
 def get_panel_category():
     try:
@@ -44,13 +44,7 @@ class VIEW3D_PT_Main(VIEW3D_PT_DanmatPanel, bpy.types.Panel):
         col.operator(utility_ops.OBJECT_OT_ToggleUtilsVisibility.bl_idname)
         col.operator(utility_ops.VIEW3D_OT_OverlayManageUtils.bl_idname)
         col.separator()
-        from ..modules.utilities import detach
-        detached = any(detach.is_detached(scene, o) for o in context.selected_objects)
-        col.operator(detach.OBJECT_OT_dnmt_detach.bl_idname, text="Attach Utilities" if detached else "Detach Utilities",
-                     icon='LINKED' if detached else 'UNLINKED', depress=detached)
-        light = context.active_object is not None and detach.light_copy_of(context.active_object) is not None
-        col.operator(detach.OBJECT_OT_dnmt_light_move.bl_idname, text="Finish Light Move" if light else "Light Move",
-                     icon='CHECKMARK' if light else 'GHOST_ENABLED', depress=light)
+        sections.draw_detach(col, context)
         col.separator()
         col.prop(scene.danmat_tools_props, "set_selected_util_obj_active")
         col.prop(scene.danmat_tools_props, "exclude_mirror")
@@ -98,6 +92,24 @@ class VIEW3D_PT_Main(VIEW3D_PT_DanmatPanel, bpy.types.Panel):
 #         row.operator("object.remesh_enable")
 #         row.operator("object.remesh_disable")
 
+
+
+class VIEW3D_PT_Booleans(VIEW3D_PT_DanmatPanel, bpy.types.Panel):
+    bl_parent_id = "VIEW3D_PT_Main"
+    bl_label = "Booleans"
+
+    def draw(self, context):
+        layout = self.layout
+        layout.label(text="Alt: active cuts selected   Shift: proxy")
+        sections.draw_bools(layout, context)
+
+
+class VIEW3D_PT_Nodes(VIEW3D_PT_DanmatPanel, bpy.types.Panel):
+    bl_parent_id = "VIEW3D_PT_Main"
+    bl_label = "Nodes"
+
+    def draw(self, context):
+        sections.draw_nodes(self.layout, context)
 
 
 class VIEW3D_PT_Naming(VIEW3D_PT_DanmatPanel, bpy.types.Panel):
@@ -189,6 +201,8 @@ class VIEW3D_PT_Testing(VIEW3D_PT_DanmatPanel, bpy.types.Panel):
 classes_to_register = [
     # VIEW3D_PT_DanmatPanel,
     VIEW3D_PT_Main,
+    VIEW3D_PT_Booleans,
+    VIEW3D_PT_Nodes,
     # VIEW3D_PT_Bool,
     # PT_Remesh,
     VIEW3D_PT_MeshEdit,

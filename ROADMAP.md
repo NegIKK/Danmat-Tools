@@ -251,3 +251,15 @@ should not get the modeling tools.
 - [x] 0.8.2 Radial Array: Array Other Object (modifier on the host); a center that would make a
   dependency cycle is replaced by an Empty at its origin (`nodes.free_centers`) on Attach / Boolean.
 - [ ] Distribute + Proximity: only reviewed, proposals in the task's RESULT.md.
+
+## Task 8 (2026-12-17, pasted): 0.9.0 - selection-driven node tools, UI
+- [x] Object menu: DNMT Nodes and DNMT Boolean removed (N-panel, pie, Add Modifier stay).
+- [x] Radial Array by selection: one - around itself; more - every selected around the active;
+  a utility of the active gets the Empty center at once; F9 Copies Join Active (modifier on the active).
+- [x] Attach in the boolean menu / buttons (a light union).
+- [x] Instance: the active is the original, every selected gets it (was: the other way round).
+- [x] Instance to Original: mesh + modifiers in place + copies of the original's own utilities.
+- [x] N-panel Booleans / Nodes; pie: bottom box of buttons, Radial Array right-up.
+  The user will say later how the bottom box should be formed.
+- [x] An Empty center deleted by hand: not listed / not a utility any more (was an error on select),
+  relinked on the next fix.
