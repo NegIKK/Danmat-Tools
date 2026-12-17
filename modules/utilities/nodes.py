@@ -535,7 +535,69 @@ class OBJECT_MT_dnmt_nodes(bpy.types.Menu):
         layout.operator(OBJECT_OT_dnmt_instance_to_original.bl_idname, icon='MESH_DATA')
 
 
-classes = (OBJECT_OT_dnmt_add_nodes, OBJECT_OT_dnmt_instance_to_original, OBJECT_MT_dnmt_nodes)
+PUBLIC = (ATTACH, INSTANCE, RADIAL, CUTTER, DISTRIBUTE)
+
+
+def _settings(mod):
+    """{input name: value} of a modifier (no geometry)."""
+    return {item.name: input_value(mod, item.name) for item in mod.node_group.interface.items_tree
+            if getattr(item, "in_out", None) == 'INPUT' and item.socket_type != 'NodeSocketGeometry'}
+
+
+def update_groups():
+    """Replace this file's DNMT groups with the add-on's: modifiers keep their settings by input
+    name (new inputs get their defaults). Hand edits of these groups in the file are lost.
+    Returns the names of the updated groups."""
+    old = {name: bpy.data.node_groups[name] for name in PUBLIC if name in bpy.data.node_groups}
+    if not old:
+        return []
+    users = [(obj, mod, mod.node_group.name, _settings(mod)) for obj in bpy.data.objects for mod in obj.modifiers
+             if mod.type == 'NODES' and mod.node_group is not None and mod.node_group.name in old]
+    stale = [g for g in bpy.data.node_groups if g.name in old or g.name.rsplit(".", 1)[0] in INTERNAL]
+    for group in stale:
+        group.name = group.name + " (old)"
+    fresh = {}
+    for name in old:
+        fresh[name] = _append(name)
+        fresh[name].is_modifier = True
+    for obj, mod, name, values in users:
+        mod.node_group = fresh[name]                    # through RNA: the modifier gets the new inputs
+    for name, group in old.items():
+        group.user_remap(fresh[name])                   # anything else that used it
+    for obj, mod, name, values in users:
+        for key, value in values.items():
+            if value is not None and _item(mod, key) is not None:
+                try:
+                    set_input(mod, key, value)
+                except (TypeError, ValueError, AttributeError):
+                    pass                                # the input changed its type: default
+        obj.update_tag()
+    removed = True
+    while removed:                                      # the old outer groups first, then what they used
+        removed = False
+        for group in [g for g in stale if g.name in bpy.data.node_groups]:
+            if group.users == 0 or (group.users == 1 and group.use_fake_user):
+                stale.remove(group)
+                bpy.data.node_groups.remove(group)
+                removed = True
+    return list(old)
+
+
+class OBJECT_OT_dnmt_update_nodes(bpy.types.Operator):
+    bl_idname = "object.dnmt_update_nodes"
+    bl_label = "Update DNMT Nodes"
+    bl_description = ("Replace this file's DNMT node groups with the add-on's current ones; modifiers keep their "
+                      "settings. Hand edits of these groups in this file are lost")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        done = update_groups()
+        self.report({'INFO'}, ("Updated: " + ", ".join(done)) if done else "No DNMT nodes in this file")
+        return {'FINISHED'}
+
+
+classes = (OBJECT_OT_dnmt_add_nodes, OBJECT_OT_dnmt_instance_to_original, OBJECT_OT_dnmt_update_nodes,
+           OBJECT_MT_dnmt_nodes)
 MENUS = ("OBJECT_MT_modifier_add",)      # Add Modifier (the rest: N-panel and the pie)
 
 

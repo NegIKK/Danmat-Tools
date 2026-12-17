@@ -11,7 +11,7 @@ def draw_bools(layout, context, columns=2):
     bools.draw_attach(grid)
 
 
-def draw_nodes(layout, context):
+def draw_nodes(layout, context, update=True):
     """Radial Array, Instance and back from an instance."""
     col = layout.column(align=True)
     row = col.row(align=True)
@@ -19,6 +19,8 @@ def draw_nodes(layout, context):
         label, icon = next((k[1], k[3]) for k in nodes.KINDS if k[0] == kind)
         row.operator(nodes.OBJECT_OT_dnmt_add_nodes.bl_idname, text=label, icon=icon).kind = kind
     col.operator(nodes.OBJECT_OT_dnmt_instance_to_original.bl_idname, icon='MESH_DATA')
+    if update:                                          # the N-panel only, not the pie
+        col.operator(nodes.OBJECT_OT_dnmt_update_nodes.bl_idname, icon='FILE_REFRESH')
 
 
 def draw_detach(layout, context):
@@ -40,6 +42,6 @@ def draw_pie_box(layout, context):
     draw_bools(col, context, columns=3)
     col.separator()
     col.label(text="Nodes", icon='GEOMETRY_NODES')
-    draw_nodes(col, context)
+    draw_nodes(col, context, update=False)
     col.separator()
     draw_detach(col, context)

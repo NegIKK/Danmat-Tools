@@ -565,6 +565,26 @@ host.modifiers.new("Cut", 'BOOLEAN').object = stud
 add('DISTRIBUTE', [stud, host], stud)
 check(nodes.input_value(stud.modifiers[0], "Proximity Object") is None, "distribute: no proximity object that it cuts (cycle)")
 
+# --- update the file's groups -------------------------------------------------------------------
+reset()
+for name in list(nodes.PUBLIC) + list(nodes.INTERNAL):
+    if name in bpy.data.node_groups:
+        bpy.data.node_groups.remove(bpy.data.node_groups[name])
+spin = cube("Spin", loc=(2, 0, 0))
+mod = add_modifier = nodes.add_modifier(spin, nodes.RADIAL)
+nodes.set_input(mod, "Count", 7)
+nodes.set_input(mod, "Axis", "Y")
+old = mod.node_group
+old.interface.remove(next(i for i in old.interface.items_tree if getattr(i, "name", "") == "Mirror Wedge"))
+check(nodes.input_value(mod, "Mirror Wedge") is None, "update: an outdated group in the file (no Mirror Wedge)")
+check(bpy.ops.object.dnmt_update_nodes() == {'FINISHED'}, "update: runs")
+group = spin.modifiers[0].node_group
+check(group.name == nodes.RADIAL and nodes.input_value(spin.modifiers[0], "Mirror Wedge") is True,
+      "update: the add-on's group, new input with its default")
+check(nodes.input_value(spin.modifiers[0], "Count") == 7 and nodes.input_value(spin.modifiers[0], "Axis") == "Y",
+      "update: settings kept")
+check(not any(g.name.endswith("(old)") for g in bpy.data.node_groups), "update: old groups removed")
+
 # --- menus --------------------------------------------------------------------------------------
 drawn = bpy.types.VIEW3D_MT_object._dyn_ui_initialize()
 check(nodes.menu_item not in drawn and not any(getattr(f, "__module__", "").endswith("bools") for f in drawn),

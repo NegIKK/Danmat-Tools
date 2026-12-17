@@ -328,3 +328,9 @@ Replaces the user's "Distribute + Proximity Size" for new work (the old node is 
   then always meet. Off: the whole wedge as in 0.9.5. Kept on conversion Array <-> Cutter.
 - Known: input with touching volumes (Array with copies face to face) can still leave open edges
   after the Exact intersect.
+
+## 0.9.9 (2026-12-17): Update DNMT Nodes
+- A file keeps its own copy of the DNMT groups (hand edits survive), so a new add-on version did not
+  reach old projects. N-panel > Nodes > Update DNMT Nodes: the public groups are appended anew,
+  modifiers are switched through RNA (so 5.0 / 5.1 create the new inputs), settings restored by input
+  name, the old groups and their old inner groups removed.
