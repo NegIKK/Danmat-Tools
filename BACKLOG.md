@@ -16,7 +16,7 @@
    Подгруппа DNMT Radial Wedge (Exact Intersect с призмой). Конвертация Array <-> Cutter
    сохраняет Bisect.
 
-3. [~] **DNMT Distribute** — спека согласована 2026-12-17, ROADMAP «Task 9».
+3. [x] **DNMT Distribute** — по спеке ROADMAP «Task 9». (0.9.6)
 
 4. [ ] **Галка «всегда видим» (Keep Visible) у объекта-утилки.** Решено 2026-12-17.
    - Toggle Utils и Manage Utilities не прячут объект с галкой (эррей, миррор, нужные в сцене).

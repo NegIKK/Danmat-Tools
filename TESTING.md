@@ -126,6 +126,10 @@ Tests: `tests/nodes_smoke.py`.
 - [ ] F9 > Copies Join Active: Radial Cutter (Join) for every selected object.
 - [ ] Radial Array, Bisect (F9 or the Bisect panel): one wedge, seams welded, no faces inside; Wedge Rotation turns it; Count 1 does not cut.
 - [ ] Bisect kept when the array becomes a Radial Cutter and back (X in Manage Utilities).
+- [ ] Distribute on one object: 5 x 5 with a copy at the pivot; Hexagonal +1 row / column per step; Corner anchor; Fill Size.
+- [ ] Distribute Cylinder: no seam, count follows Radius; Axis X / Y / Z and Axis Object; Disc rings.
+- [ ] Distribute with an area selected first: Proximity Object, wire, parented; Fade / Invert / Freeze Z / Cull Below; closed curve as the area.
+- [ ] Distribute Realize off: instances; Merge only on the mesh. X on the area in Manage Utilities: copies stay, full size.
 - [ ] Open the file with the add-on disabled: arrays and cutters look the same.
 - [ ] Instance: select targets, the original last -> all show it in their own place.
 - [ ] Instance to Original on an instance and on a Shift-proxy: mesh + modifiers + cutter copies, looks the same.

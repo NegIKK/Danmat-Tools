@@ -15,7 +15,7 @@ def draw_nodes(layout, context):
     """Radial Array, Instance and back from an instance."""
     col = layout.column(align=True)
     row = col.row(align=True)
-    for kind in ('RADIAL', 'INSTANCE'):
+    for kind in ('RADIAL', 'DISTRIBUTE', 'INSTANCE'):
         label, icon = next((k[1], k[3]) for k in nodes.KINDS if k[0] == kind)
         row.operator(nodes.OBJECT_OT_dnmt_add_nodes.bl_idname, text=label, icon=icon).kind = kind
     col.operator(nodes.OBJECT_OT_dnmt_instance_to_original.bl_idname, icon='MESH_DATA')

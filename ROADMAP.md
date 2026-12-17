@@ -271,7 +271,7 @@ should not get the modeling tools.
   converts back. Slice / Panel refused for now (later: Slice = Difference + a host copy with
   Intersect, Panel = the panel node with the copies as input). No migration of 0.8.2 - 0.9.1 test files.
 
-## Task 9 (2026-12-17, grill): DNMT Distribute — spec, not started
+## Task 9 (2026-12-17, grill): DNMT Distribute — done in 0.9.6
 Replaces the user's "Distribute + Proximity Size" for new work (the old node is left alone).
 - Purpose: cutters and decor equally. Realize toggle (mesh for booleans / instances). Copies below
   Cull Below (default 1% of Max Size) are removed before Realize.
@@ -301,3 +301,15 @@ Replaces the user's "Distribute + Proximity Size" for new work (the old node is 
   Hole Tolerant, with an N-gon prism whose own faces are marked and deleted - works on open
   meshes too; triangle fill would split the faces). Copies now takes Count + Step.
 - F9 of Radial Array: Bisect. Conversion Array <-> Cutter keeps Bisect and Wedge Rotation.
+
+### Task 9 as built (0.9.6)
+- Groups: DNMT Distribute + internal Layout (columns / rows / steps) -> Grid (points, column / row
+  attributes) -> Shape (flat / cylinder / disc, copy rotation) -> Falloff (size, cull).
+- Spacing = between neighbours in a row; Diagonal: rows Spacing / 2 apart, Hexagonal 0.866 x Spacing,
+  both shift every other row half a step. Disc: rings Row Step apart, round(2 pi r / Spacing) copies
+  per ring, odd rings shifted; Fill Size: Width is the diameter.
+- Axis turns the whole shape (normal of flat / disc, axis of the cylinder), then Axis Object's
+  location and rotation. Copies on a cylinder face out (their Z = radial).
+- Object falloff: inside = the surface normal at the nearest point faces away; a curve is filled and
+  extruded to a tall prism. No object (or X in Manage Utilities): full size.
+- Operator: Proximity Object refused (warning) when it is made with the active object (cycle).

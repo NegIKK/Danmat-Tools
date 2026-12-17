@@ -23,7 +23,10 @@ from ...libs import main_tools
 
 BLEND = pathlib.Path(__file__).resolve().parents[2] / "assets" / "dnmt_nodes.blend"
 ATTACH, INSTANCE, RADIAL, CUTTER = "DNMT Attach", "DNMT Instance", "DNMT Radial Array", "DNMT Radial Cutter"
-INTERNAL = ("DNMT Radial Step", "DNMT Radial Wedge", "DNMT Radial Copies", "DNMT Mesh Boolean")      # parts of other groups
+DISTRIBUTE = "DNMT Distribute"
+INTERNAL = ("DNMT Radial Step", "DNMT Radial Wedge", "DNMT Radial Copies", "DNMT Mesh Boolean",
+            "DNMT Distribute Layout", "DNMT Distribute Grid", "DNMT Distribute Shape",
+            "DNMT Distribute Falloff")      # parts of other groups
 HOST_TYPES = {'MESH', 'CURVE', 'FONT'}
 
 KINDS = [
@@ -34,13 +37,17 @@ KINDS = [
     ('RADIAL', "Radial Array", "One object: copies of it around its origin. More objects: every selected one is "
                               "copied around the active one; one the active already cuts / attaches: Radial Cutter on "
                               "the active (F9: Radial Cutter Join for all)", 'MOD_ARRAY', 2),
+    ('DISTRIBUTE', "Distribute", "Copies of the active object on a grid / cylinder / disc. A second selected object "
+                                 "becomes its Proximity Object: copies inside it, smaller towards its edge", 'GRID', 3),
 ]
-GROUPS = {'ATTACH': ATTACH, 'INSTANCE': INSTANCE, 'RADIAL': RADIAL}
+GROUPS = {'ATTACH': ATTACH, 'INSTANCE': INSTANCE, 'RADIAL': RADIAL, 'DISTRIBUTE': DISTRIBUTE}
 # menu inputs: item names in order (before 5.2 a menu value is a number, 2 + the item's place)
 MENUS_OF = {
     "Spread": ("Full Circle", "Arc"), "Axis": ("X", "Y", "Z"),
     "Axes Of": ("This Object", "Center Object", "Copied Object"),
     "Operation": ("Join", "Difference", "Union", "Intersect"), "Solver": ("Exact", "Float", "Manifold"),
+    "Type": ("Square", "Diagonal", "Hexagonal"), "Fill": ("Count", "Size"), "Anchor": ("Center", "Corner"),
+    "Shape": ("Flat", "Cylinder", "Disc"), "Falloff": ("None", "Axis", "Object"), "Falloff Axis": ("X", "Y", "Z"),
 }
 MENU_BASE = 2
 
@@ -217,6 +224,8 @@ class OBJECT_OT_dnmt_add_nodes(bpy.types.Operator):
         if self.kind == 'ATTACH':
             layout.prop(self, "new_modifier")
             layout.prop(self, "as_utility")
+        elif self.kind == 'DISTRIBUTE' and len(context.selected_objects) > 1:
+            layout.prop(self, "as_utility")
         elif self.kind == 'RADIAL':
             several = len(context.selected_objects) > 1
             if several:
@@ -234,7 +243,36 @@ class OBJECT_OT_dnmt_add_nodes(bpy.types.Operator):
             return self.attach(active, others)
         if self.kind == 'INSTANCE':
             return self.instance(active, others)
+        if self.kind == 'DISTRIBUTE':
+            return self.distribute(active, others)
         return self.radial(active, others)
+
+    def distribute(self, active, others):
+        """Distribute on the active object; the first other object (by name) is its Proximity Object."""
+        from . import bools, radial
+
+        if self._not_host(active):
+            return {'CANCELLED'}
+        mod = add_modifier(active, DISTRIBUTE)
+        shapes = [o for o in others if o.type in {'MESH', 'CURVE'}]
+        if not shapes:
+            self.report({'INFO'}, f"Distribute on {active.name}")
+            return {'FINISHED'}
+        near = shapes[0]
+        if radial.used_by(near, active)[0] is not None or active in _closure(near):
+            self.report({'WARNING'}, f"Distribute on {active.name}; {near.name} is made with {active.name} "
+                                     "(dependency cycle): not used as Proximity Object")
+            return {'FINISHED'}
+        set_input(mod, "Proximity Object", near)
+        set_input(mod, "Falloff", "Object")
+        if self.as_utility:
+            bools.apply_utility_display(near)
+            bools.parent_keep(near, active)
+        note = f"Distribute on {active.name}, Proximity Object {near.name}"
+        if len(shapes) > 1:
+            note += "; one Proximity Object only, not used: " + ", ".join(o.name for o in shapes[1:])
+        self.report({'WARNING'} if len(shapes) > 1 else {'INFO'}, note)
+        return {'FINISHED'}
 
     def _not_host(self, obj):
         if obj.type in HOST_TYPES:

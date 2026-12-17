@@ -463,6 +463,87 @@ check(nodes.instance_to_original(user) is None, "to original: nothing left to do
 proxy = bools.make_proxy(src)
 check(nodes.instance_to_original(proxy) is not None and len(proxy.data.vertices) == 8, "to original: a proxy too")
 
+# --- distribute ---------------------------------------------------------------------------------
+
+
+def spots(obj):
+    return sorted(tuple(round(c, 3) for c in p) for p in centers(obj))
+
+
+def sizes(obj):
+    obj.update_tag()
+    bpy.context.view_layer.update()
+    ev = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    mesh = ev.to_mesh()
+    zs = [v.co.z for v in mesh.vertices]
+    ev.to_mesh_clear()
+    return sorted(round(max(zs[i:i + 8]) - min(zs[i:i + 8]), 3) for i in range(0, len(zs), 8))
+
+
+reset()
+item = cube("Stud", size=0.2)
+add('DISTRIBUTE', [item], item)
+dist = item.modifiers[0]
+check(nodes.is_group(dist, nodes.DISTRIBUTE) and len(spots(item)) == 25 and (0, 0, 0) in spots(item),
+      "distribute: 5 x 5, a copy at the pivot")
+put(dist, X_Count=4, Y_Count=4)
+xs = [p[0] for p in spots(item)]
+check(len(xs) == 16 and min(xs) == -1 and max(xs) == 2 and (0, 0, 0) in spots(item), "distribute: even count, extra row to +X")
+put(dist, Type="Hexagonal", X_Count=3, Y_Count=3)
+three = len(spots(item))
+put(dist, X_Count=4)
+four_x = len(spots(item))
+put(dist, X_Count=3, Y_Count=4)
+check((three, four_x, len(spots(item))) == (9, 12, 12) and (0, 0, 0) in spots(item), "distribute: hex adds one row / column")
+neighbours = [p for p in spots(item) if 0 < Vector(p).length < 1.5]
+check(len(neighbours) >= 4 and all(abs(Vector(p).length - 1) < 1e-3 for p in neighbours), "distribute: hex neighbours 1 Spacing away")
+put(dist, Anchor="Corner", Type="Square", X_Count=3, Y_Count=2)
+check(min(spots(item)) == (0, 0, 0) and max(spots(item)) == (2, 1, 0), "distribute: Corner anchor")
+put(dist, Anchor="Center", Fill="Size", Width=2.5, Height=1.0, Spacing=1.0)
+check(len(spots(item)) == 6, "distribute: Fill Size (3 x 2 fit)")
+put(dist, Fill="Count", Shape="Cylinder", Radius=1.0, Y_Count=1)
+ring = spots(item)
+check(len(ring) == 6 and all(abs(Vector(p).length - 1) < 1e-3 for p in ring), "distribute: cylinder, no seam (6 on R 1)")
+put(dist, Radius=1.1)
+check(len(spots(item)) == 7, "distribute: cylinder count follows the radius")
+put(dist, Axis="X", Radius=1.0)
+check(all(abs(p[0]) < 1e-3 for p in spots(item)), "distribute: cylinder around local X")
+put(dist, Axis="Z", Shape="Disc", Y_Count=3)
+check(len(spots(item)) == 20, "distribute: disc rings 1 + 6 + 13")
+put(dist, Shape="Flat", X_Count=5, Y_Count=1, Falloff="Axis", Start=-2.0, End=2.0)
+check(sizes(item) == [0.05, 0.1, 0.15, 0.2], "distribute: axis falloff, zero-size copy culled")
+put(dist, Freeze_Z=True)
+check(sizes(item) == [0.2, 0.2, 0.2, 0.2], "distribute: Freeze Z")
+
+reset()
+item = cube("Stud", size=0.2)
+area = cube("Area", size=2.0)
+add('DISTRIBUTE', [item, area], item)
+dist = item.modifiers[0]
+check(nodes.input_value(dist, "Proximity Object") is area and nodes.input_value(dist, "Falloff") == "Object"
+      and area.display_type == 'WIRE' and area.parent is item, "distribute: second object = Proximity Object, utility")
+put(dist, X_Count=7, Y_Count=1, Fade=2.0)
+check(sizes(item) == [0.1], "distribute: object falloff, 0 on the edge and outside, half inside")
+put(dist, Fade=0.5, Invert=True)
+check(len(sizes(item)) == 6, "distribute: invert")
+put(dist, Invert=False, Realize=False)
+ev = item.evaluated_get(bpy.context.evaluated_depsgraph_get())
+check(len(ev.to_mesh().vertices) == 0, "distribute: instances (Realize off), no mesh")
+ev.to_mesh_clear()
+put(dist, Realize=True)
+rows = utility_tree.rows(item)
+check(any(r.obj is area for r in rows), "distribute: proximity object listed in Manage Utilities")
+utility_tree.remove_row(next(r for r in utility_tree.rows(item) if r.obj is area))
+check(len(item.modifiers) == 1 and len(spots(item)) == 7, "distribute: X keeps the modifier, full size without the object")
+
+reset()
+host = cube("Host", size=4.0)
+stud = cube("Stud", size=0.2)
+select([stud, host], host)
+host.modifiers.new("Cut", 'BOOLEAN').object = stud
+add('DISTRIBUTE', [stud, host], stud)
+check(nodes.input_value(stud.modifiers[0], "Proximity Object") is None, "distribute: no proximity object that it cuts (cycle)")
+
 # --- menus --------------------------------------------------------------------------------------
 drawn = bpy.types.VIEW3D_MT_object._dyn_ui_initialize()
 check(nodes.menu_item not in drawn and not any(getattr(f, "__module__", "").endswith("bools") for f in drawn),

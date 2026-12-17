@@ -95,8 +95,8 @@ def keeps_working(host, mod, obj):
 
     if mod.type != 'NODES':
         return False
-    if nodes.is_group(mod, nodes.RADIAL):
-        return True                                     # the center is optional
+    if nodes.is_group(mod, nodes.RADIAL) or nodes.is_group(mod, nodes.DISTRIBUTE):
+        return True                                     # the center / proximity / axis object is optional
     if nodes.is_group(mod, nodes.CUTTER):
         return nodes.input_value(mod, "Object") is not obj
     return bool(main_tools.modifier_objects(mod) - {obj, host})
@@ -158,7 +158,7 @@ def restore_object(obj, host=None):
 def remove_row(row):
     """Remove the row's modifier; returns what happened to the object:
     'kept' (used elsewhere), 'restored', 'deleted' (proxy). A Radial Cutter's part gets its
-    Radial Array around the host back."""
+    Radial Array around the host back; Distribute only lets go of its Proximity / Axis Object."""
     from . import nodes
 
     from . import radial
@@ -166,6 +166,8 @@ def remove_row(row):
     host, mod, obj = row
     if nodes.is_group(mod, nodes.CUTTER) and nodes.input_value(mod, "Object") is obj:
         radial.to_radial(host, mod)                     # the array goes back onto the part
+    elif nodes.is_group(mod, nodes.DISTRIBUTE):
+        release(host, mod, obj)                         # the copies stay, full size without the object
     elif not (main_tools.modifier_objects(mod) - {obj, host} and release(host, mod, obj)):
         _remove_modifier(host, mod)
     if users(obj):
