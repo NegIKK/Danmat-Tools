@@ -90,13 +90,25 @@ class Tree:
         self.link(merge.outputs['Geometry'], switch.inputs['True'])
         return switch.outputs[0]
 
-    def finish(self, geometry, x, y):
+    def finish(self, geometry, x, y, internal=False):
+        """``internal``: a part of other groups - not an asset, not offered as a modifier."""
         self.step(None)
         out = self.node('NodeGroupOutput', x, y)
         self.link(geometry, out.inputs[0])
-        self.group.asset_mark()
-        self.group.asset_data.description = self.group.description
+        if internal:
+            self.group.is_modifier = False
+        else:
+            self.group.asset_mark()
+            self.group.asset_data.description = self.group.description
         self.group.use_fake_user = True
+
+    def subgroup(self, name, x, y, label="", **values):
+        """A node of another group of this file; ``values`` set its unlinked inputs by name."""
+        node = self.node('GeometryNodeGroup', x, y, label)
+        node.node_tree = bpy.data.node_groups[name]
+        for key, value in values.items():
+            node.inputs[key.replace("_", " ")].default_value = value
+        return node
 
 
 def merge_panel(tree):
@@ -172,143 +184,229 @@ def build_instance(name):
     t.finish(real.outputs[0], 700, 0)
 
 
-def build_radial(name):
-    t = Tree(name, "Copies of this object, or of another object added to it, around an origin")
+COPIES, MESH_BOOLEAN = "DNMT Radial Copies", "DNMT Mesh Boolean"
+AXES = ("X", "Y", "Z")
+
+
+def spread_sockets(t):
     t.socket("Count", 'Int', default_value=6, min_value=1, max_value=10000)
     spread = t.socket("Spread", 'Menu', description="Full Circle: evenly over 360 degrees. Arc: first to last copy over Angle")
     t.socket("Angle", 'Float', default_value=math.pi / 2, subtype='ANGLE', description="Arc from the first to the last copy")
-    centre = t.panel("Center")
-    t.socket("Center Object", 'Object', centre, description="Rotate around its origin. Empty: around this object's origin. "
-                         "Not an object that itself uses this one (Attach, Boolean): the add-on sets Host Center instead")
-    axis = t.socket("Axis", 'Menu', centre)
-    axes_of = t.socket("Axes Of", 'Menu', centre, description="Whose local axes are used when Center Object is set")
-    host = t.panel("Host Center", closed=True)
-    t.socket("Follow Host", 'Bool', host, default_value=False,
-             description="Set by the add-on: the center is the origin of the object this one is attached to / cuts, "
-                         "given by drivers (that object cannot be the Center Object: dependency cycle)")
-    t.socket("Host Location", 'Vector', host, subtype='TRANSLATION', description="World location (driven)")
-    t.socket("Host Rotation", 'Vector', host, subtype='EULER', description="World rotation (driven)")
-    merge_panel(t)
-    source = t.panel("Source")
-    t.socket("Array Other Object", 'Bool', source, default_value=False,
-             description="Keep this object as it is and add the copies of Object to it")
-    t.socket("Object", 'Object', source, description="What is copied. Its own array is not needed: remove or disable it")
+    return spread
 
-    t.step("What is copied")
-    use_other = t.inputs(1140, 760, "Array Other Object")
-    this = t.inputs(1140, 660, "Geometry")
-    given = t.inputs(920, 500, "Object")
-    other = t.node('GeometryNodeObjectInfo', 1140, 560, "Other Object", transform_space='RELATIVE')
-    t.link(given.outputs["Object"], other.inputs['Object'])
-    copied = t.node('GeometryNodeSwitch', 1360, 700, "This or Other", input_type=GEOMETRY)
-    t.link(use_other.outputs["Array Other Object"], copied.inputs['Switch'])
-    t.link(this.outputs["Geometry"], copied.inputs['False'])
-    t.link(other.outputs['Geometry'], copied.inputs['True'])
 
-    t.step("Center (no object: own origin, no rotation)")
-    given = t.inputs(0, 240, "Center Object")
-    object_info = t.node('GeometryNodeObjectInfo', 220, 300, "Center Object", transform_space='RELATIVE')
-    t.link(given.outputs["Center Object"], object_info.inputs['Object'])
-
-    t.step("Host Center: driven world transform, in this object's space")
-    driven = t.inputs(-760, 1120, "Host Location", "Host Rotation")
-    world = t.node('FunctionNodeCombineTransform', -520, 1120, "Host in World")
-    t.link(driven.outputs["Host Location"], world.inputs['Translation'])
-    t.link(driven.outputs["Host Rotation"], world.inputs['Rotation'])
-    me = t.node('GeometryNodeSelfObject', -760, 920)
-    mine = t.node('GeometryNodeObjectInfo', -520, 920, "This Object", transform_space='ORIGINAL')
-    t.link(me.outputs[0], mine.inputs['Object'])
-    inverse = t.node('FunctionNodeInvertMatrix', -300, 920, "World to This")
-    t.link(mine.outputs['Transform'], inverse.inputs[0])
-    relative = t.node('FunctionNodeMatrixMultiply', -80, 1040, "Host in This")
-    t.link(inverse.outputs[0], relative.inputs[0])
-    t.link(world.outputs[0], relative.inputs[1])
-    split = t.node('FunctionNodeSeparateTransform', 140, 1040)
-    t.link(relative.outputs[0], split.inputs[0])
-
-    t.step("Object or Host Center")
-    follow = t.inputs(440, 620, "Follow Host")
-    loc = t.node('GeometryNodeSwitch', 700, 620, "Location", input_type=VECTOR)
-    rot = t.node('GeometryNodeSwitch', 700, 420, "Rotation", input_type='ROTATION')
-    for switch, a, b in ((loc, 'Location', 'Translation'), (rot, 'Rotation', 'Rotation')):
-        t.link(follow.outputs["Follow Host"], switch.inputs['Switch'])
-        t.link(object_info.outputs[a], switch.inputs['False'])
-        t.link(split.outputs[b], switch.inputs['True'])
-    info = {'Location': loc.outputs[0], 'Rotation': rot.outputs[0]}
-
-    t.step("Rotation axis")
-    given = t.inputs(480, -120, "Axis")
-    pick = t.menu(700, -60, VECTOR, ("X", "Y", "Z"), "Local Axis")
-    for i in range(3):
-        pick.inputs[i + 1].default_value = [float(i == j) for j in range(3)]
-    t.link(given.outputs["Axis"], pick.inputs[0])
-    turned = t.node('FunctionNodeRotateVector', 920, 40, "Center's Axis")
-    t.link(pick.outputs[0], turned.inputs['Vector'])
-    t.link(info['Rotation'], turned.inputs['Rotation'])
-    whose = t.inputs(920, -160, "Axes Of")
-    axis_out = t.menu(1140, 40, VECTOR, ("This Object", "Center Object"), "Axes Of")
-    t.link(whose.outputs["Axes Of"], axis_out.inputs[0])
-    t.link(pick.outputs[0], axis_out.inputs[1])
-    t.link(turned.outputs[0], axis_out.inputs[2])
+def build_copies(name):
+    """The core both radial groups share: copies of a geometry turned around a pivot."""
+    t = Tree(name, "Copies of the geometry turned around Pivot about Axis (used inside DNMT Radial Array / Cutter)")
+    spread = spread_sockets(t)
+    t.socket("Pivot", 'Vector', subtype='TRANSLATION')
+    t.socket("Axis", 'Vector', default_value=(0.0, 0.0, 1.0))
 
     t.step("Angle between copies")
-    count = t.inputs(480, -800, "Count")
-    spread_in = t.inputs(920, -560, "Spread")
-    full = t.node('ShaderNodeMath', 920, -640, "360 / Count", operation='DIVIDE')
+    count = t.inputs(0, -200, "Count")
+    spread_in = t.inputs(440, 60, "Spread")
+    full = t.node('ShaderNodeMath', 440, -40, "360 / Count", operation='DIVIDE')
     full.inputs[0].default_value = math.tau
     t.link(count.outputs["Count"], full.inputs[1])
-    gaps = t.node('ShaderNodeMath', 700, -820, "Count - 1", operation='SUBTRACT')
+    gaps = t.node('ShaderNodeMath', 220, -220, "Count - 1", operation='SUBTRACT')
     t.link(count.outputs["Count"], gaps.inputs[0])
     gaps.inputs[1].default_value = 1.0
-    angle_in = t.inputs(700, -1000, "Angle")
-    arc = t.node('ShaderNodeMath', 920, -840, "Angle / (Count - 1)", operation='DIVIDE')
+    angle_in = t.inputs(220, -420, "Angle")
+    arc = t.node('ShaderNodeMath', 440, -240, "Angle / (Count - 1)", operation='DIVIDE')
     t.link(angle_in.outputs["Angle"], arc.inputs[0])
     t.link(gaps.outputs[0], arc.inputs[1])
-    step = t.menu(1140, -680, FLOAT, ("Full Circle", "Arc"), "Spread")
+    step = t.menu(660, -80, FLOAT, ("Full Circle", "Arc"), "Spread")
     t.link(spread_in.outputs["Spread"], step.inputs[0])
     t.link(full.outputs[0], step.inputs[1])
     t.link(arc.outputs[0], step.inputs[2])
 
-    t.step("Copies turned around the center")
-    given = t.inputs(1620, 340, "Count")
-    single = t.node('GeometryNodeGeometryToInstance', 1620, 460)
-    t.link(copied.outputs[0], single.inputs[0])
-    copies = t.node('GeometryNodeDuplicateElements', 1820, 460, domain='INSTANCE')
+    t.step("Copies turned around the pivot")
+    given = t.inputs(1000, 300, "Geometry", "Count")
+    single = t.node('GeometryNodeGeometryToInstance', 1220, 340)
+    t.link(given.outputs["Geometry"], single.inputs[0])
+    copies = t.node('GeometryNodeDuplicateElements', 1420, 340, domain='INSTANCE')
     t.link(single.outputs[0], copies.inputs['Geometry'])
     t.link(given.outputs["Count"], copies.inputs['Amount'])
-    angle = t.node('ShaderNodeMath', 2040, -20, "Copy Index x Step", operation='MULTIPLY')
+    angle = t.node('ShaderNodeMath', 1640, 40, "Copy Index x Step", operation='MULTIPLY')
     t.link(copies.outputs['Duplicate Index'], angle.inputs[0])
     t.link(step.outputs[0], angle.inputs[1])
-    rotation = t.node('FunctionNodeAxisAngleToRotation', 2260, 120)
-    t.link(axis_out.outputs[0], rotation.inputs['Axis'])
+    axis = t.inputs(1640, -160, "Axis", "Pivot")
+    rotation = t.node('FunctionNodeAxisAngleToRotation', 1860, 40)
+    t.link(axis.outputs["Axis"], rotation.inputs['Axis'])
     t.link(angle.outputs[0], rotation.inputs['Angle'])
-    pivot = t.node('NodeReroute', 2380, 235, "Center")
-    t.link(info['Location'], pivot.inputs[0])
-    turn = t.node('GeometryNodeRotateInstances', 2480, 460)
+    turn = t.node('GeometryNodeRotateInstances', 2080, 340)
     turn.inputs['Local Space'].default_value = False
     t.link(copies.outputs['Geometry'], turn.inputs['Instances'])
     t.link(rotation.outputs[0], turn.inputs['Rotation'])
-    t.link(pivot.outputs[0], turn.inputs['Pivot Point'])
-    real = t.node('GeometryNodeRealizeInstances', 2680, 460)
+    t.link(axis.outputs["Pivot"], turn.inputs['Pivot Point'])
+    real = t.node('GeometryNodeRealizeInstances', 2280, 340)
     t.link(turn.outputs[0], real.inputs['Geometry'])
+    t.finish(real.outputs[0], 2520, 340, internal=True)
+    spread.default_value = "Full Circle"
 
-    t.step("Other Object: this one stays too")
-    use_other = t.inputs(2940, 760, "Array Other Object")
-    this = t.inputs(2940, 660, "Geometry")
-    keep = t.node('GeometryNodeSwitch', 3160, 700, "Nothing or This", input_type=GEOMETRY)
-    t.link(use_other.outputs["Array Other Object"], keep.inputs['Switch'])
-    t.link(this.outputs["Geometry"], keep.inputs['True'])
-    joined = t.node('GeometryNodeJoinGeometry', 3380, 460, "This + Copies")
-    t.link(real.outputs[0], joined.inputs[0])
-    t.link(keep.outputs[0], joined.inputs[0])                 # linked last = first
 
+def build_mesh_boolean(name):
+    """Difference / Union / Intersect with a solver picked by menus (the node has them as
+    properties). Only the picked branch is computed."""
+    t = Tree(name, "Boolean of the geometry with Cutter; Operation and Solver as menus (used inside DNMT Radial Cutter)")
+    t.socket("Cutter", 'Geometry')
+    operation = t.socket("Operation", 'Menu')
+    solver = t.socket("Solver", 'Menu')
+    operations, solvers = ("Difference", "Union", "Intersect"), ("Exact", "Float", "Manifold")
+
+    t.step("Menus to numbers (one menu may drive one switch only)")
+    numbers = []
+    for k, (socket, names) in enumerate((("Operation", operations), ("Solver", solvers))):
+        given = t.inputs(0, 1300 - k * 200, socket)
+        menu = t.menu(220, 1300 - k * 200, 'INT', names, socket)
+        for i in range(len(names)):
+            menu.inputs[i + 1].default_value = i
+        t.link(given.outputs[socket], menu.inputs[0])
+        numbers.append(menu.outputs[0])
+    op_index, solver_index = numbers
+
+    def index_switch(x, y, label, count):
+        node = t.node('GeometryNodeIndexSwitch', x, y, label, data_type=GEOMETRY)
+        while len(node.index_switch_items) < count:
+            node.index_switch_items.new()
+        return node
+
+    t.step(None)
+    pick_solver = index_switch(1000, 0, "Solver", len(solvers))
+    t.link(solver_index, pick_solver.inputs['Index'])
+    for row, solver_name in enumerate(solvers):
+        y = 800 - row * 850
+        t.step(f"{solver_name} solver")
+        given = t.inputs(0, y, "Geometry", "Cutter")
+        pick = index_switch(640, y, "Operation", len(operations))
+        t.link(op_index, pick.inputs['Index'])
+        for k, op in enumerate(operations):
+            node = t.node('GeometryNodeMeshBoolean', 320, y - 250 * k, f"{op}",
+                          operation=op.upper(), solver=solver_name.upper())
+            if op == "Difference":
+                t.link(given.outputs["Geometry"], node.inputs['Mesh 1'])
+                t.link(given.outputs["Cutter"], node.inputs['Mesh 2'])
+            else:
+                t.link(given.outputs["Cutter"], node.inputs['Mesh 2'])
+                t.link(given.outputs["Geometry"], node.inputs['Mesh 2'])
+            t.link(node.outputs['Mesh'], pick.inputs[k + 1])
+        t.link(pick.outputs[0], pick_solver.inputs[row + 1])
+    t.finish(pick_solver.outputs[0], 1240, 0, internal=True)
+    operation.default_value, solver.default_value = "Difference", "Exact"
+
+
+def center_sockets(t, axes_of_names, axes_of_description):
+    centre = t.panel("Center")
+    t.socket("Center Object", 'Object', centre, description="Rotate around its origin. Empty: around this object's origin. "
+             "Not an object made from this one (it attaches / cuts it): use DNMT Radial Cutter on that object instead")
+    axis = t.socket("Axis", 'Menu', centre)
+    axes_of = t.socket("Axes Of", 'Menu', centre, description=axes_of_description)
+    return axis, axes_of
+
+
+def center_and_axis(t, x, y, extra_rotations=()):
+    """Pivot = Center Object's origin (none: this object's), axis = local X / Y / Z of the
+    object picked in Axes Of. Returns (pivot socket, axis socket)."""
+    t.step("Center (no object: this object's origin)")
+    given = t.inputs(x, y, "Center Object")
+    info = t.node('GeometryNodeObjectInfo', x + 220, y + 60, "Center Object", transform_space='RELATIVE')
+    t.link(given.outputs["Center Object"], info.inputs['Object'])
+
+    t.step("Rotation axis")
+    given = t.inputs(x, y - 480, "Axis")
+    pick = t.menu(x + 220, y - 420, VECTOR, AXES, "Local Axis")
+    for i in range(3):
+        pick.inputs[i + 1].default_value = [float(i == j) for j in range(3)]
+    t.link(given.outputs["Axis"], pick.inputs[0])
+    rotations = (("Center's Axis", info.outputs['Rotation']), *extra_rotations)
+    turned = []
+    for k, (label, rotation) in enumerate(rotations):
+        node = t.node('FunctionNodeRotateVector', x + 440, y - 320 - k * 160, label)
+        t.link(pick.outputs[0], node.inputs['Vector'])
+        t.link(rotation, node.inputs['Rotation'])
+        turned.append(node)
+    whose = t.inputs(x + 440, y - 320 - len(rotations) * 160, "Axes Of")
+    names = ("This Object", "Center Object") + tuple(r[0].replace("'s Axis", "") for r in extra_rotations)
+    axis_out = t.menu(x + 660, y - 320, VECTOR, names, "Axes Of")
+    t.link(whose.outputs["Axes Of"], axis_out.inputs[0])
+    t.link(pick.outputs[0], axis_out.inputs[1])
+    for k, node in enumerate(turned):
+        t.link(node.outputs[0], axis_out.inputs[k + 2])
+    return info.outputs['Location'], axis_out.outputs[0]
+
+
+def copies_node(t, geometry, pivot, axis, x, y):
+    t.step("Copies (DNMT Radial Copies)")
+    given = t.inputs(x, y - 120, "Count", "Spread", "Angle")
+    node = t.subgroup(COPIES, x + 220, y)
+    t.link(geometry, node.inputs["Geometry"])
+    for name in ("Count", "Spread", "Angle"):
+        t.link(given.outputs[name], node.inputs[name])
+    t.link(pivot, node.inputs["Pivot"])
+    t.link(axis, node.inputs["Axis"])
+    return node.outputs[0]
+
+
+def build_radial(name):
+    t = Tree(name, "Copies of this object around its origin or around another object")
+    spread = spread_sockets(t)
+    axis, axes_of = center_sockets(t, ("This Object", "Center Object"), "Whose local axes: this object's or Center Object's")
+    merge_panel(t)
+
+    pivot, axis_out = center_and_axis(t, 0, 0)
+    t.step(None)
+    this = t.inputs(1000, 260, "Geometry")
+    copies = copies_node(t, this.outputs["Geometry"], pivot, axis_out, 1000, 120)
     t.step("Merge by Distance (optional)")
-    result = t.weld(joined.outputs[0], 3640, 460)
-    t.finish(result, 4340, 460)
+    result = t.weld(copies, 1600, 120)
+    t.finish(result, 2300, 120)
     spread.default_value, axis.default_value, axes_of.default_value = "Full Circle", "Z", "This Object"
 
 
-BUILDERS = {"DNMT Attach": build_attach, "DNMT Instance": build_instance, "DNMT Radial Array": build_radial}
+def build_radial_cutter(name):
+    t = Tree(name, "Copies of another object around this one, joined to it or cutting it "
+                   "(no dependency cycle: this object reads the other one, not the other way round)")
+    t.socket("Object", 'Object', description="What is copied: a cutter or a part. It shows one copy itself, the copies are here")
+    operation = t.socket("Operation", 'Menu', description="Join: add the copies. Difference / Union / Intersect: a boolean with them")
+    solver = t.socket("Solver", 'Menu', description="Boolean solver (not used by Join)")
+    spread = spread_sockets(t)
+    axis, axes_of = center_sockets(t, ("This Object", "Center Object", "Copied Object"),
+                                   "Whose local axes: this object's, Center Object's or the copied object's")
+    merge_panel(t)
+
+    t.step("What is copied")
+    given = t.inputs(0, 700, "Object")
+    other = t.node('GeometryNodeObjectInfo', 220, 760, "Copied Object", transform_space='RELATIVE')
+    t.link(given.outputs["Object"], other.inputs['Object'])
+
+    pivot, axis_out = center_and_axis(t, 0, 200, ((f"Copied Object's Axis", other.outputs['Rotation']),))
+    copies = copies_node(t, other.outputs['Geometry'], pivot, axis_out, 1000, 520)
+
+    t.step("Join or Boolean")
+    this = t.inputs(1600, 820, "Geometry")
+    joined = t.node('GeometryNodeJoinGeometry', 1860, 700, "Join")
+    t.link(copies, joined.inputs[0])
+    t.link(this.outputs["Geometry"], joined.inputs[0])            # linked last = first: this object's geometry
+    pick = t.menu(2500, 640, GEOMETRY, ("Join", "Difference", "Union", "Intersect"), "Operation")
+    t.link(t.inputs(2280, 820, "Operation").outputs["Operation"], pick.inputs[0])
+    t.link(joined.outputs[0], pick.inputs[1])
+    solver_in = t.inputs(1600, 160, "Solver")
+    for k, op in enumerate(("Difference", "Union", "Intersect")):
+        node = t.subgroup(MESH_BOOLEAN, 2080, 520 - k * 200, op, Operation=op)
+        t.link(this.outputs["Geometry"], node.inputs["Geometry"])
+        t.link(copies, node.inputs["Cutter"])
+        t.link(solver_in.outputs["Solver"], node.inputs["Solver"])
+        t.link(node.outputs[0], pick.inputs[k + 2])
+
+    t.step("Merge by Distance (optional)")
+    result = t.weld(pick.outputs[0], 2760, 640)
+    t.finish(result, 3460, 640)
+    operation.default_value, solver.default_value = "Difference", "Exact"
+    spread.default_value, axis.default_value, axes_of.default_value = "Full Circle", "Z", "This Object"
+
+
+BUILDERS = {"DNMT Attach": build_attach, "DNMT Instance": build_instance, COPIES: build_copies,
+            MESH_BOOLEAN: build_mesh_boolean, "DNMT Radial Array": build_radial, "DNMT Radial Cutter": build_radial_cutter}
 
 
 def main():
@@ -323,8 +421,11 @@ def main():
     for name in names:
         old = bpy.data.node_groups.get(name)
         if old is not None:
-            bpy.data.node_groups.remove(old)
+            old.name = name + " (replaced)"
         BUILDERS[name](name)
+        if old is not None:                     # groups that use it get the new one
+            old.user_remap(bpy.data.node_groups[name])
+            bpy.data.node_groups.remove(old)
     bpy.context.preferences.filepaths.save_version = 0
     bpy.ops.wm.save_as_mainfile(filepath=str(BLEND), compress=True)
 

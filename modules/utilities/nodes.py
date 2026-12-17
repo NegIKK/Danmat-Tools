@@ -1,14 +1,16 @@
-"""Geometry Nodes modifiers of the add-on: Attach, Instance, Radial Array.
+"""Geometry Nodes modifiers of the add-on: Attach, Instance, Radial Array, Radial Cutter.
 
 The node groups live in ``assets/dnmt_nodes.blend`` - made to be opened and edited by hand; the
 add-on appends a group by name the first time it is needed, a group already in the file is used
-as it is (so edits made inside a project stay).
+as it is (so edits made inside a project stay). Everything works without the add-on: no
+helper objects, no drivers.
 
 The active object is the one everything is about, the operator works by what is selected:
 - Attach: the selected objects are joined to the active one;
 - Instance: every selected object shows the active one's final geometry;
 - Radial Array: one object - copies of itself around its origin; more - every selected object is
-  copied around the active one (F9: the copies are joined to the active object instead).
+  copied around the active one. A selected object the active one already cuts / attaches gets a
+  Radial Cutter on the active one instead (radial.py: no dependency cycle).
 "Instance to Original" turns an instance back into a real copy: the original's mesh, modifiers and
 their utilities.
 """
@@ -20,7 +22,8 @@ import bpy
 from ...libs import main_tools
 
 BLEND = pathlib.Path(__file__).resolve().parents[2] / "assets" / "dnmt_nodes.blend"
-ATTACH, INSTANCE, RADIAL = "DNMT Attach", "DNMT Instance", "DNMT Radial Array"
+ATTACH, INSTANCE, RADIAL, CUTTER = "DNMT Attach", "DNMT Instance", "DNMT Radial Array", "DNMT Radial Cutter"
+INTERNAL = ("DNMT Radial Copies", "DNMT Mesh Boolean")      # parts of other groups
 HOST_TYPES = {'MESH', 'CURVE', 'FONT'}
 
 KINDS = [
@@ -29,59 +32,46 @@ KINDS = [
     ('INSTANCE', "Instance", "Every selected object shows the active object's final geometry instead of its own, "
                              "in its own place", 'DUPLICATE', 1),
     ('RADIAL', "Radial Array", "One object: copies of it around its origin. More objects: every selected one is "
-                              "copied around the active one (F9: the copies join the active object)", 'MOD_ARRAY', 2),
+                              "copied around the active one; one the active already cuts / attaches: Radial Cutter on "
+                              "the active (F9: Radial Cutter Join for all)", 'MOD_ARRAY', 2),
 ]
 GROUPS = {'ATTACH': ATTACH, 'INSTANCE': INSTANCE, 'RADIAL': RADIAL}
-
-
-REQUIRED = {RADIAL: ("Array Other Object", "Follow Host")}   # inputs an older copy in a project lacks
-
-
-def _input_names(group):
-    return {i.name for i in group.interface.items_tree if getattr(i, "in_out", None) == 'INPUT'}
+# menu inputs: item names in order (before 5.2 a menu value is a number, 2 + the item's place)
+MENUS_OF = {
+    "Spread": ("Full Circle", "Arc"), "Axis": ("X", "Y", "Z"),
+    "Axes Of": ("This Object", "Center Object", "Copied Object"),
+    "Operation": ("Join", "Difference", "Union", "Intersect"), "Solver": ("Exact", "Float", "Manifold"),
+}
+MENU_BASE = 2
 
 
 def _append(name):
+    """Append a group (with the groups it uses). A used group the file has already is kept: the
+    appended copy (name.001) gives way to it."""
+    before = set(bpy.data.node_groups)
     with bpy.data.libraries.load(str(BLEND), link=False) as (source, target):
         if name not in source.node_groups:
             raise RuntimeError(f"{name} is missing in {BLEND.name}")
         target.node_groups = [name]
     group = target.node_groups[0]
-    if group.asset_data is not None:
-        group.asset_clear()             # an asset of the library, not of every project
-    group.use_fake_user = False
+    for new in set(bpy.data.node_groups) - before:
+        if new.asset_data is not None:
+            new.asset_clear()             # an asset of the library, not of every project
+        new.use_fake_user = False
+        base = new.name.rsplit(".", 1)[0]
+        if new is not group and base in INTERNAL and base != new.name and base in bpy.data.node_groups:
+            new.user_remap(bpy.data.node_groups[base])
+            bpy.data.node_groups.remove(new)
     return group
 
 
 def node_group(name):
-    """The group of this file, appended from the add-on's .blend when missing. A copy older than
-    the add-on (without inputs it needs) is replaced, the modifiers keep their values by name."""
+    """The group of this file, appended from the add-on's .blend when missing."""
     group = bpy.data.node_groups.get(name)
     if group is None or group.bl_idname != 'GeometryNodeTree':
         group = _append(name)
-    elif not set(REQUIRED.get(name, ())) <= _input_names(group):
-        group = _upgrade(group)
     group.is_modifier = True                # older files: the group could not be picked in a modifier
     return group
-
-
-def _upgrade(old):
-    name = old.name
-    users = [(obj, mod) for obj in bpy.data.objects for mod in getattr(obj, "modifiers", ())
-             if mod.type == 'NODES' and mod.node_group is old]
-    kept = [(obj, mod.name, {n: input_value(mod, n) for n in _input_names(old)}) for obj, mod in users]
-    old.name = name + " (old)"
-    new = _append(name)
-    new.name = name
-    for obj, mod_name, values in kept:
-        mod = obj.modifiers[mod_name]
-        mod.node_group = new
-        for key, value in values.items():
-            if key in _input_names(new) and key != "Geometry" and value is not None:
-                set_input(mod, key, value)
-    if old.users == 0:
-        bpy.data.node_groups.remove(old)
-    return new
 
 
 def object_slots(mod):
@@ -124,92 +114,51 @@ def attach_objects(host, objects, new_modifier=False):
     return used, [o for o in objects if o in there]
 
 
+def _item(mod, name):
+    for item in mod.node_group.interface.items_tree:
+        if getattr(item, "in_out", None) == 'INPUT' and item.name == name:
+            return item
+    return None
+
+
 def input_value(mod, name):
-    """Value of a Geometry Nodes modifier input by its interface name (None when missing)."""
-    for item in mod.node_group.interface.items_tree:
-        if getattr(item, "in_out", None) == 'INPUT' and item.name == name:
-            inputs = getattr(getattr(mod, "properties", None), "inputs", None)
-            return getattr(getattr(inputs, item.identifier), "value", None) if inputs is not None else mod.get(item.identifier)
-    return None
-
-
-# --- array centers without dependency cycles ---------------------------------------------------
-# Object Info makes a modifier wait for the whole geometry of its object, even when only the
-# transform is read. A part arrayed around its host and then attached to / cut from that host is
-# a cycle. Then the array follows the host by drivers (they read only the transform): Center
-# Object is cleared, Follow Host is on, Host Location / Host Rotation are driven by the host.
-
-LEGACY_CENTER_KEY = "dnmt_center"     # 0.8.2 - 0.9.0: an Empty stood in for the host
-
-
-def is_center(obj):
-    """An Empty of an older version standing in for a host (replaced by drivers when met)."""
-    return bool(obj.get(LEGACY_CENTER_KEY))
-
-
-def _input_path(mod, name):
-    for item in mod.node_group.interface.items_tree:
-        if getattr(item, "in_out", None) == 'INPUT' and item.name == name:
-            if getattr(getattr(mod, "properties", None), "inputs", None) is not None:
-                return f'modifiers["{mod.name}"].properties.inputs.{item.identifier}.value'
-            return f'modifiers["{mod.name}"]["{item.identifier}"]'
-    return None
-
-
-DRIVEN = (("Host Location", ('LOC_X', 'LOC_Y', 'LOC_Z')), ("Host Rotation", ('ROT_X', 'ROT_Y', 'ROT_Z')))
-
-
-def drop_drivers(obj, mod):
-    """Remove the drivers of ``mod``'s inputs."""
-    anim = obj.animation_data
-    if anim is None:
-        return
-    prefix = f'modifiers["{mod.name}"]'
-    for curve in [c for c in anim.drivers if c.data_path.startswith(prefix)]:
-        anim.drivers.remove(curve)
-
-
-def followed_host(mod):
-    """The object a Follow Host array is driven by (None when not following)."""
-    obj = mod.id_data
-    path = _input_path(mod, "Host Location") if is_group(mod, RADIAL) else None
-    if path is None or not input_value(mod, "Follow Host") or obj.animation_data is None:
+    """Value of a Geometry Nodes modifier input by its interface name (None when missing).
+    Menus give the item's name in every version."""
+    item = _item(mod, name)
+    if item is None:
         return None
-    for curve in obj.animation_data.drivers:
-        if curve.data_path == path and curve.driver.variables:
-            return curve.driver.variables[0].targets[0].id
-    return None
+    inputs = getattr(getattr(mod, "properties", None), "inputs", None)
+    if inputs is not None:
+        return getattr(getattr(inputs, item.identifier), "value", None)
+    value = mod.get(item.identifier)
+    if item.socket_type == 'NodeSocketMenu' and isinstance(value, int):
+        names = MENUS_OF.get(name, ())
+        return names[value - MENU_BASE] if 0 <= value - MENU_BASE < len(names) else None
+    if hasattr(value, "to_list"):
+        value = value.to_list()
+    return value
 
 
-def follow_host(mod, host):
-    """The array of ``mod`` turns around ``host``'s origin and axes without reading its geometry."""
-    obj = mod.id_data
-    drop_drivers(obj, mod)
-    set_input(mod, "Center Object", None)
-    set_input(mod, "Follow Host", True)
-    for name, kinds in DRIVEN:
-        path = _input_path(mod, name)
-        for index, kind in enumerate(kinds):
-            driver = obj.driver_add(path, index).driver
-            driver.type = 'AVERAGE'              # one variable, no Python expression
-            var = driver.variables.new()
-            var.name = kind.lower()
-            var.type = 'TRANSFORMS'
-            target = var.targets[0]
-            target.id = host
-            target.transform_type = kind
-            target.transform_space = 'WORLD_SPACE'
-            target.rotation_mode = 'XYZ'
-    obj.update_tag()
+def set_input(mod, name, value):
+    """Set an input by its interface name; menus by item name. False when it is missing."""
+    item = _item(mod, name)
+    if item is None:
+        return False
+    inputs = getattr(getattr(mod, "properties", None), "inputs", None)
+    if inputs is not None:
+        getattr(inputs, item.identifier).value = value
+    else:
+        if item.socket_type == 'NodeSocketMenu' and isinstance(value, str):
+            names = MENUS_OF.get(name, ())
+            if value not in names:
+                return False
+            value = MENU_BASE + names.index(value)
+        mod[item.identifier] = value
+    mod.id_data.update_tag()
+    return True
 
 
-def set_center(mod, center):
-    """An ordinary Center Object (or none): no drivers."""
-    if input_value(mod, "Follow Host"):
-        drop_drivers(mod.id_data, mod)
-        set_input(mod, "Follow Host", False)
-    set_input(mod, "Center Object", center)
-
+# --- what an object is made of ---------------------------------------------------------------
 
 def _geometry_sources(obj):
     """Objects whose geometry the modifiers of ``obj`` wait for."""
@@ -234,62 +183,6 @@ def _closure(obj):
     return seen
 
 
-def free_centers(host):
-    """Arrays among everything ``host`` is made of whose center depends on them: they follow the
-    center by drivers instead. An Empty of an older version gives way to its host. All other
-    settings stay. Returns the changed objects."""
-    changed, legacy = [], []
-    for obj in _closure(host):
-        for mod in list(getattr(obj, "modifiers", ())):
-            if not is_group(mod, RADIAL):
-                continue
-            center = input_value(mod, "Center Object")
-            if center is not None and is_center(center) and center.parent is not None:
-                mod = _upgraded(obj, mod)
-                follow_host(mod, center.parent)
-                legacy.append(center)
-                changed.append(obj)
-            elif center is not None and center is not obj and obj in _closure(center):
-                mod = _upgraded(obj, mod)
-                follow_host(mod, center)
-                changed.append(obj)
-    for empty in set(legacy):
-        _drop_legacy(empty)
-    return changed
-
-
-def _upgraded(obj, mod):
-    name = mod.name
-    node_group(RADIAL)                      # an older group without Follow Host is replaced
-    return obj.modifiers[name]
-
-
-def _drop_legacy(empty):
-    from .utility_tree import users
-
-    if not users(empty):
-        bpy.data.objects.remove(empty, do_unlink=True)
-
-
-def drop_legacy_centers():
-    """Files of 0.8.2 - 0.9.0: every array around an Empty center follows the Empty's host."""
-    for name in [o.name for o in bpy.data.objects if is_center(o)]:
-        empty = bpy.data.objects.get(name)
-        if empty is None:
-            continue
-        for user, _mod in _users_of(empty):
-            free_centers(user)
-        empty = bpy.data.objects.get(name)
-        if empty is not None:
-            _drop_legacy(empty)
-
-
-def _users_of(obj):
-    from .utility_tree import users
-
-    return users(obj)
-
-
 class OBJECT_OT_dnmt_add_nodes(bpy.types.Operator):
     bl_idname = "object.dnmt_add_nodes"
     bl_label = "DNMT Nodes"
@@ -303,8 +196,8 @@ class OBJECT_OT_dnmt_add_nodes(bpy.types.Operator):
         name="Make Utilities", description="Attached objects: utility display, not rendered, parented to the active object",
         default=True)  # type: ignore
     array_selected: bpy.props.BoolProperty(
-        name="Copies Join Active", description="The copies of the selected objects are added to the active object "
-        "(one modifier on it per object). Off: every selected object gets its own array around the active one",
+        name="Copies Join Active", description="A Radial Cutter (Join) on the active object per selected object: "
+        "the copies are added to the active one. Off: every selected object gets its own array around the active one",
         default=False)  # type: ignore
 
     @classmethod
@@ -351,15 +244,25 @@ class OBJECT_OT_dnmt_add_nodes(bpy.types.Operator):
         if not others:
             self.report({'WARNING'}, "Select the objects to attach, then the object they join")
             return {'CANCELLED'}
-        used, known = attach_objects(host, others, self.new_modifier)
-        for obj in others:
+        from . import radial
+
+        converted = []
+        for obj in list(others):                # arrayed around this host: Radial Cutter, Join
+            array = radial.around(obj, host)
+            if array is not None and radial.cutter_of(host, obj) is None:
+                radial.to_cutter(obj, array, host, 'JOIN')
+                converted.append(obj)
+                others.remove(obj)
+        used, known = attach_objects(host, others, self.new_modifier) if others else ([], [])
+        for obj in (*others, *converted):
             if self.as_utility and obj not in known:
                 bools.apply_utility_display(obj)
                 bools.parent_keep(obj, host)
-        free_centers(host)
-        note = f"Attached {len(others) - len(known)} object(s)"
+        note = f"Attached {len(others) - len(known) + len(converted)} object(s)"
         if known:
             note += f"; {len(known)} attached already"
+        if converted:
+            note += f"; Radial Array of {', '.join(o.name for o in converted)} converted to Radial Cutter on {host.name}"
         self.report({'INFO'}, note)
         return {'FINISHED'}
 
@@ -381,7 +284,7 @@ class OBJECT_OT_dnmt_add_nodes(bpy.types.Operator):
         return {'FINISHED'} if done else {'CANCELLED'}
 
     def radial(self, active, parts):
-        from . import bools
+        from . import bools, radial
 
         if not parts:                                   # one object: around its own origin
             if self._not_host(active):
@@ -389,27 +292,54 @@ class OBJECT_OT_dnmt_add_nodes(bpy.types.Operator):
             add_modifier(active, RADIAL)
             self._scale_note([active])
             return {'FINISHED'}
-        if self.array_selected:                         # copies joined to the active object
-            if self._not_host(active):
-                return {'CANCELLED'}
-            for part in parts:
-                mod = add_modifier(active, RADIAL)
-                if not (set_input(mod, "Array Other Object", True) and set_input(mod, "Object", part)):
-                    active.modifiers.remove(mod)
-                    self.report({'WARNING'}, f"This file has an older {RADIAL}: rename that node group and try again")
-                    return {'CANCELLED'}
-                if self.as_utility:
-                    bools.apply_utility_display(part)
-                    bools.parent_keep(part, active)
-            free_centers(active)
-            self._scale_note([active])
-            return {'FINISHED'}
-        for part in parts:                              # every part around the active object
-            set_center(add_modifier(part, RADIAL), active)
-        for obj in (active, *parts):                    # a part the active one is made of: drivers
-            free_centers(obj)
-        self._scale_note(parts)
-        return {'FINISHED'}
+        if self.array_selected and self._not_host(active):
+            return {'CANCELLED'}
+        arrays, cutters, refused = [], [], []
+        for part in parts:
+            use, mod = radial.used_by(active, part)
+            if use in radial.REFUSED:
+                refused.append(part)
+            elif self.array_selected or use in ('BOOLEAN', 'ATTACH'):
+                cutters.append(self._cutter(active, part, use, mod))
+            elif use == 'CUTTER':
+                continue                                # copied around the active one already
+            else:                                       # copies of itself around the active one
+                array_mod = add_modifier(part, RADIAL)
+                set_input(array_mod, "Center Object", active)
+                arrays.append(part)
+        notes = []
+        if cutters:
+            notes.append(f"Radial Cutter on {active.name}: " + ", ".join(p.name for p in cutters))
+        if arrays:
+            notes.append(f"Radial Array around {active.name}: " + ", ".join(p.name for p in arrays))
+        if refused:
+            notes.append(radial.REFUSED_NOTE + ": " + ", ".join(p.name for p in refused))
+        self.report({'WARNING'} if refused else {'INFO'}, "; ".join(notes) or "Nothing to do")
+        self._scale_note([active] if cutters else arrays)
+        return {'FINISHED'} if cutters or arrays else {'CANCELLED'}
+
+    def _cutter(self, host, part, use, mod):
+        """A Radial Cutter of ``part`` on ``host``, in place of how the host used it."""
+        from . import bools, radial
+
+        operation, solver, index = 'JOIN', 'EXACT', None
+        if use == 'BOOLEAN':
+            operation, solver = mod.operation, mod.solver
+            index = host.modifiers.find(mod.name)
+            host.modifiers.remove(mod)
+        elif use == 'ATTACH':
+            from .utility_tree import release, _remove_modifier
+            index = host.modifiers.find(mod.name) + 1
+            if not release(host, mod, part):
+                index -= 1
+                _remove_modifier(host, mod)
+        else:
+            solver = bools.default_solver()
+        radial.add_cutter(host, part, operation, solver, index)
+        if use is None and self.as_utility:
+            bools.apply_utility_display(part)
+            bools.parent_keep(part, host)
+        return part
 
     def _scale_note(self, objects):
         for obj in objects:
@@ -418,12 +348,6 @@ class OBJECT_OT_dnmt_add_nodes(bpy.types.Operator):
                 self.report({'WARNING'}, f"{obj.name} has a non-uniform scale: the circle is squashed until it is "
                                          "applied (Ctrl+A)")
                 return
-
-
-def set_input(mod, name, value):
-    from .bools import set_gn_input
-
-    return set_gn_input(mod, name, value)
 
 
 # --- instance back to the original -----------------------------------------------------------
@@ -470,12 +394,6 @@ def _remap(obj, mapping):
             for identifier, value in _gn_object_inputs(mod):
                 if value in mapping:
                     _set_gn(mod, identifier, mapping[value])
-    if obj.animation_data is not None:                  # Follow Host drivers came with copy()
-        for curve in obj.animation_data.drivers:
-            for var in curve.driver.variables:
-                for target in var.targets:
-                    if target.id in mapping:
-                        target.id = mapping[target.id]
 
 
 def _copy_modifiers(source, target, index):
@@ -489,7 +407,6 @@ def _copy_modifiers(source, target, index):
         names += [m.name for m in target.modifiers if m.name not in before]
     for k, name in enumerate(names):
         target.modifiers.move(target.modifiers.find(name), index + k)
-    return list(zip(source.modifiers, names))
 
 
 def instance_to_original(obj, linked=False):
@@ -515,7 +432,7 @@ def instance_to_original(obj, linked=False):
         if slot.link == 'OBJECT':
             own.link = 'OBJECT'
             own.material = slot.material
-    pairs = _copy_modifiers(source, obj, index)
+    _copy_modifiers(source, obj, index)
 
     utilities = _own_utilities(source)
     mapping = {source: obj}
@@ -532,10 +449,6 @@ def instance_to_original(obj, linked=False):
         copy.matrix_parent_inverse = inverse
         _remap(copy, mapping)
     _remap(obj, mapping)
-    for mod_of_source, name in pairs:                  # drivers do not come with the modifiers
-        host = followed_host(mod_of_source)
-        if host is not None:
-            follow_host(obj.modifiers[name], mapping.get(host, host))
     obj.update_tag()
     return [mapping[u] for u in utilities]
 
@@ -584,27 +497,14 @@ def menu_item(self, context):
     self.layout.menu(OBJECT_MT_dnmt_nodes.bl_idname, icon='GEOMETRY_NODES')
 
 
-@bpy.app.handlers.persistent
-def _on_load(*_args):
-    try:
-        drop_legacy_centers()
-    except Exception as exc:
-        print("DNMTools array centers:", exc)
-
-
 def register():
     for cls in classes:
         bpy.utils.register_class(cls)
-    bpy.app.handlers.load_post.append(_on_load)
-    # the file open while the add-on is enabled (bpy.data is not writable during register)
-    bpy.app.timers.register(lambda: _on_load() or None, first_interval=0.1)
     for name in MENUS:
         getattr(bpy.types, name).append(menu_item)
 
 
 def unregister():
-    if _on_load in bpy.app.handlers.load_post:
-        bpy.app.handlers.load_post.remove(_on_load)
     for name in MENUS:
         getattr(bpy.types, name).remove(menu_item)
     for cls in reversed(classes):

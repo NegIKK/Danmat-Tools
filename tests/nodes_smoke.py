@@ -27,7 +27,7 @@ os.symlink(ROOT, tmp / "dnmtools")
 sys.path.insert(0, str(tmp))
 import dnmtools as addon  # noqa: E402
 from dnmtools.libs import main_tools  # noqa: E402
-from dnmtools.modules.utilities import bools, detach, nodes, utility_tree  # noqa: E402
+from dnmtools.modules.utilities import bools, detach, nodes, radial, utility_tree  # noqa: E402
 
 addon.register()
 scene = bpy.context.scene
@@ -78,20 +78,10 @@ def same_set(a, b, eps=1e-4):
 
 
 def put(mod, **values):
-    """Set inputs by name; menus before 5.2 take an item number."""
+    """Set inputs by name (menus by item name in every version)."""
     for name, value in values.items():
-        name = name.replace("_", " ")
-        if isinstance(value, str) and value in MENU_ITEMS and not hasattr(mod, "properties"):
-            item = next(i for i in mod.node_group.interface.items_tree if i.name == name)
-            first = FIRST_ITEM.setdefault(name, mod[item.identifier] - MENU_ITEMS[item.default_value])
-            mod[item.identifier] = first + MENU_ITEMS[value]
-        else:
-            assert bools.set_gn_input(mod, name, value), name
+        assert nodes.set_input(mod, name.replace("_", " "), value), name
     mod.id_data.update_tag()
-
-
-FIRST_ITEM = {}      # number of a menu's first item, from the default of a fresh modifier (before 5.2)
-MENU_ITEMS = {"X": 0, "Y": 1, "Z": 2, "This Object": 0, "Center Object": 1, "Full Circle": 0, "Arc": 1}
 
 
 def add(kind, objects, active, **kw):
@@ -264,109 +254,118 @@ add('RADIAL', [obj], obj)
 put(obj.modifiers[0], Merge_by_Distance=True)
 check(len(centers(obj, 1)) == 7, "radial: merged slices share the center and the edges")
 
-# the array of another object lives on the host
+# F9 Copies Join Active: a Radial Cutter (Join) on the host
 reset()
 host, part = cube("Host", (1, 2, 0), (0, 0, 0.4)), cube("Part", (4, 2, 0), size=0.5)
-check(add('RADIAL', [host, part], host, array_selected=True) == {'FINISHED'}, "radial other: added to the host")
+check(add('RADIAL', [host, part], host, array_selected=True) == {'FINISHED'}, "cutter join: added to the host")
 mod = host.modifiers[0]
+check(nodes.is_group(mod, nodes.CUTTER) and nodes.input_value(mod, "Operation") == "Join", "cutter join: Radial Cutter, Join")
 expected = [tuple(host.location)] + ring(part.location, host.location, (0, 0, 1), full6)
-check(close(centers(host), expected), "radial other: host first, copies around its origin")
-check(part.parent is host and part.display_type == 'WIRE', "radial other: the part is a utility")
+check(close(centers(host), expected), "cutter join: host first, copies around its origin")
+check(part.parent is host and part.display_type == 'WIRE', "cutter join: the part is a utility")
 third = cube("Third", (0, 0, 0))
 put(mod, Center_Object=third)
-check(close(centers(host), [tuple(host.location)] + ring(part.location, third.location, (0, 0, 1), full6)), "radial other: a third object as the center")
+check(close(centers(host), [tuple(host.location)] + ring(part.location, third.location, (0, 0, 1), full6)), "cutter join: a third object as the center")
+put(mod, Axes_Of="Copied Object")
+part.rotation_euler = (0.5, 0, 0)
+bpy.context.view_layer.update()
+axis = part.matrix_world.to_3x3() @ Vector((0, 0, 1))
+check(same_set(centers(host)[1:], ring(part.location, third.location, axis, full6)), "cutter join: the copied object's axes")
+part.rotation_euler = (0, 0, 0)
+put(mod, Axes_Of="This Object")
 utility_tree.remove_row(next(r for r in utility_tree.rows(host) if r.obj is part))
-check(len(host.modifiers) == 0, "radial other: X on the copied object removes the modifier")
+back = part.modifiers[0] if part.modifiers else None
+check(not host.modifiers and back is not None and nodes.input_value(back, "Center Object") is third,
+      "cutter join: X gives the part its Radial Array around the center back")
+check(part.display_type == 'TEXTURED', "cutter join: the part is a normal object again")
 
-# set the array up on the part first, attach / cut later: no cycle, no new setup
+# set the array up on the part first, attach / cut later: converted, settings kept
 for use in ("attach", "bool", "proxy"):
     reset()
     host = cube("Host", (1, 2, 0), (0, 0.3, 0), size=4.0)
     part = cube("Part", (3, 2, 0), (0, 0.3, 0.2), size=0.5)
     add('RADIAL', [part, host], host)
-    mod = part.modifiers[0]
-    put(mod, Count=4, Axes_Of="Center Object")
+    put(part.modifiers[0], Count=4, Axes_Of="Center Object", Spread="Arc", Angle=1.5)
     was = centers(part)
     if use == "attach":
         add('ATTACH', [host, part], host)
     else:
-        bools.bool_objects([host], [part], 'DIFFERENCE', proxy=use == "proxy")
-    bpy.context.view_layer.update()
-    check(nodes.input_value(mod, "Center Object") is None and nodes.followed_host(mod) is host, f"{use}: the array follows the host by drivers")
-    check(not any(o.type == 'EMPTY' for o in bpy.data.objects), f"{use}: no Empty")
-    check(close(centers(part), was) and nodes.input_value(mod, "Count") == 4, f"{use}: the array did not change")
-    n = len(centers(host, 1))
-    check(n == (40 if use == "attach" else 8 + 4 * 8), f"{use}: the host sees all copies ({n} vertices)")
+        made = bools.bool_objects([host], [part], 'DIFFERENCE', proxy=use == "proxy")
+        check(len(made['converted']) == 1 and not made['proxies'], f"{use}: reported as converted, no proxy")
+    mod = radial.cutter_of(host, part)
+    check(mod is not None and not part.modifiers, f"{use}: the array moved onto the host")
+    check(nodes.input_value(mod, "Operation") == ("Join" if use == "attach" else "Difference"), f"{use}: operation")
+    check(nodes.input_value(mod, "Count") == 4 and nodes.input_value(mod, "Spread") == "Arc"
+          and nodes.input_value(mod, "Axes Of") == "This Object" and nodes.input_value(mod, "Center Object") is None,
+          f"{use}: settings kept")
+    if use == "attach":
+        check(same_set(centers(host)[1:], was), f"{use}: the copies where they were")
+    else:
+        check(len(centers(host, 1)) > 8, f"{use}: the host is cut")
+    check(not any(o.type == 'EMPTY' for o in bpy.data.objects), f"{use}: no helper objects")
     host.location.x += 2
     bpy.context.view_layer.update()
-    check(same_set(centers(part), [p + Vector((2, 0, 0)) for p in was]), f"{use}: moves with the host")
-    # the other order: used by the host already, then arrayed around it
-    part.modifiers.clear()
-    add('RADIAL', [part, host], host)
-    check(nodes.followed_host(part.modifiers[0]) is host and len(centers(part)) == 6, f"{use}: arrayed afterwards - follows the host at once")
+    if use == "attach":
+        check(same_set(centers(host)[1:], [p + Vector((2, 0, 0)) for p in was]), f"{use}: moves with the host")
+    utility_tree.remove_row(next(r for r in utility_tree.rows(host) if r.obj is part))
+    check(radial.cutter_of(host, part) is None and nodes.input_value(part.modifiers[0], "Center Object") is host
+          and nodes.input_value(part.modifiers[0], "Count") == 4, f"{use}: X - the array is back on the part")
+    check(same_set(centers(part), [p + Vector((2, 0, 0)) for p in was]), f"{use}: X - copies in the same place")
+
+# the other order: cut first, then Radial Array -> the Boolean becomes a Radial Cutter in its place
+reset()
+host = cube("Host", size=2.0)
+other = host.modifiers.new("Bevel", 'BEVEL')
+cut = cube("Cut", (0, 1, 0), size=0.6)
+bools.bool_objects([host], [cut], 'UNION', solver='FLOAT')
+host.modifiers.move(1, 0)
+check(add('RADIAL', [host, cut], host) == {'FINISHED'}, "cut, then array: done")
+mod = host.modifiers[0]
+check(nodes.is_group(mod, nodes.CUTTER) and host.modifiers[1].type == 'BEVEL', "cut, then array: in the Boolean's place")
+check(nodes.input_value(mod, "Operation") == "Union" and nodes.input_value(mod, "Solver") == "Float", "cut, then array: operation and solver")
+check(not cut.modifiers and len(centers(host, 1)) > 8, "cut, then array: the host is cut by the copies")
+attached = cube("Attached", (0, 3, 0), size=0.3)
+add('ATTACH', [host, attached], host)
+add('RADIAL', [host, attached], host)
+check(radial.cutter_of(host, attached) is not None and not any(nodes.is_group(m, nodes.ATTACH) for m in host.modifiers),
+      "attached, then array: Radial Cutter Join, the Attach goes")
+
+# Slice / Panel: refused, nothing changes
+reset()
+host, cut = cube("Host", size=2.0), cube("Cut", (0, 1, 0), size=0.6)
+add('RADIAL', [cut, host], host)
+for operation in ('SLICE', 'PANEL'):
+    made = bools.bool_objects([host], [cut], operation)
+    check(made['refused'] and not made['mods'] and not host.modifiers and cut.modifiers and cut.display_type == 'TEXTURED',
+          f"{operation.lower()}: refused, nothing changes")
+cut.modifiers.clear()
+bools.bool_objects([host], [cut], 'SLICE')
+check(add('RADIAL', [host, cut], host) == {'CANCELLED'} and not cut.modifiers, "slice, then array: refused")
 
 reset()
 host, part, free = cube("Host"), cube("Part", (2, 0, 0)), cube("Free", (5, 0, 0))
 add('RADIAL', [part, free], free)
 add('ATTACH', [host, part], host)
 check(nodes.input_value(part.modifiers[0], "Center Object") is free, "a center that makes no cycle is left alone")
-add('RADIAL', [free, host], host)
-put(part.modifiers[0], Center_Object=host)
-put(free.modifiers[0], Center_Object=host)
-add('ATTACH', [host, free, part], host)
-check(nodes.followed_host(part.modifiers[0]) is host and nodes.followed_host(free.modifiers[0]) is host,
-      "attach again repairs a center set by hand")
-utility_tree.remove_row(next(r for r in utility_tree.rows(host) if r.obj is part))
-utility_tree._remove_modifier(part, part.modifiers[0])
-check(not part.animation_data.drivers, "removing the array removes its drivers")
 
 # a boolean by an object that is the array's center is not "already cut"
 reset()
 host, cutter = cube("Host", (1, 0, 0)), cube("Cutter")
 add('RADIAL', [host, cutter], cutter)
 made = bools.bool_objects([host], [cutter], 'DIFFERENCE')
-check(len(made['mods']) == 1, "boolean by the array's center is added")
+check(len(made['mods']) == 1 and made['mods'][0][1].type == 'BOOLEAN', "boolean by the array's center is a plain Boolean")
 
-# several parts around the active one; a part that is already the active's utility: no cycle
+# several parts around the active one
 reset()
 host = cube("Host", size=2.0)
 parts = [cube(f"Part{i}", (3, i, 0), size=0.3) for i in range(2)]
 check(add('RADIAL', [host, *parts], host) == {'FINISHED'} and not host.modifiers, "radial: the active one is the center only")
 check(all(nodes.input_value(p.modifiers[0], "Center Object") is host for p in parts), "radial: every selected around the active")
 check(all(len(centers(p)) == 6 for p in parts), "radial: every selected copied")
-cut = cube("Cut", (0, 1, 0), size=0.6)
-bools.bool_objects([host], [cut], 'DIFFERENCE')
-add('RADIAL', [host, cut], host)
-check(nodes.followed_host(cut.modifiers[0]) is host, "radial: a cutter of the active follows it at once")
-check(len(centers(cut)) == 6 and len(centers(host, 1)) > 8, "radial: works in the boolean")
 
-put(cut.modifiers[0], Axes_Of="Center Object")
-host.rotation_euler = (0.4, 0.2, 0.7)
-host.location = (1, -2, 0.5)
-bpy.context.view_layer.update()
-axis = host.matrix_world.to_3x3() @ Vector((0, 0, 1))
-check(close(centers(cut), ring(cut.matrix_world.translation, host.location, axis, full6)), "radial: follows the host's turn and axes")
-
-# files of 0.8.2 - 0.9.0: an Empty center gives way to drivers
-empty = bpy.data.objects.new("Host_center", None)
-empty["dnmt_center"] = True
-scene.collection.objects.link(empty)
-empty.parent = host
-nodes.set_center(cut.modifiers[0], empty)
-was = centers(cut)
-nodes.drop_legacy_centers()
-check("Host_center" not in bpy.data.objects and nodes.followed_host(cut.modifiers[0]) is host, "old Empty center: replaced")
-check(close(centers(cut), was), "old Empty center: the array did not change")
-
-# a project with an older Radial Array: replaced, values kept by name
-reset()
-obj = cube("Obj", size=0.2)
-mod = nodes.add_modifier(obj, nodes.RADIAL)
-put(mod, Count=5)
-group = mod.node_group
-group.interface.remove(next(i for i in group.interface.items_tree if i.name == "Follow Host"))
-check(nodes.node_group(nodes.RADIAL) is not group and nodes.input_value(obj.modifiers[0], "Count") == 5, "older group: upgraded, Count kept")
-check(len([g for g in bpy.data.node_groups if g.name.startswith(nodes.RADIAL)]) == 1, "older group: removed")
+# a file without the add-on: only node groups and modifiers, nothing else needed
+check(not any(o.animation_data for o in bpy.data.objects) and not any(o.type == 'EMPTY' for o in bpy.data.objects),
+      "no drivers, no helper objects")
 
 # --- instance to original ----------------------------------------------------------------------
 reset()
@@ -378,19 +377,15 @@ far = cube("Far", (0, 0, 9))
 mirror = src.modifiers.new("Mirror", 'MIRROR')
 mirror.mirror_object = far
 mirror.use_axis[0] = False          # a world-space utility gives another result elsewhere: only shared here
-twirl = nodes.add_modifier(src, nodes.RADIAL)
-put(twirl, Count=1)                 # around a world-space object: only the drivers are compared
-nodes.follow_host(twirl, far)
 user = cube("User", (0, 6, 1), (0.5, 0, 0))
 add('INSTANCE', [user, src], src)
 user.modifiers.new("After", 'TRIANGULATE')
 before = sorted(tuple(round(c, 4) for c in p) for p in centers(user, 1))
 made = nodes.instance_to_original(user)
 check(made is not None and len(made) == 1 and made[0] is not hole, "to original: the own cutter copied")
-check([m.type for m in user.modifiers] == ['BEVEL', 'BOOLEAN', 'MIRROR', 'NODES', 'TRIANGULATE'], "to original: modifiers in place of the instance")
+check([m.type for m in user.modifiers] == ['BEVEL', 'BOOLEAN', 'MIRROR', 'TRIANGULATE'], "to original: modifiers in place of the instance")
 check(user.modifiers[1].object is made[0] and made[0].parent is user, "to original: the copy cuts the copy, parented")
 check(user.modifiers[2].mirror_object is far, "to original: utilities from elsewhere are shared")
-check(nodes.followed_host(user.modifiers[3]) is far, "to original: Follow Host drivers copied")
 check(user.data is not src.data and len(user.data.vertices) == 8, "to original: an own copy of the mesh")
 after = sorted(tuple(round(c, 4) for c in p) for p in centers(user, 1))
 check(len(after) == len(before) and close(after, before, 1e-3), "to original: the same result")

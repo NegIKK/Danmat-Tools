@@ -96,7 +96,9 @@ def keeps_working(host, mod, obj):
     if mod.type != 'NODES':
         return False
     if nodes.is_group(mod, nodes.RADIAL):
-        return not (nodes.input_value(mod, "Array Other Object") and nodes.input_value(mod, "Object") is obj)
+        return True                                     # the center is optional
+    if nodes.is_group(mod, nodes.CUTTER):
+        return nodes.input_value(mod, "Object") is not obj
     return bool(main_tools.modifier_objects(mod) - {obj, host})
 
 
@@ -123,10 +125,7 @@ def release(host, mod, obj):
 
 
 def _remove_modifier(host, mod):
-    from .nodes import drop_drivers
-
     group = getattr(mod, "node_group", None) if mod.type == 'NODES' else None
-    drop_drivers(host, mod)
     host.modifiers.remove(mod)
     _drop_group(group)
 
@@ -158,15 +157,20 @@ def restore_object(obj, host=None):
 
 def remove_row(row):
     """Remove the row's modifier; returns what happened to the object:
-    'kept' (used elsewhere), 'restored', 'deleted' (proxy, array center)."""
+    'kept' (used elsewhere), 'restored', 'deleted' (proxy). A Radial Cutter's part gets its
+    Radial Array around the host back."""
     from . import nodes
 
+    from . import radial
+
     host, mod, obj = row
-    if not (main_tools.modifier_objects(mod) - {obj, host} and release(host, mod, obj)):
+    if nodes.is_group(mod, nodes.CUTTER) and nodes.input_value(mod, "Object") is obj:
+        radial.to_radial(host, mod)                     # the array goes back onto the part
+    elif not (main_tools.modifier_objects(mod) - {obj, host} and release(host, mod, obj)):
         _remove_modifier(host, mod)
     if users(obj):
         return 'kept'
-    if is_proxy(obj) or nodes.is_center(obj):
+    if is_proxy(obj):
         delete_objects([obj])
         return 'deleted'
     restore_object(obj, host)
@@ -188,7 +192,7 @@ def plan_delete(row):
         for sub in rows(obj, skip={row.host, *doomed}):
             visit(sub.obj)
         for child in obj.children:
-            if is_proxy(child) or nodes.is_center(child):
+            if is_proxy(child):
                 visit(child)
 
     visit(row.obj)

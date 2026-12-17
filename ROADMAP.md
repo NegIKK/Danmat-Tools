@@ -263,6 +263,10 @@ should not get the modeling tools.
   The user will say later how the bottom box should be formed.
 - [x] An object deleted by hand while a modifier still holds it: not listed / not a utility
   (was an error on select).
-- [x] 0.9.1 No Empty centers: a cycle-making center becomes Follow Host (Host Location / Rotation
-  driven by the host's world transform, read in this object's space via Self Object). Older
-  Radial groups in a project are replaced (values kept by name); old Empties replaced on load.
+- [x] 0.9.1 Empty centers replaced by drivers - dropped in 0.9.2 (drivers lag, the file must work without the add-on).
+- [x] 0.9.2 (grill 2026-12-17) Two nodes: DNMT Radial Array (the object copies itself) and DNMT Radial Cutter
+  (on the host, copies another object: Join / Difference / Union / Intersect + Solver); shared core
+  DNMT Radial Copies, menu-driven DNMT Mesh Boolean. A part arrayed around the host it cuts /
+  attaches is converted to a Radial Cutter automatically (report says so), X in Manage Utilities
+  converts back. Slice / Panel refused for now (later: Slice = Difference + a host copy with
+  Intersect, Panel = the panel node with the copies as input). No migration of 0.8.2 - 0.9.1 test files.

@@ -542,12 +542,18 @@ class OBJECT_OT_dnmt_bool(bpy.types.Operator):
         if cutters[0].visible_get():
             context.view_layer.objects.active = cutters[0]
         notes = []
+        if made['converted']:
+            notes.append("Radial Array converted to Radial Cutter: "
+                         + ", ".join(f"{c.name} -> {h.name}" for h, c in made['converted']))
+        if made['refused']:
+            from . import radial
+            notes.append(radial.REFUSED_NOTE + ": " + ", ".join(c.name for _h, c in made['refused']))
         if made['skipped']:
             notes.append(f"{len(made['skipped'])} already cut by the same object - skipped")
         flat = [c.name for c in cutters if c.type == 'FONT' and c.data.extrude == 0.0 and c.data.bevel_depth == 0.0]
         if flat:
             notes.append("flat text (no Extrude) cuts nothing solid: " + ", ".join(flat))
-        self.report({'WARNING'} if flat else {'INFO'},
+        self.report({'WARNING'} if flat or made['refused'] else {'INFO'},
                     f"{self.operation.title()}: {len(made['mods'])} modifier(s)" + ("; " + "; ".join(notes) if notes else ""))
         return {'FINISHED'}
 
@@ -555,12 +561,16 @@ class OBJECT_OT_dnmt_bool(bpy.types.Operator):
 def bool_objects(hosts, cutters, operation, proxy=False, solver='EXACT', depth=0.02, raise_=False, print_offset=None):
     """Add ``operation`` of every cutter to every host. Returns what was made:
     {'mods': [(host, mod)], 'proxies': [...], 'slices': [...]}."""
-    from . import nodes
+    from . import radial
 
-    made = {'mods': [], 'proxies': [], 'slices': [], 'skipped': []}
+    made = {'mods': [], 'proxies': [], 'slices': [], 'skipped': [], 'converted': [], 'refused': []}
     prefix = PREFIXES[operation]
     single_host = len(hosts) == 1
     for cutter in cutters:
+        arrayed = [h for h in hosts if radial.around(cutter, h) is not None or radial.cutter_of(h, cutter) is not None]
+        if operation in radial.REFUSED and arrayed:
+            made['refused'] += [(h, cutter) for h in arrayed]      # nothing changes
+            continue
         via_proxy = proxy or cutter.type in NEEDS_PROXY
         if not via_proxy:
             cutter.name = prefix + base_name(cutter.name)
@@ -572,6 +582,15 @@ def bool_objects(hosts, cutters, operation, proxy=False, solver='EXACT', depth=0
         if single_host:
             parent_keep(cutter, hosts[0])
         for host in hosts:
+            array = radial.around(cutter, host)
+            if host in arrayed:
+                # copies around this host: the host copies the cutter itself (no dependency cycle)
+                if array is None:
+                    made['skipped'].append((host, cutter))
+                else:
+                    made['mods'].append((host, radial.to_cutter(cutter, array, host, operation, solver)))
+                    made['converted'].append((host, cutter))
+                continue
             if not via_proxy and any(main_tools.modifier_objects(m) == {cutter} for m in host.modifiers
                                      if m.type == 'BOOLEAN' or getattr(getattr(m, "node_group", None), "name", "").startswith(PANEL_GROUP)):
                 made['skipped'].append((host, cutter))      # already cut by it: no duplicate
@@ -589,8 +608,6 @@ def bool_objects(hosts, cutters, operation, proxy=False, solver='EXACT', depth=0
             made['mods'].append((host, mod))
             if operation == 'SLICE':
                 made['slices'].append(make_slice(host, mod))
-    for host in (*hosts, *made['slices']):      # a cutter arrayed around its host: no dependency cycle
-        nodes.free_centers(host)
     return made
 
 

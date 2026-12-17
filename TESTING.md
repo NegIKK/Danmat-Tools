@@ -118,10 +118,13 @@ Tests: `tests/nodes_smoke.py`.
 - [ ] Pie: bottom box (booleans + Attach, nodes, detach), right-up Radial Array; Alt / Shift on the box's boolean buttons.
 - [ ] Attach: several selected + active -> one modifier, parts wire and parented; F9: New Modifier / Make Utilities.
 - [ ] Radial Array: one object - around itself; two or more - each selected around the active one; Axes Of switches the axes.
-- [ ] Radial Array on a cutter of the active: no Empty, Host Center > Follow Host on, the cut follows the host when it moves / turns.
-- [ ] Array a part around a host, then Attach / Boolean it: works at once, settings kept.
-- [ ] F9 > Copies Join Active: copies of the selected objects on the active one.
-- [ ] A file of 0.8.2 - 0.9.0 with Host_center Empties: after opening they are gone, the arrays look the same.
+- [ ] Radial Array on a part around a host, then Boolean / Attach: Radial Cutter on the host, same Count / Spread / axes, a note in the report.
+- [ ] Boolean first, then Radial Array (active = host): the Boolean becomes a Radial Cutter in its place, operation and solver kept.
+- [ ] Radial Cutter: Operation / Solver / Center Object / Axes Of (Copied Object) in the modifier.
+- [ ] Manage Utilities, X on the Radial Cutter's part: the Radial Array comes back on the part.
+- [ ] Slice / Panel with a part arrayed around the host: refused with a message, nothing changes.
+- [ ] F9 > Copies Join Active: Radial Cutter (Join) for every selected object.
+- [ ] Open the file with the add-on disabled: arrays and cutters look the same.
 - [ ] Instance: select targets, the original last -> all show it in their own place.
 - [ ] Instance to Original on an instance and on a Shift-proxy: mesh + modifiers + cutter copies, looks the same.
 - [ ] Manage Utilities on an Attach host: X lets go of one part, the rest stays.
