@@ -128,7 +128,7 @@ Tests: `tests/nodes_smoke.py`.
 - [ ] Bisect kept when the array becomes a Radial Cutter and back (X in Manage Utilities).
 - [ ] Bisect around another object (Center Object on the far side): not empty. Mirror Wedge on (default): seams closed on a non-symmetric object; off: whole wedge.
 - [ ] Update DNMT Nodes in a file with old DNMT nodes: Bisect / Mirror Wedge appear, Count and other settings kept, no "(old)" groups left.
-- [ ] Distribute on one object: 5 x 5 with a copy at the pivot; Hexagonal +1 row / column per step; Corner anchor; Fill Size.
+- [ ] Distribute on one object: 5 x 5 with a copy at the pivot; Hexagonal +1 row / column per step; Corner anchor; Fill Size; Spacing Y for long shapes (0 = Spacing).
 - [ ] Distribute Cylinder: no seam, count follows Radius; Axis X / Y / Z and Axis Object; Disc rings.
 - [ ] Distribute with an area selected first: Proximity Object, wire, parented; Fade / Invert / Freeze Z / Cull Below; closed curve as the area.
 - [ ] Distribute Realize off: instances; Merge only on the mesh. X on the area in Manage Utilities: copies stay, full size.

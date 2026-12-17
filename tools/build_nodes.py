@@ -765,14 +765,17 @@ def build_dist_layout(name):
     t.socket("Width", 'Float', default_value=4.0)
     t.socket("Height", 'Float', default_value=4.0)
     t.socket("Spacing", 'Float', default_value=1.0)
+    t.socket("Spacing Y", 'Float', default_value=0.0, description="0: the same as Spacing")
     t.socket("Radius", 'Float', default_value=2.0)
 
-    t.step("Type: row step and shift")
-    given = t.inputs(0, 0, "Type", "Spacing")
+    t.step("Type: row step and shift (rows Spacing Y apart, 0: Spacing)")
+    given = t.inputs(0, 0, "Type", "Spacing", "Spacing Y")
     c = Calc(t, 220, 0, dx=230, dy=210)
+    own_y = c.compare('GREATER_THAN', given.outputs["Spacing Y"], 0.0, "Spacing Y set")
+    spacing_y = c.switch(FLOAT, own_y, given.outputs["Spacing"], given.outputs["Spacing Y"], "Row Spacing")
     row_f = c.pick(FLOAT, given.outputs["Type"], (1.0, 0.5, math.sqrt(3) / 2), "Row Step / Spacing")
     shift = c.pick(FLOAT, given.outputs["Type"], (0.0, 0.5, 0.5), "Row Shift")
-    row_step = c.f('MULTIPLY', given.outputs["Spacing"], row_f, label="Row Step")
+    row_step = c.f('MULTIPLY', spacing_y, row_f, label="Row Step")
 
     t.step("Fill: Count, or as many as fit in Width x Height (Disc: rings in Width / 2)")
     given = t.inputs(800, 0, "Fill", "Shape", "X Count", "Y Count", "Width", "Height", "Spacing")
@@ -1021,7 +1024,10 @@ def build_distribute(name):
     t.socket("Width", 'Float', grid, default_value=4.0, min_value=0.0, subtype='DISTANCE')
     t.socket("Height", 'Float', grid, default_value=4.0, min_value=0.0, subtype='DISTANCE')
     t.socket("Spacing", 'Float', grid, default_value=1.0, min_value=0.001, subtype='DISTANCE',
-             description="Between neighbour copies in a row")
+             description="Between neighbour copies in a row (along X; on a cylinder: around it)")
+    t.socket("Spacing Y", 'Float', grid, default_value=0.0, min_value=0.0, subtype='DISTANCE',
+             description="Between the rows (along Y; Disc: between the rings) - for long shapes. "
+                         "0: the same as Spacing")
     anchor = t.socket("Anchor", 'Menu', grid, description="Center: a copy at the origin, the grid around it "
                       "(an extra row / column goes to +X / +Y). Corner: the grid starts at the origin")
     shape_p = t.panel("Shape", closed=True)
@@ -1058,9 +1064,9 @@ def build_distribute(name):
     for k, (name, items) in enumerate((("Type", ("Square", "Diagonal", "Hexagonal")), ("Shape", ("Flat", "Cylinder", "Disc")),
                                        ("Fill", ("Count", "Size")), ("Anchor", ("Center", "Corner")))):
         t.link(menu_index(t, 0, -k * 200, name, items), layout.inputs[name])
-    given = t.inputs(200, -800, "X Count", "Y Count", "Width", "Height", "Spacing", "Radius")
+    given = t.inputs(200, -800, "X Count", "Y Count", "Width", "Height", "Spacing", "Spacing Y", "Radius")
     g = given.outputs
-    for name in ("X Count", "Y Count", "Width", "Height", "Spacing", "Radius"):
+    for name in ("X Count", "Y Count", "Width", "Height", "Spacing", "Spacing Y", "Radius"):
         t.link(g[name], layout.inputs[name])
     shape_i = layout.inputs["Shape"].links[0].from_socket
     lo = layout.outputs

@@ -345,3 +345,7 @@ Replaces the user's "Distribute + Proximity Size" for new work (the old node is 
 - Bug: DNMT Distribute Shape stored the copy rotation after Set Position, so the cylinder angle was
   read from the moved point (R cos θ instead of the grid X): copies turned in a jumble. Stored
   before the move now; copies face out (Z from the axis, X along the circle). Test added.
+
+## 0.9.12 (2026-12-17): Distribute Spacing Y
+- Spacing Y: rows apart (Disc: rings apart), for long shapes; 0 = Spacing (old modifiers unchanged
+  after Update DNMT Nodes). Type keeps its row factor (Diagonal 0.5, Hexagonal 0.866 x Spacing Y).
