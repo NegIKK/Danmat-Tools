@@ -313,3 +313,11 @@ Replaces the user's "Distribute + Proximity Size" for new work (the old node is 
 - Object falloff: inside = the surface normal at the nearest point faces away; a curve is filled and
   extruded to a tall prism. No object (or X in Manage Utilities): full size.
 - Operator: Proximity Object refused (warning) when it is made with the active object (cycle).
+
+## 0.9.7 (2026-12-17): Bisect around another object
+- Bug: the wedge always pointed at local +X from the pivot; an object on the other side of its
+  Center Object got an empty result. DNMT Radial Wedge has a Toward input now: the wedge points from
+  the pivot to the object's origin (Radial Cutter: the copied object's origin), +X only when the
+  origin is at the pivot. Checked on 5.0.1, 5.1, 5.2.
+- Known: an object not symmetric about the wedge's middle leaves open seams (the cut at one side
+  of the wedge differs from the cut at the other). Option to discuss: a mirrored half wedge.

@@ -119,7 +119,8 @@ def bisect_panel(tree, what):
                 description=f"Like Mirror's Bisect: only the wedge of one step around the axis is kept of {what}, "
                             "the copies close the circle and the seams are welded (Distance of Merge)")
     tree.socket("Wedge Rotation", 'Float', panel, default_value=0.0, subtype='ANGLE',
-                description="Turn the kept wedge around the axis (0: centered on local +X for the Z axis)")
+                description="Turn the kept wedge around the axis (0: centered on the object's origin; "
+                            "copies around their own origin: on local +X for the Z axis)")
     return panel
 
 
@@ -390,6 +391,8 @@ def build_wedge(name):
     t.socket("Pivot", 'Vector', subtype='TRANSLATION')
     t.socket("Axis", 'Vector', default_value=(0.0, 0.0, 1.0))
     t.socket("Wedge Rotation", 'Float', subtype='ANGLE')
+    t.socket("Toward", 'Vector', subtype='TRANSLATION', description="The wedge points from Pivot to here "
+             "(the object's origin); at the pivot: local +X")
     x, y = 0, 0
     t.step(None)
     given = t.inputs(-440, 0, "Geometry", "Step", "Pivot", "Axis")
@@ -443,8 +446,15 @@ def build_wedge(name):
     mark.inputs['Name'].default_value = "dnmt_wedge"
     mark.inputs['Value'].default_value = True
     t.link(centered.outputs[0], mark.inputs['Geometry'])
-    align = t.node('FunctionNodeAlignRotationToVector', x + 1680, y - 160, "Z to the Axis", axis='Z')
-    t.link(axis, align.inputs['Vector'])
+    first = t.node('FunctionNodeAlignRotationToVector', x + 1480, y - 400, "Z to the Axis", axis='Z')
+    t.link(axis, first.inputs['Vector'])
+    toward = t.inputs(x + 1280, y - 600, "Toward")
+    offset = t.node('ShaderNodeVectorMath', x + 1480, y - 640, "Pivot -> Object", operation='SUBTRACT')
+    t.link(toward.outputs["Toward"], offset.inputs[0])
+    t.link(pivot, offset.inputs[1])
+    align = t.node('FunctionNodeAlignRotationToVector', x + 1680, y - 400, "X to the Object", axis='X', pivot_axis='Z')
+    t.link(first.outputs[0], align.inputs['Rotation'])
+    t.link(offset.outputs[0], align.inputs['Vector'])
     placed = t.node('GeometryNodeTransform', x + 1900, y + 100, "Around the Axis")
     t.link(mark.outputs[0], placed.inputs['Geometry'])
     t.link(align.outputs[0], placed.inputs['Rotation'])
@@ -479,7 +489,7 @@ def build_wedge(name):
     t.link(both.outputs[0], out.inputs["Bisecting"])
 
 
-def wedge_node(t, geometry, step, pivot, axis, x, y):
+def wedge_node(t, geometry, step, pivot, axis, x, y, toward=None):
     """(geometry: whole or the wedge, bisecting) through DNMT Radial Wedge."""
     t.step("Bisect (DNMT Radial Wedge)")
     given = t.inputs(x, y - 120, "Bisect", "Count", "Wedge Rotation")
@@ -490,6 +500,8 @@ def wedge_node(t, geometry, step, pivot, axis, x, y):
     t.link(step, node.inputs["Step"])
     t.link(pivot, node.inputs["Pivot"])
     t.link(axis, node.inputs["Axis"])
+    if toward is not None:
+        t.link(toward, node.inputs["Toward"])
     return node.outputs["Geometry"], node.outputs["Bisecting"]
 
 
@@ -536,7 +548,8 @@ def build_radial_cutter(name):
 
     pivot, axis_out = center_and_axis(t, 0, 200, ((f"Copied Object's Axis", other.outputs['Rotation']),))
     step = step_node(t, 0, 1100)
-    piece, bisecting = wedge_node(t, other.outputs['Geometry'], step, pivot, axis_out, 600, 1000)
+    piece, bisecting = wedge_node(t, other.outputs['Geometry'], step, pivot, axis_out, 600, 1000,
+                                  toward=other.outputs['Location'])
     copies = copies_node(t, piece, step, pivot, axis_out, 1000, 520)
     t.step("Bisect: weld the seams before Join / Boolean")
     copies = t.weld(copies, 1000, 200, toggle=bisecting)

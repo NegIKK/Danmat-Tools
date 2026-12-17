@@ -306,6 +306,14 @@ check(all(any((v + w).length < 1e-4 for w in verts) for v in verts), "bisect ope
 check(len(verts) == 25 and max(edges) <= 2, "bisect open mesh: seam welded")
 
 reset()
+far = cube("Far", loc=(3, 0, 0), size=0.5)
+obj = cube("Spoke", size=1.0)                               # on the -X side of its center
+add('RADIAL', [obj, far], far, bisect=True)
+put(obj.modifiers[0], Count=4)
+verts, edges = evaluated(obj)
+check(len(verts) == 32 and all(n == 2 for n in edges), "bisect around another object: the wedge points at the object")
+
+reset()
 host = cube("Host", size=4.0)
 part = cube("Tooth", loc=(2.0, 0, 0), size=1.0)
 part.data.transform(Matrix.Translation((0, 0.3, 0)))        # off-center: the wedge cuts it
