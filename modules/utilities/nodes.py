@@ -23,7 +23,7 @@ from ...libs import main_tools
 
 BLEND = pathlib.Path(__file__).resolve().parents[2] / "assets" / "dnmt_nodes.blend"
 ATTACH, INSTANCE, RADIAL, CUTTER = "DNMT Attach", "DNMT Instance", "DNMT Radial Array", "DNMT Radial Cutter"
-INTERNAL = ("DNMT Radial Copies", "DNMT Mesh Boolean")      # parts of other groups
+INTERNAL = ("DNMT Radial Step", "DNMT Radial Wedge", "DNMT Radial Copies", "DNMT Mesh Boolean")      # parts of other groups
 HOST_TYPES = {'MESH', 'CURVE', 'FONT'}
 
 KINDS = [
@@ -199,6 +199,9 @@ class OBJECT_OT_dnmt_add_nodes(bpy.types.Operator):
         name="Copies Join Active", description="A Radial Cutter (Join) on the active object per selected object: "
         "the copies are added to the active one. Off: every selected object gets its own array around the active one",
         default=False)  # type: ignore
+    bisect: bpy.props.BoolProperty(
+        name="Bisect", description="Radial Array: keep one wedge of the object (360 / Count) and close the circle "
+        "with its copies, like Mirror's Bisect. Also in the modifier, Bisect panel", default=False)  # type: ignore
 
     @classmethod
     def poll(cls, context):
@@ -214,10 +217,14 @@ class OBJECT_OT_dnmt_add_nodes(bpy.types.Operator):
         if self.kind == 'ATTACH':
             layout.prop(self, "new_modifier")
             layout.prop(self, "as_utility")
-        elif self.kind == 'RADIAL' and len(context.selected_objects) > 1:
-            layout.prop(self, "array_selected")
-            if self.array_selected:
+        elif self.kind == 'RADIAL':
+            several = len(context.selected_objects) > 1
+            if several:
+                layout.prop(self, "array_selected")
+            if several and self.array_selected:
                 layout.prop(self, "as_utility")
+            else:
+                layout.prop(self, "bisect")
 
     def execute(self, context):
         active = context.active_object
@@ -289,7 +296,7 @@ class OBJECT_OT_dnmt_add_nodes(bpy.types.Operator):
         if not parts:                                   # one object: around its own origin
             if self._not_host(active):
                 return {'CANCELLED'}
-            add_modifier(active, RADIAL)
+            set_input(add_modifier(active, RADIAL), "Bisect", self.bisect)
             self._scale_note([active])
             return {'FINISHED'}
         if self.array_selected and self._not_host(active):
@@ -306,6 +313,7 @@ class OBJECT_OT_dnmt_add_nodes(bpy.types.Operator):
             else:                                       # copies of itself around the active one
                 array_mod = add_modifier(part, RADIAL)
                 set_input(array_mod, "Center Object", active)
+                set_input(array_mod, "Bisect", self.bisect)
                 arrays.append(part)
         notes = []
         if cutters:

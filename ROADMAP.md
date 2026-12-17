@@ -291,3 +291,13 @@ Replaces the user's "Distribute + Proximity Size" for new work (the old node is 
   nodes (no "Megre", one Distance).
 - Add-on: Nodes -> Distribute; modifier on the active, the other selected object becomes the
   Proximity Object (utility, wire).
+
+## Task 10 (2026-12-17): Radial Array Bisect (0.9.5)
+- Count default 3 (Radial Array, Radial Cutter).
+- Bisect panel (Bisect, Wedge Rotation) in Radial Array and Radial Cutter: only the wedge of one
+  step (360 / Count, or the arc step) around the axis is kept, the copies close the circle, the
+  seams are welded with Merge's Distance (in the Cutter before Join / Boolean). Count 1: no cut.
+- Internal groups: DNMT Radial Step (angle between copies), DNMT Radial Wedge (Exact Intersect,
+  Hole Tolerant, with an N-gon prism whose own faces are marked and deleted - works on open
+  meshes too; triangle fill would split the faces). Copies now takes Count + Step.
+- F9 of Radial Array: Bisect. Conversion Array <-> Cutter keeps Bisect and Wedge Rotation.

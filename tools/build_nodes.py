@@ -22,13 +22,14 @@ ATTACH_SLOTS = 8
 class Tree:
     """Small layout helper: sockets by name, nodes placed by hand, one labelled frame per step."""
 
-    def __init__(self, name, description):
+    def __init__(self, name, description, geometry=True):
         self.group = bpy.data.node_groups.new(name, 'GeometryNodeTree')
         self.group.is_modifier = True
         self.group.description = description
         self.frame = None
-        self.socket("Geometry", 'Geometry', in_out='OUTPUT')
-        self.socket("Geometry", 'Geometry')
+        if geometry:
+            self.socket("Geometry", 'Geometry', in_out='OUTPUT')
+            self.socket("Geometry", 'Geometry')
 
     # interface
     def panel(self, name, closed=False):
@@ -75,9 +76,10 @@ class Tree:
     def link(self, a, b):
         self.group.links.new(a, b)
 
-    def weld(self, geometry, x, y, selection=None):
-        """Merge by Distance switched by the group's "Merge by Distance" input."""
-        toggle = self.inputs(x + 220, y + 80, "Merge by Distance")
+    def weld(self, geometry, x, y, selection=None, toggle=None):
+        """Merge by Distance switched by the group's "Merge by Distance" input (or ``toggle``)."""
+        if toggle is None:
+            toggle = self.inputs(x + 220, y + 80, "Merge by Distance").outputs["Merge by Distance"]
         given = self.inputs(x, y - (220 if selection is None else 380), "Distance")
         merge = self.node('GeometryNodeMergeByDistance', x + 220, y - 150)
         switch = self.node('GeometryNodeSwitch', x + 440, y, input_type=GEOMETRY)
@@ -85,7 +87,7 @@ class Tree:
         self.link(given.outputs["Distance"], merge.inputs['Distance'])
         if selection is not None:
             self.link(selection, merge.inputs['Selection'])
-        self.link(toggle.outputs["Merge by Distance"], switch.inputs['Switch'])
+        self.link(toggle, switch.inputs['Switch'])
         self.link(geometry, switch.inputs['False'])
         self.link(merge.outputs['Geometry'], switch.inputs['True'])
         return switch.outputs[0]
@@ -109,6 +111,16 @@ class Tree:
         for key, value in values.items():
             node.inputs[key.replace("_", " ")].default_value = value
         return node
+
+
+def bisect_panel(tree, what):
+    panel = tree.panel("Bisect", closed=True)
+    tree.socket("Bisect", 'Bool', panel, default_value=False,
+                description=f"Like Mirror's Bisect: only the wedge of one step around the axis is kept of {what}, "
+                            "the copies close the circle and the seams are welded (Distance of Merge)")
+    tree.socket("Wedge Rotation", 'Float', panel, default_value=0.0, subtype='ANGLE',
+                description="Turn the kept wedge around the axis (0: centered on local +X for the Z axis)")
+    return panel
 
 
 def merge_panel(tree):
@@ -184,24 +196,22 @@ def build_instance(name):
     t.finish(real.outputs[0], 700, 0)
 
 
-COPIES, MESH_BOOLEAN = "DNMT Radial Copies", "DNMT Mesh Boolean"
+COPIES, MESH_BOOLEAN, STEP, WEDGE = "DNMT Radial Copies", "DNMT Mesh Boolean", "DNMT Radial Step", "DNMT Radial Wedge"
 AXES = ("X", "Y", "Z")
 
 
 def spread_sockets(t):
-    t.socket("Count", 'Int', default_value=6, min_value=1, max_value=10000)
+    t.socket("Count", 'Int', default_value=3, min_value=1, max_value=10000)
     spread = t.socket("Spread", 'Menu', description="Full Circle: evenly over 360 degrees. Arc: first to last copy over Angle")
     t.socket("Angle", 'Float', default_value=math.pi / 2, subtype='ANGLE', description="Arc from the first to the last copy")
     return spread
 
 
-def build_copies(name):
-    """The core both radial groups share: copies of a geometry turned around a pivot."""
-    t = Tree(name, "Copies of the geometry turned around Pivot about Axis (used inside DNMT Radial Array / Cutter)")
+def build_step(name):
+    """Angle between neighbour copies (shared by the radial groups)."""
+    t = Tree(name, "Angle between neighbour copies: 360 / Count or Angle / (Count - 1)", geometry=False)
+    t.socket("Step", 'Float', in_out='OUTPUT', subtype='ANGLE')
     spread = spread_sockets(t)
-    t.socket("Pivot", 'Vector', subtype='TRANSLATION')
-    t.socket("Axis", 'Vector', default_value=(0.0, 0.0, 1.0))
-
     t.step("Angle between copies")
     count = t.inputs(0, -200, "Count")
     spread_in = t.inputs(440, 60, "Spread")
@@ -219,30 +229,42 @@ def build_copies(name):
     t.link(spread_in.outputs["Spread"], step.inputs[0])
     t.link(full.outputs[0], step.inputs[1])
     t.link(arc.outputs[0], step.inputs[2])
+    t.finish(step.outputs[0], 900, -80, internal=True)
+    spread.default_value = "Full Circle"
+
+
+def build_copies(name):
+    """The core both radial groups share: copies of a geometry turned around a pivot."""
+    t = Tree(name, "Count copies of the geometry, each Step further around Pivot about Axis "
+                   "(used inside DNMT Radial Array / Cutter)")
+    t.socket("Count", 'Int', default_value=3, min_value=1, max_value=10000)
+    t.socket("Step", 'Float', subtype='ANGLE')
+    t.socket("Pivot", 'Vector', subtype='TRANSLATION')
+    t.socket("Axis", 'Vector', default_value=(0.0, 0.0, 1.0))
 
     t.step("Copies turned around the pivot")
-    given = t.inputs(1000, 300, "Geometry", "Count")
-    single = t.node('GeometryNodeGeometryToInstance', 1220, 340)
+    given = t.inputs(0, 300, "Geometry", "Count")
+    single = t.node('GeometryNodeGeometryToInstance', 220, 340)
     t.link(given.outputs["Geometry"], single.inputs[0])
-    copies = t.node('GeometryNodeDuplicateElements', 1420, 340, domain='INSTANCE')
+    copies = t.node('GeometryNodeDuplicateElements', 420, 340, domain='INSTANCE')
     t.link(single.outputs[0], copies.inputs['Geometry'])
     t.link(given.outputs["Count"], copies.inputs['Amount'])
-    angle = t.node('ShaderNodeMath', 1640, 40, "Copy Index x Step", operation='MULTIPLY')
+    step = t.inputs(420, 0, "Step")
+    angle = t.node('ShaderNodeMath', 640, 40, "Copy Index x Step", operation='MULTIPLY')
     t.link(copies.outputs['Duplicate Index'], angle.inputs[0])
-    t.link(step.outputs[0], angle.inputs[1])
-    axis = t.inputs(1640, -160, "Axis", "Pivot")
-    rotation = t.node('FunctionNodeAxisAngleToRotation', 1860, 40)
+    t.link(step.outputs["Step"], angle.inputs[1])
+    axis = t.inputs(640, -160, "Axis", "Pivot")
+    rotation = t.node('FunctionNodeAxisAngleToRotation', 860, 40)
     t.link(axis.outputs["Axis"], rotation.inputs['Axis'])
     t.link(angle.outputs[0], rotation.inputs['Angle'])
-    turn = t.node('GeometryNodeRotateInstances', 2080, 340)
+    turn = t.node('GeometryNodeRotateInstances', 1080, 340)
     turn.inputs['Local Space'].default_value = False
     t.link(copies.outputs['Geometry'], turn.inputs['Instances'])
     t.link(rotation.outputs[0], turn.inputs['Rotation'])
     t.link(axis.outputs["Pivot"], turn.inputs['Pivot Point'])
-    real = t.node('GeometryNodeRealizeInstances', 2280, 340)
+    real = t.node('GeometryNodeRealizeInstances', 1280, 340)
     t.link(turn.outputs[0], real.inputs['Geometry'])
-    t.finish(real.outputs[0], 2520, 340, internal=True)
-    spread.default_value = "Full Circle"
+    t.finish(real.outputs[0], 1520, 340, internal=True)
 
 
 def build_mesh_boolean(name):
@@ -335,31 +357,163 @@ def center_and_axis(t, x, y, extra_rotations=()):
     return info.outputs['Location'], axis_out.outputs[0]
 
 
-def copies_node(t, geometry, pivot, axis, x, y):
-    t.step("Copies (DNMT Radial Copies)")
-    given = t.inputs(x, y - 120, "Count", "Spread", "Angle")
-    node = t.subgroup(COPIES, x + 220, y)
-    t.link(geometry, node.inputs["Geometry"])
+def step_node(t, x, y):
+    """Step between copies from Count / Spread / Angle (DNMT Radial Step)."""
+    t.step("Angle between copies (DNMT Radial Step)")
+    given = t.inputs(x, y, "Count", "Spread", "Angle")
+    node = t.subgroup(STEP, x + 220, y)
     for name in ("Count", "Spread", "Angle"):
         t.link(given.outputs[name], node.inputs[name])
+    return node.outputs[0]
+
+
+def copies_node(t, geometry, step, pivot, axis, x, y):
+    t.step("Copies (DNMT Radial Copies)")
+    given = t.inputs(x, y - 120, "Count")
+    node = t.subgroup(COPIES, x + 220, y)
+    t.link(geometry, node.inputs["Geometry"])
+    t.link(given.outputs["Count"], node.inputs["Count"])
+    t.link(step, node.inputs["Step"])
     t.link(pivot, node.inputs["Pivot"])
     t.link(axis, node.inputs["Axis"])
     return node.outputs[0]
 
 
+def build_wedge(name):
+    """Bisect: only the wedge of one step around the axis stays (like Mirror's Bisect), the
+    copies close the circle. Exact Intersect with a prism; the prism's own faces are deleted."""
+    t = Tree(name, "Bisect: the wedge of one Step around Axis through Pivot (used inside DNMT Radial Array / Cutter)")
+    t.socket("Bisecting", 'Bool', in_out='OUTPUT')
+    t.socket("Bisect", 'Bool', default_value=False)
+    t.socket("Count", 'Int', default_value=3, min_value=1)
+    t.socket("Step", 'Float', subtype='ANGLE')
+    t.socket("Pivot", 'Vector', subtype='TRANSLATION')
+    t.socket("Axis", 'Vector', default_value=(0.0, 0.0, 1.0))
+    t.socket("Wedge Rotation", 'Float', subtype='ANGLE')
+    x, y = 0, 0
+    t.step(None)
+    given = t.inputs(-440, 0, "Geometry", "Step", "Pivot", "Axis")
+    geometry, step = given.outputs["Geometry"], given.outputs["Step"]
+    pivot, axis = given.outputs["Pivot"], given.outputs["Axis"]
+
+    t.step("Keep one wedge (Exact Intersect with a prism, its faces deleted)")
+    size = t.node('GeometryNodeBoundBox', x, y + 200)
+    t.link(geometry, size.inputs[0])
+    lengths = []
+    for k, (socket) in enumerate((size.outputs['Min'], size.outputs['Max'], pivot)):
+        node = t.node('ShaderNodeVectorMath', x + 220, y + 260 - k * 140, "", operation='LENGTH')
+        t.link(socket, node.inputs[0])
+        lengths.append(node.outputs['Value'])
+    sum1 = t.node('ShaderNodeMath', x + 440, y + 260, "", operation='ADD')
+    t.link(lengths[0], sum1.inputs[0])
+    t.link(lengths[1], sum1.inputs[1])
+    reach = t.node('ShaderNodeMath', x + 640, y + 200, "Reach = 2 x size + 1", operation='MULTIPLY_ADD')
+    t.link(sum1.outputs[0], reach.inputs[0])
+    reach.inputs[1].default_value = 2.0
+    t.link(lengths[2], reach.inputs[2])
+    rotate = t.inputs(x + 440, y - 40, "Wedge Rotation")
+    start = t.node('ShaderNodeMath', x + 640, y, "Start = -Step / 2 + Rotation", operation='MULTIPLY_ADD')
+    t.link(step, start.inputs[0])
+    start.inputs[1].default_value = -0.5
+    t.link(rotate.outputs["Wedge Rotation"], start.inputs[2])
+    arc = t.node('GeometryNodeCurveArc', x + 860, y + 100, "Wedge Outline", mode='RADIUS')
+    arc.inputs['Resolution'].default_value = 16
+    arc.inputs['Connect Center'].default_value = True
+    t.link(reach.outputs[0], arc.inputs['Radius'])
+    t.link(start.outputs[0], arc.inputs['Start Angle'])
+    t.link(step, arc.inputs['Sweep Angle'])
+    fill = t.node('GeometryNodeFillCurve', x + 1080, y + 100)
+    fill.inputs['Mode'].default_value = 'N-gons'                 # no fan of triangles: it would split the faces
+    t.link(arc.outputs['Curve'], fill.inputs[0])
+    height = t.node('ShaderNodeMath', x + 860, y - 160, "2 x Reach", operation='MULTIPLY')
+    t.link(reach.outputs[0], height.inputs[0])
+    height.inputs[1].default_value = 2.0
+    prism = t.node('GeometryNodeExtrudeMesh', x + 1280, y + 100)
+    t.link(fill.outputs[0], prism.inputs['Mesh'])
+    t.link(height.outputs[0], prism.inputs['Offset Scale'])
+    down = t.node('ShaderNodeMath', x + 1080, y - 160, "-Reach", operation='MULTIPLY')
+    t.link(reach.outputs[0], down.inputs[0])
+    down.inputs[1].default_value = -1.0
+    shift = t.node('ShaderNodeCombineXYZ', x + 1280, y - 160)
+    t.link(down.outputs[0], shift.inputs['Z'])
+    centered = t.node('GeometryNodeTransform', x + 1480, y + 100, "Centered on the plane")
+    t.link(prism.outputs['Mesh'], centered.inputs['Geometry'])
+    t.link(shift.outputs[0], centered.inputs['Translation'])
+    mark = t.node('GeometryNodeStoreNamedAttribute', x + 1680, y + 100, "Mark Prism Faces", data_type='BOOLEAN', domain='FACE')
+    mark.inputs['Name'].default_value = "dnmt_wedge"
+    mark.inputs['Value'].default_value = True
+    t.link(centered.outputs[0], mark.inputs['Geometry'])
+    align = t.node('FunctionNodeAlignRotationToVector', x + 1680, y - 160, "Z to the Axis", axis='Z')
+    t.link(axis, align.inputs['Vector'])
+    placed = t.node('GeometryNodeTransform', x + 1900, y + 100, "Around the Axis")
+    t.link(mark.outputs[0], placed.inputs['Geometry'])
+    t.link(align.outputs[0], placed.inputs['Rotation'])
+    t.link(pivot, placed.inputs['Translation'])
+    cut = t.node('GeometryNodeMeshBoolean', x + 2120, y + 260, "Keep the Wedge", operation='INTERSECT', solver='EXACT')
+    cut.inputs['Hole Tolerant'].default_value = True
+    t.link(placed.outputs[0], cut.inputs['Mesh 2'])
+    t.link(geometry, cut.inputs['Mesh 2'])
+    flag = t.node('GeometryNodeInputNamedAttribute', x + 2120, y - 40, "", data_type='BOOLEAN')
+    flag.inputs['Name'].default_value = "dnmt_wedge"
+    drop = t.node('GeometryNodeDeleteGeometry', x + 2340, y + 260, "Delete Prism Faces", domain='FACE')
+    t.link(cut.outputs['Mesh'], drop.inputs['Geometry'])
+    t.link(flag.outputs['Attribute'], drop.inputs['Selection'])
+    clean = t.node('GeometryNodeRemoveAttribute', x + 2540, y + 260)
+    clean.inputs['Name'].default_value = "dnmt_wedge"
+    t.link(drop.outputs[0], clean.inputs['Geometry'])
+
+    t.step("Bisect on (and more than one copy)")
+    given = t.inputs(x + 2900, y - 60, "Bisect", "Count")
+    several = t.node('FunctionNodeCompare', x + 3120, y - 100, "Count > 1", data_type='INT', operation='GREATER_THAN')
+    t.link(given.outputs["Count"], several.inputs[2])
+    several.inputs[3].default_value = 1
+    both = t.node('FunctionNodeBooleanMath', x + 3340, y - 40, "", operation='AND')
+    t.link(given.outputs["Bisect"], both.inputs[0])
+    t.link(several.outputs[0], both.inputs[1])
+    pick = t.node('GeometryNodeSwitch', x + 3560, y + 200, "Whole or Wedge", input_type=GEOMETRY)
+    t.link(both.outputs[0], pick.inputs['Switch'])
+    t.link(geometry, pick.inputs['False'])
+    t.link(clean.outputs[0], pick.inputs['True'])
+    t.finish(pick.outputs[0], x + 3800, y + 200, internal=True)
+    out = next(n for n in t.group.nodes if n.bl_idname == 'NodeGroupOutput')
+    t.link(both.outputs[0], out.inputs["Bisecting"])
+
+
+def wedge_node(t, geometry, step, pivot, axis, x, y):
+    """(geometry: whole or the wedge, bisecting) through DNMT Radial Wedge."""
+    t.step("Bisect (DNMT Radial Wedge)")
+    given = t.inputs(x, y - 120, "Bisect", "Count", "Wedge Rotation")
+    node = t.subgroup(WEDGE, x + 220, y)
+    t.link(geometry, node.inputs["Geometry"])
+    for name in ("Bisect", "Count", "Wedge Rotation"):
+        t.link(given.outputs[name], node.inputs[name])
+    t.link(step, node.inputs["Step"])
+    t.link(pivot, node.inputs["Pivot"])
+    t.link(axis, node.inputs["Axis"])
+    return node.outputs["Geometry"], node.outputs["Bisecting"]
+
+
 def build_radial(name):
-    t = Tree(name, "Copies of this object around its origin or around another object")
+    t = Tree(name, "Copies of this object around its origin or around another object; "
+                   "Bisect: one wedge of the object closes the circle")
     spread = spread_sockets(t)
     axis, axes_of = center_sockets(t, ("This Object", "Center Object"), "Whose local axes: this object's or Center Object's")
+    bisect_panel(t, "this object")
     merge_panel(t)
 
     pivot, axis_out = center_and_axis(t, 0, 0)
+    step = step_node(t, 0, 500)
     t.step(None)
-    this = t.inputs(1000, 260, "Geometry")
-    copies = copies_node(t, this.outputs["Geometry"], pivot, axis_out, 1000, 120)
-    t.step("Merge by Distance (optional)")
-    result = t.weld(copies, 1600, 120)
-    t.finish(result, 2300, 120)
+    this = t.inputs(780, 300, "Geometry")
+    piece, bisecting = wedge_node(t, this.outputs["Geometry"], step, pivot, axis_out, 1000, 300)
+    copies = copies_node(t, piece, step, pivot, axis_out, 1600, 300)
+    t.step("Merge by Distance (Merge on, or Bisect: the seams)")
+    merge = t.inputs(2200, 560, "Merge by Distance")
+    either = t.node('FunctionNodeBooleanMath', 2420, 560, "Merge or Bisect", operation='OR')
+    t.link(merge.outputs["Merge by Distance"], either.inputs[0])
+    t.link(bisecting, either.inputs[1])
+    result = t.weld(copies, 2200, 300, toggle=either.outputs[0])
+    t.finish(result, 2900, 300)
     spread.default_value, axis.default_value, axes_of.default_value = "Full Circle", "Z", "This Object"
 
 
@@ -372,6 +526,7 @@ def build_radial_cutter(name):
     spread = spread_sockets(t)
     axis, axes_of = center_sockets(t, ("This Object", "Center Object", "Copied Object"),
                                    "Whose local axes: this object's, Center Object's or the copied object's")
+    bisect_panel(t, "the copied object")
     merge_panel(t)
 
     t.step("What is copied")
@@ -380,7 +535,11 @@ def build_radial_cutter(name):
     t.link(given.outputs["Object"], other.inputs['Object'])
 
     pivot, axis_out = center_and_axis(t, 0, 200, ((f"Copied Object's Axis", other.outputs['Rotation']),))
-    copies = copies_node(t, other.outputs['Geometry'], pivot, axis_out, 1000, 520)
+    step = step_node(t, 0, 1100)
+    piece, bisecting = wedge_node(t, other.outputs['Geometry'], step, pivot, axis_out, 600, 1000)
+    copies = copies_node(t, piece, step, pivot, axis_out, 1000, 520)
+    t.step("Bisect: weld the seams before Join / Boolean")
+    copies = t.weld(copies, 1000, 200, toggle=bisecting)
 
     t.step("Join or Boolean")
     this = t.inputs(1600, 820, "Geometry")
@@ -405,7 +564,7 @@ def build_radial_cutter(name):
     spread.default_value, axis.default_value, axes_of.default_value = "Full Circle", "Z", "This Object"
 
 
-BUILDERS = {"DNMT Attach": build_attach, "DNMT Instance": build_instance, COPIES: build_copies,
+BUILDERS = {"DNMT Attach": build_attach, "DNMT Instance": build_instance, STEP: build_step, WEDGE: build_wedge, COPIES: build_copies,
             MESH_BOOLEAN: build_mesh_boolean, "DNMT Radial Array": build_radial, "DNMT Radial Cutter": build_radial_cutter}
 
 

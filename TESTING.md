@@ -124,6 +124,8 @@ Tests: `tests/nodes_smoke.py`.
 - [ ] Manage Utilities, X on the Radial Cutter's part: the Radial Array comes back on the part.
 - [ ] Slice / Panel with a part arrayed around the host: refused with a message, nothing changes.
 - [ ] F9 > Copies Join Active: Radial Cutter (Join) for every selected object.
+- [ ] Radial Array, Bisect (F9 or the Bisect panel): one wedge, seams welded, no faces inside; Wedge Rotation turns it; Count 1 does not cut.
+- [ ] Bisect kept when the array becomes a Radial Cutter and back (X in Manage Utilities).
 - [ ] Open the file with the add-on disabled: arrays and cutters look the same.
 - [ ] Instance: select targets, the original last -> all show it in their own place.
 - [ ] Instance to Original on an instance and on a Shift-proxy: mesh + modifiers + cutter copies, looks the same.

@@ -211,15 +211,15 @@ def ring(point, center, axis, angles):
     return [center + Matrix.Rotation(a, 3, Vector(axis)) @ (Vector(point) - center) for a in angles]
 
 
-full6 = [i * math.tau / 6 for i in range(6)]
+full3 = [i * math.tau / 3 for i in range(3)]          # Count 3 by default
 reset()
 obj = cube("Obj", size=0.2)
 obj.data.transform(Matrix.Translation((2, 0, 0)))
 add('RADIAL', [obj], obj)
 mod = obj.modifiers[0]
-check(close(centers(obj), ring((2, 0, 0), (0, 0, 0), (0, 0, 1), full6)), "radial: own pivot, Z, 6 copies, first in place")
+check(close(centers(obj), ring((2, 0, 0), (0, 0, 0), (0, 0, 1), full3)), "radial: own pivot, Z, 3 copies by default, first in place")
 put(mod, Axis="Y")
-check(close(centers(obj), ring((2, 0, 0), (0, 0, 0), (0, 1, 0), full6)), "radial: Y axis")
+check(close(centers(obj), ring((2, 0, 0), (0, 0, 0), (0, 1, 0), full3)), "radial: Y axis")
 put(mod, Axis="Z", Spread="Arc", Count=4, Angle=math.pi / 2)
 check(close(centers(obj), ring((2, 0, 0), (0, 0, 0), (0, 0, 1), [i * math.pi / 6 for i in range(4)])), "radial: arc reaches the angle")
 put(mod, Count=1)
@@ -231,18 +231,18 @@ center = cube("Center", (1, 1, 0), (0, math.pi / 2, 0.4))
 add('RADIAL', [obj, center], center)
 mod = obj.modifiers[0]
 own, theirs = obj.matrix_world.to_3x3() @ Vector((0, 0, 1)), center.matrix_world.to_3x3() @ Vector((0, 0, 1))
-check(close(centers(obj), ring(obj.location, center.location, own, full6)), "radial: around an object, own axes by default")
+check(close(centers(obj), ring(obj.location, center.location, own, full3)), "radial: around an object, own axes by default")
 put(mod, Axes_Of="Center Object")
-check(close(centers(obj), ring(obj.location, center.location, theirs, full6)), "radial: the center object's axes")
+check(close(centers(obj), ring(obj.location, center.location, theirs, full3)), "radial: the center object's axes")
 center.location = (0, 0, 2)
 bpy.context.view_layer.update()
-check(close(centers(obj), ring(obj.location, center.location, theirs, full6)), "radial: follows the center object")
+check(close(centers(obj), ring(obj.location, center.location, theirs, full3)), "radial: follows the center object")
 obj.scale = (2, 2, 2)
 bpy.context.view_layer.update()
-check(close(centers(obj), ring(obj.location, center.location, theirs, full6)), "radial: uniform scale keeps the circle")
+check(close(centers(obj), ring(obj.location, center.location, theirs, full3)), "radial: uniform scale keeps the circle")
 check(utility_tree.rows(obj)[0].obj is center, "radial: the center is a utility")
 utility_tree.apply_delete(utility_tree.plan_delete(utility_tree.rows(obj)[0]))
-check(len(obj.modifiers) == 1 and len(centers(obj)) == 6, "radial: deleting the center keeps the array")
+check(len(obj.modifiers) == 1 and len(centers(obj)) == 3, "radial: deleting the center keeps the array")
 
 reset()
 wedge = bpy.data.meshes.new("Wedge")
@@ -254,23 +254,93 @@ add('RADIAL', [obj], obj)
 put(obj.modifiers[0], Merge_by_Distance=True)
 check(len(centers(obj, 1)) == 7, "radial: merged slices share the center and the edges")
 
+# --- bisect: one wedge closes the circle --------------------------------------------------------
+
+
+def evaluated(obj):
+    """(vertices, edges with their face counts) of the result."""
+    import bmesh
+    obj.update_tag()
+    bpy.context.view_layer.update()
+    ev = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    mesh = ev.to_mesh()
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    verts = [v.co.copy() for v in bm.verts]
+    faces_per_edge = [len(e.link_faces) for e in bm.edges]
+    bm.free()
+    ev.to_mesh_clear()
+    return verts, faces_per_edge
+
+
+reset()
+obj = cube("Block", size=2.0)
+obj.data.transform(Matrix.Translation((1, 0, 0)))          # x 0..2, y -1..1
+add('RADIAL', [obj], obj)
+mod = obj.modifiers[0]
+put(mod, Count=4, Bisect=True)
+verts, edges = evaluated(obj)
+check(edges and all(n == 2 for n in edges), "bisect: closed result, seams welded, no inner faces")
+check(max(max(abs(v.x), abs(v.y)) for v in verts) < 2 + 1e-4 and min(v.x for v in verts) < -2 + 1e-4,
+      "bisect: four wedges make the whole shape")
+put(mod, Count=1)
+check(len(evaluated(obj)[0]) == 8, "bisect: one copy - nothing cut")
+put(mod, Count=4)
+straight = sorted(tuple(round(c, 4) for c in v) for v in evaluated(obj)[0])
+put(mod, Wedge_Rotation=math.pi / 4)                       # keeps x 0..2, y 0..1: another shape
+turned = sorted(tuple(round(c, 4) for c in v) for v in evaluated(obj)[0])
+check(turned != straight and max(max(abs(c) for c in v[:2]) for v in turned) < 2 + 1e-4, "bisect: Wedge Rotation turns the kept wedge")
+
+reset()
+half = bpy.data.meshes.new("Half")
+half.from_pydata([(x * 0.5, y * 0.5, 0) for y in range(-2, 3) for x in range(-2, 3)], [],
+                 [(j * 5 + i, j * 5 + i + 1, (j + 1) * 5 + i + 1, (j + 1) * 5 + i) for j in range(4) for i in range(4)])
+obj = bpy.data.objects.new("Half", half)
+scene.collection.objects.link(obj)
+bpy.context.view_layer.update()
+obj.data.vertices[0].co.x = -1.3                            # the -X side differs: it must be cut away
+add('RADIAL', [obj], obj)
+put(obj.modifiers[0], Count=2, Bisect=True)
+verts, edges = evaluated(obj)
+check(all(any((v + w).length < 1e-4 for w in verts) for v in verts), "bisect open mesh: +X half turned 180, symmetric")
+check(len(verts) == 25 and max(edges) <= 2, "bisect open mesh: seam welded")
+
+reset()
+host = cube("Host", size=4.0)
+part = cube("Tooth", loc=(2.0, 0, 0), size=1.0)
+part.data.transform(Matrix.Translation((0, 0.3, 0)))        # off-center: the wedge cuts it
+add('RADIAL', [part, host], host, bisect=True)
+array = part.modifiers[0]
+check(nodes.input_value(array, "Bisect") is True, "bisect: F9 option sets it on the array")
+put(array, Count=5)
+add('ATTACH', [part, host], host)
+cutter = radial.cutter_of(host, part)
+check(cutter is not None and nodes.input_value(cutter, "Bisect") is True and nodes.input_value(cutter, "Count") == 5,
+      "bisect: kept when the array turns into a Radial Cutter")
+nodes.set_input(cutter, "Operation", "Difference")
+verts, edges = evaluated(host)
+check(edges and all(n == 2 for n in edges), "bisect: Radial Cutter Difference gives a closed mesh")
+utility_tree.remove_row(next(r for r in utility_tree.rows(host) if r.obj is part))
+back = radial.around(part, host)
+check(back is not None and nodes.input_value(back, "Bisect") is True, "bisect: kept when X returns the array")
+
 # F9 Copies Join Active: a Radial Cutter (Join) on the host
 reset()
 host, part = cube("Host", (1, 2, 0), (0, 0, 0.4)), cube("Part", (4, 2, 0), size=0.5)
 check(add('RADIAL', [host, part], host, array_selected=True) == {'FINISHED'}, "cutter join: added to the host")
 mod = host.modifiers[0]
 check(nodes.is_group(mod, nodes.CUTTER) and nodes.input_value(mod, "Operation") == "Join", "cutter join: Radial Cutter, Join")
-expected = [tuple(host.location)] + ring(part.location, host.location, (0, 0, 1), full6)
+expected = [tuple(host.location)] + ring(part.location, host.location, (0, 0, 1), full3)
 check(close(centers(host), expected), "cutter join: host first, copies around its origin")
 check(part.parent is host and part.display_type == 'WIRE', "cutter join: the part is a utility")
 third = cube("Third", (0, 0, 0))
 put(mod, Center_Object=third)
-check(close(centers(host), [tuple(host.location)] + ring(part.location, third.location, (0, 0, 1), full6)), "cutter join: a third object as the center")
+check(close(centers(host), [tuple(host.location)] + ring(part.location, third.location, (0, 0, 1), full3)), "cutter join: a third object as the center")
 put(mod, Axes_Of="Copied Object")
 part.rotation_euler = (0.5, 0, 0)
 bpy.context.view_layer.update()
 axis = part.matrix_world.to_3x3() @ Vector((0, 0, 1))
-check(same_set(centers(host)[1:], ring(part.location, third.location, axis, full6)), "cutter join: the copied object's axes")
+check(same_set(centers(host)[1:], ring(part.location, third.location, axis, full3)), "cutter join: the copied object's axes")
 part.rotation_euler = (0, 0, 0)
 put(mod, Axes_Of="This Object")
 utility_tree.remove_row(next(r for r in utility_tree.rows(host) if r.obj is part))
@@ -361,7 +431,7 @@ host = cube("Host", size=2.0)
 parts = [cube(f"Part{i}", (3, i, 0), size=0.3) for i in range(2)]
 check(add('RADIAL', [host, *parts], host) == {'FINISHED'} and not host.modifiers, "radial: the active one is the center only")
 check(all(nodes.input_value(p.modifiers[0], "Center Object") is host for p in parts), "radial: every selected around the active")
-check(all(len(centers(p)) == 6 for p in parts), "radial: every selected copied")
+check(all(len(centers(p)) == 3 for p in parts), "radial: every selected copied")
 
 # a file without the add-on: only node groups and modifiers, nothing else needed
 check(not any(o.animation_data for o in bpy.data.objects) and not any(o.type == 'EMPTY' for o in bpy.data.objects),

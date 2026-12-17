@@ -15,7 +15,7 @@ Settings go along both ways:
 from . import nodes
 
 CUTTER = nodes.CUTTER
-SHARED = ("Count", "Spread", "Angle", "Axis", "Merge by Distance", "Distance")
+SHARED = ("Count", "Spread", "Angle", "Axis", "Bisect", "Wedge Rotation", "Merge by Distance", "Distance")
 OPERATIONS = {'DIFFERENCE': "Difference", 'UNION': "Union", 'INTERSECT': "Intersect", 'JOIN': "Join"}
 REFUSED = {'SLICE', 'PANEL'}
 REFUSED_NOTE = "Slice / Panel do not work with copies around the host itself"
