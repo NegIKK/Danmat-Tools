@@ -127,8 +127,32 @@ def _content_box(fid, base_x, base_y, top_y):
         right = max(right, x_end + len(row.get("flags", ())) * (slot + 2) + 8)
     for text in _state["lines"]:
         right = max(right, base_x + blf.dimensions(fid, str(text))[0])
-    bottom = base_y - max(count - 1, 0) * line_h - size * 0.45 if count else base_y
-    return base_x, bottom, right, top_y + OverlayConfig.FONT_SIZE_HEADER * 0.95
+    bottom = base_y - max(count - 1, 0) * line_h - size * 0.27 if count else base_y - OverlayConfig.FONT_SIZE_DESCRIPTION * 0.27
+    top = top_y + (OverlayConfig.FONT_SIZE_HEADER * 0.8 if _state["header"] else OverlayConfig.FONT_SIZE_DESCRIPTION * 0.78)
+    return base_x, bottom, right, top
+
+
+_SHADER = {}
+
+
+def gradient_rect(x0, y0, x1, y1, color, fade):
+    """Rectangle whose alpha goes from ``color`` at the left to ``color`` * (1 - fade) at the
+    right: one quad with vertex colours (as cheap as a flat panel)."""
+    import gpu
+    from gpu_extras.batch import batch_for_shader
+
+    shader = _SHADER.get("smooth")
+    if shader is None:
+        shader = _SHADER["smooth"] = gpu.shader.from_builtin('SMOOTH_COLOR')
+    left = tuple(color)
+    right = (color[0], color[1], color[2], color[3] * (1.0 - max(0.0, min(1.0, fade))))
+    batch = batch_for_shader(shader, 'TRIS', {"pos": [(x0, y0), (x1, y0), (x1, y1), (x0, y1)],
+                                              "color": [left, right, right, left]},
+                             indices=[(0, 1, 2), (0, 2, 3)])
+    gpu.state.blend_set('ALPHA')
+    shader.bind()
+    batch.draw(shader)
+    gpu.state.blend_set('NONE')
 
 
 def _draw_background(box):
@@ -139,6 +163,10 @@ def _draw_background(box):
 
     pad = OverlayConfig.BACKGROUND_PADDING
     x0, y0, x1, y1 = box[0] - pad, box[1] - pad, box[2] + pad, box[3] + pad
+    fade = getattr(OverlayConfig, "BACKGROUND_FADE", 0.0)
+    if fade > 0.001:
+        gradient_rect(x0, y0, x1, y1, color, fade)
+        return
     batches = prims.Batches()
     batches.add(tuple(color), prims.round_rect(((x0 + x1) * 0.5, (y0 + y1) * 0.5), x1 - x0, y1 - y0,
                                                getattr(OverlayConfig, "BACKGROUND_CORNER", pad * 0.6)))
@@ -149,10 +177,13 @@ def _draw_separator(fid, base_x, base_y, desc_h):
     """Thin line between the hints and the list (as in the bevel HUD)."""
     from ..dnmt_draw import prims
 
+    color = getattr(OverlayConfig, "COLOR_SEPARATOR", (1, 1, 1, 0.08))
+    if color[3] <= 0.001:
+        return
     box = _content_box(fid, base_x, base_y, base_y)
-    y = base_y + line_height(OverlayConfig.FONT_SIZE_MAIN) * 0.85
+    y = base_y + OverlayConfig.FONT_SIZE_MAIN * 1.05 + OverlayConfig.FONT_SIZE_DESCRIPTION * 0.2
     batches = prims.Batches()
-    batches.line(getattr(OverlayConfig, "COLOR_SEPARATOR", (1, 1, 1, 0.08)), Vector((box[0], y)), Vector((box[2], y)), 1.0)
+    batches.line(color, Vector((box[0], y)), Vector((box[2], y)), 1.0)
     batches.draw()
 
 
@@ -174,6 +205,26 @@ def _draw_hints(fid, x, y, line_h):
             cx += widths[c] + pad
         y -= line_h
     return y
+
+
+def _header_gap():
+    """Header baseline -> first small line (description / hints) baseline."""
+    small = OverlayConfig.FONT_SIZE_DESCRIPTION
+    if not (_state["description"] or _state["hints"]):
+        small = line_height(OverlayConfig.FONT_SIZE_MAIN) + OverlayConfig.FONT_SIZE_MAIN * 0.2
+    return (OverlayConfig.FONT_SIZE_HEADER * 0.33 + small) if _state["header"] else 0.0
+
+
+def header_baseline(base_y):
+    """Baseline of the header; ``base_y`` is the first list row (the anchor at the mouse)."""
+    small_rows = len(_state["description"]) + len(_hint_rows())
+    has_list = bool(_state["rows"] or _state["lines"])
+    if small_rows:
+        last_small = base_y + ((OverlayConfig.FONT_SIZE_DESCRIPTION * 0.4 + OverlayConfig.FONT_SIZE_MAIN * 1.3)
+                               if has_list else 0.0)
+        first_small = last_small + (small_rows - 1) * line_height(OverlayConfig.FONT_SIZE_DESCRIPTION)
+        return first_small + _header_gap()
+    return base_y + _header_gap()
 
 
 def set_active(index):
@@ -236,16 +287,16 @@ def draw():
         
     # --- Header ---
     blf.size(fid, OverlayConfig.FONT_SIZE_HEADER)
-    below = len(_state["description"]) + len(_hint_rows())
-    y = base_y + OverlayConfig.DESCRIPTION_OFFSET + desc_h * below + line_height(OverlayConfig.FONT_SIZE_MAIN)
+    y = header_baseline(base_y)
 
     if _state["header"] or _state["rows"] or _state["lines"]:
         _draw_background(_content_box(fid, base_x, base_y, y))
 
     if _state["header"]:
+        blf.size(fid, OverlayConfig.FONT_SIZE_HEADER)        # the box measured other sizes
         draw_text_with_outline(fid, str(_state["header"]), base_x, y,
                                OverlayConfig.COLOR_HEADER, OverlayConfig.COLOR_OUTLINE, outline_width=2)
-        y -= line_height(OverlayConfig.FONT_SIZE_HEADER) * 0.85
+    y = header_baseline(base_y) - _header_gap()
 
     # --- Description, then the shortcut grid ---
     blf.size(fid, OverlayConfig.FONT_SIZE_DESCRIPTION)
@@ -266,7 +317,7 @@ def draw():
     line_h = line_height(OverlayConfig.FONT_SIZE_MAIN)
     for i, text in enumerate(lines):
         color = OverlayConfig.COLOR_ACTIVE if i == _state["active_index"] else OverlayConfig.COLOR_TEXT
-        draw_text_with_outline(fid, str(text), base_x, base_y - i * line_h, color)
+        draw_text_with_outline(fid, str(text), base_x, base_y - i * line_h, color, OverlayConfig.COLOR_OUTLINE)
 
     # --- Direction Info ---
     # if _state["direction_info"]:
@@ -327,8 +378,14 @@ def _draw_rows(rows, base_x, base_y):
             bar = getattr(OverlayConfig, "COLOR_ROW_ACTIVE", (1, 1, 1, 0.07))
             if right_edge is None:
                 right_edge = _content_box(fid, base_x, base_y, base_y)[2]
-            guides.add(bar, prims.round_rect(((base_x - 4 + right_edge + 4) * 0.5, y + size * 0.32),
-                                             right_edge - base_x + 8, line_h * 0.92, 4.0))
+            bar_y = y + size * 0.32
+            fade = getattr(OverlayConfig, "BACKGROUND_FADE", 0.0)
+            if fade > 0.001:
+                gradient_rect(base_x - OverlayConfig.BACKGROUND_PADDING, bar_y - line_h * 0.46,
+                              right_edge + OverlayConfig.BACKGROUND_PADDING, bar_y + line_h * 0.46, bar, fade)
+            else:
+                guides.add(bar, prims.round_rect(((base_x - 4 + right_edge + 4) * 0.5, bar_y),
+                                                 right_edge - base_x + 8, line_h * 0.92, 4.0))
         if row.get("marker"):
             glyphs.append((row["marker"], x0, y, color))
         if row.get("icon"):
@@ -390,8 +447,8 @@ def update_modal_overlay(mouse_2d, header=None, description=None, lines=None, ac
 # Вспомогательнфая функция для обводки тектса
 
 def draw_text_with_outline(font_id, text, x, y, color, outline_color=(0, 0, 0, 1), outline_width=1):
-    # Обводка (рисуем текст вокруг основного положения)
-    for dx in (-outline_width, 0, outline_width):
+    # Обводка (рисуем текст вокруг основного положения); alpha 0 - без обводки, один вызов
+    for dx in ((-outline_width, 0, outline_width) if outline_color[3] > 0.001 else ()):
         for dy in (-outline_width, 0, outline_width):
             if dx == 0 and dy == 0:
                 continue

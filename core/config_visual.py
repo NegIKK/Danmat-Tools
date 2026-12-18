@@ -23,39 +23,42 @@ def hex_to_rgba(hex_str, default_alpha=1.0):
 # 2D SCREEN OVERLAY STYLES
 # ============================================================
 class OverlayConfig:
-    # Шрифты и размеры
+    # Шрифты и размеры (px): крупный заголовок, мелкая сетка клавиш, список посередине
     FONT_ID = 0
-    FONT_SIZE_HEADER = 16
+    FONT_SIZE_HEADER = 52
     FONT_SIZE_DESCRIPTION = 12
-    FONT_SIZE_MAIN = 14
+    FONT_SIZE_MAIN = 22
+    # the parameter HUD of dnmt_draw (bevels) keeps its compact sizes: title, text, small
+    PANEL_HUD_SIZES = (16, 14, 12)
 
     # Верстка
     LINE_HEIGHT = 20
-    LINE_SPACING = 1.3            # line height = font size * this (compact HUD fonts stay readable)
+    LINE_SPACING = 1.2            # line height = font size * this (compact HUD fonts stay readable)
     DESCRIPTION_OFFSET = 10
     MOUSE_OFFSET = mathutils.Vector((20.0, -20.0))
 
-    # Цветовая палитра (R, G, B, A)
-    COLOR_HEADER_HEX = "#ACE4BD"
-    COLOR_DESCRIPTION_HEX = "#eeeeee"
-    COLOR_TEXT_HEX = "#C2C2C2"
+    # Цветовая палитра (R, G, B, A): почти монохром, зелёный только у активной строки
+    COLOR_HEADER_HEX = "#F2F2F2"
+    COLOR_DESCRIPTION_HEX = "#A6A6A6"
+    COLOR_TEXT_HEX = "#CFCFCF"
     COLOR_ACTIVE_HEX = "#61F88E"
     COLOR_OUTLINE_HEX = "#222E25"
     COLOR_INFO_HEX = "#9BCEAA"
-    COLOR_KEY_HEX = "#F5C062"     # shortcut keys in the hint grid
+    COLOR_KEY_HEX = "#E8E8E8"     # shortcut keys in the hint grid
 
     COLOR_HEADER = hex_to_rgba(COLOR_HEADER_HEX)
     COLOR_DESCRIPTION = hex_to_rgba(COLOR_DESCRIPTION_HEX)
     COLOR_TEXT = hex_to_rgba(COLOR_TEXT_HEX)
     COLOR_ACTIVE = hex_to_rgba(COLOR_ACTIVE_HEX)
-    COLOR_OUTLINE = hex_to_rgba(COLOR_OUTLINE_HEX)
+    COLOR_OUTLINE = hex_to_rgba(COLOR_OUTLINE_HEX, 0.0)   # alpha 0: no outline (one draw per text)
     COLOR_INFO = hex_to_rgba(COLOR_INFO_HEX)
     COLOR_KEY = hex_to_rgba(COLOR_KEY_HEX)
-    COLOR_BACKGROUND = (0.06, 0.07, 0.065, 0.6)   # panel behind the Manage Utilities HUD; alpha 0 = none
-    BACKGROUND_PADDING = 10                       # = dnmt_draw.style.HUD_PADDING: one look for all HUDs
-    BACKGROUND_CORNER = 6
-    COLOR_ROW_ACTIVE = (1.0, 1.0, 1.0, 0.07)      # bar behind the active row (as in the bevel HUD)
-    COLOR_SEPARATOR = (1.0, 1.0, 1.0, 0.08)
+    COLOR_BACKGROUND = (0.0, 0.0, 0.0, 0.55)      # behind the HUD, at its left edge; alpha 0 = none
+    BACKGROUND_FADE = 1.0                         # 0 = flat panel, 1 = fades out to the right edge
+    BACKGROUND_PADDING = 12                       # = dnmt_draw.style.HUD_PADDING: one look for all HUDs
+    BACKGROUND_CORNER = 0                         # flat panel only (the gradient is square)
+    COLOR_ROW_ACTIVE = (1.0, 1.0, 1.0, 0.08)      # bar behind the active row, fades like the background
+    COLOR_SEPARATOR = (1.0, 1.0, 1.0, 0.0)        # line between the hints and the list; alpha 0 = none
 
     OUTLINE_WIDTH = 1
 

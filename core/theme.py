@@ -35,9 +35,10 @@ ENTRIES = [
     ("theme_hud_description", "HUD Text", "Description", "overlay", "COLOR_DESCRIPTION"),
     ("theme_hud_text", "HUD Text", "List", "overlay", "COLOR_TEXT"),
     ("theme_hud_active", "HUD Text", "Active Item", "overlay", "COLOR_ACTIVE"),
-    ("theme_hud_outline", "HUD Text", "Outline", "overlay", "COLOR_OUTLINE"),
+    ("theme_hud_outline", "HUD Text", "Outline (alpha 0 = off)", "overlay", "COLOR_OUTLINE"),
     ("theme_hud_key", "HUD Text", "Shortcut Key", "overlay", "COLOR_KEY"),
     ("theme_hud_background", "HUD Text", "Background (alpha 0 = off)", "overlay", "COLOR_BACKGROUND"),
+    ("theme_hud_background_fade", "HUD Text", "Background Fade (0 = flat)", "overlay", "BACKGROUND_FADE"),
     ("theme_hud_line_spacing", "HUD Text", "Line Spacing", "overlay", "LINE_SPACING"),
     ("theme_hud_header_size", "HUD Text", "Header Size", "overlay", "FONT_SIZE_HEADER"),
     ("theme_hud_text_size", "HUD Text", "List Size", "overlay", "FONT_SIZE_MAIN"),
@@ -71,14 +72,32 @@ def annotations():
         elif isinstance(default, int):
             prop = bpy.props.IntProperty(name=label, default=default, min=6, max=72, update=_update)
         elif isinstance(default, float):
-            soft_max = 1.0 if "alpha" in name or "opacity" in label.lower() or "occluded" in name or "translucent" in name else 400.0
+            soft_max = 1.0 if "alpha" in name or "opacity" in label.lower() or "occluded" in name or "translucent" in name \
+                or "fade" in name else 400.0
             prop = bpy.props.FloatProperty(name=label, default=default, min=0.0, soft_max=soft_max, update=_update)
         else:
             prop = bpy.props.FloatVectorProperty(
                 name=label, default=tuple(default), size=4, subtype='COLOR_GAMMA', min=0.0, max=1.0, update=_update
             )
         result[name] = prop
+    # look of the HUD the stored values belong to; older ones are moved to the new defaults once
+    result["theme_hud_style_version"] = bpy.props.IntProperty(default=0, options={'HIDDEN'})
     return result
+
+
+HUD_STYLE_VERSION = 2        # 2: minimal HUD (big header, gradient background, no outline)
+
+
+def migrate(prefs):
+    """Stored HUD Text values of an older look go back to the defaults of the current one
+    (once); other theme values stay. Returns True when something was reset."""
+    if prefs is None or getattr(prefs, "theme_hud_style_version", HUD_STYLE_VERSION) >= HUD_STYLE_VERSION:
+        return False
+    for name, section, *_rest in ENTRIES:
+        if section == "HUD Text":
+            prefs.property_unset(name)
+    prefs.theme_hud_style_version = HUD_STYLE_VERSION
+    return True
 
 
 def sync_hud_style():
@@ -89,9 +108,8 @@ def sync_hud_style():
     style.COLOR_HUD_KEY = tuple(OverlayConfig.COLOR_KEY)
     style.COLOR_HUD_TEXT = tuple(OverlayConfig.COLOR_DESCRIPTION)
     style.COLOR_HUD_ACTIVE = tuple(OverlayConfig.COLOR_ACTIVE)
-    style.HUD_TITLE_SIZE = float(OverlayConfig.FONT_SIZE_HEADER)
-    style.HUD_TEXT_SIZE = float(OverlayConfig.FONT_SIZE_MAIN)
-    style.HUD_SMALL_SIZE = float(OverlayConfig.FONT_SIZE_DESCRIPTION)
+    # sizes: the parameter HUD keeps its compact ones (the big header is for the list HUD)
+    style.HUD_TITLE_SIZE, style.HUD_TEXT_SIZE, style.HUD_SMALL_SIZE = map(float, OverlayConfig.PANEL_HUD_SIZES)
     try:
         from ..libs.hud import hud_assets
 

@@ -322,6 +322,7 @@ def register():
     for cls in classes_to_register:
         bpy.utils.register_class(cls)
     theme.register()
+    theme.migrate(get_prefs())
     theme.apply(get_prefs())
 
 def unregister():

@@ -572,6 +572,22 @@ check(draw_style.axis_color("X") == (0.1, 0.2, 0.3, 1.0), "theme: custom axis co
 theme.apply(types.SimpleNamespace(**theme._DEFAULTS))
 check(draw_style.AXIS_COLOR_OVERRIDE is None and draw_style.FLICK_RADIUS == theme._DEFAULTS["theme_gizmo_radius"], "theme: defaults restore everything")
 
+# migration: stored HUD Text values of the old look go to the new defaults once, the rest stays
+class _Prefs(types.SimpleNamespace):
+    def property_unset(self, name):
+        setattr(self, name, theme._DEFAULTS[name])
+
+
+old = _Prefs(**dict(theme._DEFAULTS, theme_hud_header_size=16, theme_hud_text_size=14, theme_preview_width=7.0,
+                    theme_hud_style_version=0))
+check(theme.migrate(old) and old.theme_hud_header_size == theme._DEFAULTS["theme_hud_header_size"]
+      and old.theme_hud_text_size == theme._DEFAULTS["theme_hud_text_size"] and old.theme_preview_width == 7.0
+      and old.theme_hud_style_version == theme.HUD_STYLE_VERSION, "theme: old HUD sizes moved to the new look, other values kept")
+old.theme_hud_header_size = 30
+check(not theme.migrate(old) and old.theme_hud_header_size == 30, "theme: migration runs once (own sizes stay afterwards)")
+theme.apply(types.SimpleNamespace(**theme._DEFAULTS))
+check(draw_style.HUD_TITLE_SIZE == float(OverlayConfig.PANEL_HUD_SIZES[0]), "theme: the bevel HUD keeps its compact title")
+
 # --- Focus frame: only for our Focus ---------------------------------------------------
 fctx = types.SimpleNamespace(scene=bpy.context.scene, space_data=types.SimpleNamespace(type="VIEW_3D", local_view=None))
 check(focus_frame.focus_level(fctx) == 0, "focus frame: no local view -> no frame")
