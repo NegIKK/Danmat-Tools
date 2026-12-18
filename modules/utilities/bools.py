@@ -591,6 +591,10 @@ def bool_objects(hosts, cutters, operation, proxy=False, solver='EXACT', depth=0
                 else:
                     made['mods'].append((host, radial.to_cutter(cutter, array, host, operation, solver)))
                     made['converted'].append((host, cutter))
+                    if print_offset is not None:
+                        # the Radial Cutter reads the part with its modifiers: the Solidify works
+                        from ..mods import print_offset as po
+                        po.ensure_mod(cutter, print_offset)
                 continue
             if not via_proxy and any(main_tools.modifier_objects(m) == {cutter} for m in host.modifiers
                                      if m.type == 'BOOLEAN' or getattr(getattr(m, "node_group", None), "name", "").startswith(PANEL_GROUP)):

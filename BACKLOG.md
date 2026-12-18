@@ -36,7 +36,7 @@
    булинов, где без артефактов. (0.9.13) Radial Cutter — грани от копий (Join — все копии);
    Attach / Instance / Distribute ничего не режут — у них остаётся силуэт.
 
-7. [ ] **Print Offset не работает на Radial Cutter.** Баг, мелкий. Сдвинут ниже 2026-12-17:
+7. [x] **Print Offset не работает на Radial Cutter.** (0.9.22: Solidify ставится на деталь и при конвертации) Баг, мелкий. Сдвинут ниже 2026-12-17:
    возможно, вместо Radial Cutter будем чаще брать Bisect-эррей с обычными булинами.
    Причина (по коду): при конвертации в Radial Cutter `bools.bool_objects` уходит раньше, чем
    добавляется Solidify print offset (`po.ensure_mod`). Резак в Radial Cutter читается через

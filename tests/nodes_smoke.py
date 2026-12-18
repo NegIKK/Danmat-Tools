@@ -403,6 +403,25 @@ for use in ("attach", "bool", "proxy"):
           and nodes.input_value(part.modifiers[0], "Count") == 4, f"{use}: X - the array is back on the part")
     check(same_set(centers(part), [p + Vector((2, 0, 0)) for p in was]), f"{use}: X - copies in the same place")
 
+# print offset on a converted cut: the Solidify on the part, the copies cut wider
+reset()
+host = cube("Host", (1, 2, 0), (0, 0.3, 0), size=4.0)
+part = cube("Part", (3, 2, 0), (0, 0.3, 0.2), size=0.5)
+add('RADIAL', [part, host], host)
+put(part.modifiers[0], Count=4)
+made = bools.bool_objects([host], [part], 'DIFFERENCE', print_offset=0.05)
+from dnmtools.modules.mods import print_offset as po  # noqa: E402
+solid = po.get_mod(part)
+check(len(made['converted']) == 1 and solid is not None and abs(solid.thickness - 0.05) < 1e-6,
+      f"print offset + convert: Solidify on the part ({made['converted']}, {solid and solid.thickness})")
+bpy.context.view_layer.update()
+with_offset = sorted((round(p.x, 4), round(p.y, 4), round(p.z, 4)) for p in centers(host, 1))
+solid.show_viewport = False
+host.update_tag()
+bpy.context.view_layer.update()
+without = sorted((round(p.x, 4), round(p.y, 4), round(p.z, 4)) for p in centers(host, 1))
+check(with_offset and with_offset != without, "print offset + convert: the Radial Cutter cuts with the offset")
+
 # the other order: cut first, then Radial Array -> the Boolean becomes a Radial Cutter in its place
 reset()
 host = cube("Host", size=2.0)
