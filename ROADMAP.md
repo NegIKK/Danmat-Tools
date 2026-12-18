@@ -360,3 +360,13 @@ Replaces the user's "Distribute + Proximity Size" for new work (the old node is 
   are the result). Attach / Instance / Distribute stay silhouettes (whole objects, nothing cut).
 - Pie: bottom box laid out in three columns (Booleans | Nodes | Utilities), left-up = Bake Group
   Select (the Boolean menu went: its buttons are in the box), left-down empty.
+
+## 0.9.14 (2026-12-18): hide fully, empties hidden, left-hand keys
+- Hiding a utility (Toggle Utils, Manage Utilities, Utility Display = Hidden) turns off the eye,
+  the monitor (`hide_viewport`) and render; modifiers still read it (checked: Boolean, Radial
+  Cutter, Mirror object, file reopened; 5.1 / 5.2). Showing turns eye + monitor on; render only for
+  Textured / Solid objects (wire / bounds cutters and empties stay out of renders).
+- Keep Visible is off by default for empties (mirror / radial centers hide).
+- Manage Utilities keys under the left hand (up to H / Y / N), hints ordered by use:
+  Wheel, Tab, Shift+Tab, LMB, Esc, X, E keep visible, R, T, Alt+Wheel, Shift+X, C print offset
+  (was P), D make unique (was U). K is gone (E).

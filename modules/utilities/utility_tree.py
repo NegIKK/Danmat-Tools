@@ -145,6 +145,7 @@ def restore_object(obj, host=None):
 
     obj.display_type = 'TEXTURED'
     obj.hide_render = False
+    obj.hide_viewport = False
     obj.visible_shadow = True
     try:
         obj.hide_set(False)

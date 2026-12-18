@@ -210,10 +210,10 @@ KEEP_DISPLAY = {'TEXTURED', 'SOLID'}     # untouched: solid-looking utilities st
 
 def keeps_visible(obj):
     """Keep Visible: Toggle Utils and Manage Utilities do not hide this utility. Until set by
-    hand it follows the display type (Textured / Solid on, Wire / Bounds off)."""
+    hand it follows the display type (Textured / Solid on, Wire / Bounds off); empties off."""
     value = obj.get(KEEP_VISIBLE)
     if value is None:
-        return obj.display_type in KEEP_DISPLAY
+        return obj.type != 'EMPTY' and obj.display_type in KEEP_DISPLAY
     return bool(value)
 
 
@@ -222,9 +222,21 @@ def set_keep_visible(obj, value):
 
 
 def hide_utility(obj):
-    """Hide unless it keeps visible."""
-    if not keeps_visible(obj):
-        _set_hidden(obj, True)
+    """Hide unless it keeps visible: eye, monitor (viewport) and render. Modifiers still read a
+    monitor-hidden object (it stays in the depsgraph as their dependency)."""
+    if keeps_visible(obj):
+        return
+    _set_hidden(obj, True)
+    obj.hide_viewport = True
+    obj.hide_render = True
+
+
+def show_utility(obj):
+    """Eye and monitor back on; render only for solid-looking ones (wire / bounds cutters and
+    empties stay out of renders)."""
+    obj.hide_viewport = False
+    _set_hidden(obj, False)
+    obj.hide_render = obj.type == 'EMPTY' or obj.display_type not in KEEP_DISPLAY
 
 
 def toggle_utilities(objects, exclude_mirror=False, show_all=False):
@@ -237,7 +249,7 @@ def toggle_utilities(objects, exclude_mirror=False, show_all=False):
         return False
     shown = every if show_all else set().union(*(direct_utilities(o, exclude_mirror) for o in objects)) if objects else set()
     for util in shown:
-        _set_hidden(util, False)
+        show_utility(util)
     return True
 
 

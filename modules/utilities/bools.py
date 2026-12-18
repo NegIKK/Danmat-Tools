@@ -67,6 +67,7 @@ def apply_utility_display(obj, mode=None):
     obj.display_type = 'BOUNDS' if mode == 'BOUNDS' else 'WIRE'
     obj.hide_render = True
     obj.visible_shadow = False
+    obj.hide_viewport = mode == 'HIDDEN'          # hidden like Toggle Utils: eye + monitor
     try:
         obj.hide_set(mode == 'HIDDEN')
     except RuntimeError:          # not in the view layer

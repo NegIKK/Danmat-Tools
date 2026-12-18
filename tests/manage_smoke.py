@@ -110,7 +110,7 @@ rows = screen_overlay._state["rows"]
 check(rows[0]["marker"] == "children" and rows[1]["marker"] is None, "tree: row with own utilities is marked")
 check("proxy" in rows[1]["flags"], "tree: proxy flagged")
 keys = [k for k, _v in op.hints()]
-check("T" in keys and "U" not in keys and screen_overlay._state["hints"], f"hints: grid of shortcuts for a boolean row ({keys})")
+check("T" in keys and "D" not in keys and screen_overlay._state["hints"], f"hints: grid of shortcuts for a boolean row ({keys})")
 from dnmtools.libs.hud import hud_assets  # noqa: E402
 fonts = [k for k, _l, _d in hud_assets.text_font_items()]
 check(len(fonts) == 6 and hud_assets.text_font_id('INTER_TIGHT') not in (0, -1) and hud_assets.text_font_id('DEFAULT') == 0,
@@ -141,13 +141,13 @@ op._set_index(ctx, 0)
 # --- P / U on the proxy -------------------------------------------------------------------
 op.modal(ctx, key("WHEELDOWNMOUSE"))
 check(op.active_obj is proxy, "proxy: selected")
-op.modal(ctx, key("P"))
-check(proxy.modifiers.get("print-offset") is not None and "print" in screen_overlay._state["rows"][1]["flags"], "P: print offset on, flagged")
-op.modal(ctx, key("P"))
-check(proxy.modifiers.get("print-offset") is None, "P: print offset off")
-op.modal(ctx, key("U"))
+op.modal(ctx, key("C"))
+check(proxy.modifiers.get("print-offset") is not None and "print" in screen_overlay._state["rows"][1]["flags"], "C: print offset on, flagged")
+op.modal(ctx, key("C"))
+check(proxy.modifiers.get("print-offset") is None, "C: print offset off")
+op.modal(ctx, key("D"))
 check(bools.proxy_source(proxy) is None and len(proxy.data.vertices) == len(screw.data.vertices) and proxy.data is not screw.data,
-      "U: proxy gets its own copy of the geometry")
+      "D: proxy gets its own copy of the geometry")
 
 # --- toggle utils: hide all levels, show direct (Shift: all) -------------------------------
 from dnmtools.libs import main_tools  # noqa: E402
@@ -167,13 +167,23 @@ main_tools.set_keep_visible(hole, True)
 check(main_tools.toggle_utilities([body]) is False and hole.visible_get() and not notch.visible_get() and not proxy.visible_get(),
       "keep visible: toggle hides the others, the kept one stays")
 check(main_tools.toggle_utilities([body]) is True and proxy.visible_get(), "keep visible: a kept one alone does not block showing")
+check(not proxy.hide_viewport and notch.hide_viewport, "toggle show: monitor back on for direct ones, nested stay hidden")
+main_tools.toggle_utilities([body])
+check(proxy.hide_get() and proxy.hide_viewport and proxy.hide_render, "toggle hide: eye, monitor and render")
+check(not hole.hide_viewport, "keep visible: monitor untouched")
+main_tools.toggle_utilities([body])
+check(not proxy.hide_viewport and proxy.visible_get() and proxy.hide_render, "toggle show: a wire utility stays out of renders")
+empty = bpy.data.objects.new("MirrorCenter", None)
+bpy.context.scene.collection.objects.link(empty)
+check(empty.display_type == 'TEXTURED' and not main_tools.keeps_visible(empty), "keep visible: empties off by default")
+bpy.data.objects.remove(empty)
 hole.display_type = 'BOUNDS'
 check(main_tools.keeps_visible(hole), "keep visible: set by hand, display type no longer decides")
 hole.display_type = 'WIRE'
-op.modal(ctx, key("K"))
-check(main_tools.keeps_visible(proxy) and "keep" in screen_overlay._state["rows"][1]["flags"], "K: keep visible on, flagged")
-op.modal(ctx, key("K"))
-check(not main_tools.keeps_visible(proxy) and "keep" not in screen_overlay._state["rows"][1]["flags"], "K: keep visible off")
+op.modal(ctx, key("E"))
+check(main_tools.keeps_visible(proxy) and "keep" in screen_overlay._state["rows"][1]["flags"], "E: keep visible on, flagged")
+op.modal(ctx, key("E"))
+check(not main_tools.keeps_visible(proxy) and "keep" not in screen_overlay._state["rows"][1]["flags"], "E: keep visible off")
 select = [o for o in bpy.context.view_layer.objects if o.select_get()]
 for o in bpy.context.view_layer.objects:
     o.select_set(o in (hole, proxy))

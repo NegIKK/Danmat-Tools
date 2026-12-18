@@ -92,7 +92,7 @@ Tests: `tests/manage_smoke.py`. HUD can be rendered headless with `gpu.init()` (
 - [ ] R: rename in the row, cursor with arrows / Home / End, Enter applies, Esc back.
 - [ ] X on a proxy deletes it; X on a cutter used nowhere else makes it a normal object in place.
 - [ ] Shift+X shows the list, Esc keeps, Shift+X / Enter deletes; check Outliner > Blender File: no orphan meshes.
-- [ ] P toggles print offset on the row's object, U gives a proxy its own mesh.
+- [ ] C toggles print offset on the row's object, D gives a proxy its own mesh (0.9.14; were P / U).
 - [ ] Prefs > HUD Glyphs: Codicons / Material / Font Awesome / Octicons.
 - [ ] One Ctrl+Z after the modal undoes all its changes.
 
@@ -118,7 +118,9 @@ Tests: `tests/nodes_smoke.py`.
 - [ ] Pie: bottom box (booleans + Attach, nodes, detach), right-up Radial Array; Alt / Shift on the box's boolean buttons.
 - [ ] (0.9.13) Pie: bottom box wider than tall (Booleans | Nodes | Utilities), left-up Bake Group Select, no Boolean menu.
 - [ ] (0.9.13) Keep Visible: a Textured utility (array part, mirror object) stays on Toggle Utils and after Manage Utilities;
-      Wire cutters hide. K in Manage Utilities toggles (● after the name); pie / N-panel button for the selection.
+      Wire cutters and empties hide. E in Manage Utilities toggles (● after the name); pie / N-panel button for the selection.
+- [ ] (0.9.14) Hidden utilities: eye, monitor and camera all off in the Outliner; cuts / mirror still work; shown again: eye + monitor on.
+- [ ] (0.9.14) Manage Utilities keys all under the left hand: X, E, R, T, C (print offset), D (make unique); hints in that order.
 - [ ] (0.9.13) Manage Utilities on a Radial Cutter row: orange faces at every copy (Difference / Union), all copies on Join.
 - [ ] Attach: several selected + active -> one modifier, parts wire and parented; F9: New Modifier / Make Utilities.
 - [ ] Radial Array: one object - around itself; two or more - each selected around the active one; Axes Of switches the axes.

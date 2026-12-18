@@ -25,7 +25,7 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
     bl_description = ("Scroll active object utilities and manage.\n"
                       "Tab / Shift+Tab - into a utility's own utilities / up, R - rename in the row, "
                       "T - boolean solver, X - remove the modifier, Shift+X - delete with its subtree, "
-                      "P - print offset, U - make the mesh unique, K - keep visible")
+                      "E - keep visible, C - print offset (clearance), D - make the mesh unique (own data)")
     bl_options = {'REGISTER', 'UNDO'}
 
     FADE_SECONDS = 0.15
@@ -179,15 +179,15 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
     def hints(self):
         """(key, action) pairs for the shortcut grid; only what applies to the current row."""
         row = self.active_row
-        pairs = [("Wheel", "navigate"), ("Alt+Wheel", "all levels"), ("Tab", "into"), ("Shift+Tab", "up"),
-                 ("LMB", "confirm"), ("Esc", "close"), ("R", "rename")]
+        # most used first; every key under the left hand (up to H / Y / N)
+        pairs = [("Wheel", "navigate"), ("Tab", "into"), ("Shift+Tab", "up"), ("LMB", "confirm"), ("Esc", "close"),
+                 ("X", "remove modifier"), ("E", "keep visible"), ("R", "rename")]
         if row is not None and row.mod.type == 'BOOLEAN':
             pairs.append(("T", "solver: " + row.mod.solver.title()))
-        pairs += [("X", "remove modifier"), ("Shift+X", "delete subtree"), ("P", "print offset"),
-                  ("K", "keep visible")]
+        pairs += [("Alt+Wheel", "all levels"), ("Shift+X", "delete subtree"), ("C", "print offset")]
         if row is not None and (bools.proxy_source(row.obj) is not None
                                 or (row.obj.data is not None and getattr(row.obj.data, "users", 1) > 1)):
-            pairs.append(("U", "make unique"))
+            pairs.append(("D", "make unique"))
         return pairs
 
     # -- preview ---------------------------------------------------------------------
@@ -346,19 +346,19 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
                 if not self._levels[0][0]:
                     self.finish(context)
                     return {'FINISHED'}
-        elif event.type == 'P' and plain:
+        elif event.type == 'C' and plain:
             settings = getattr(context.scene, "dnmt_mods", None)
             value = settings.print_offset if settings is not None else 0.0001
             utility_tree.toggle_print_offset(self.active_obj, value)
             self._forget_preview(self.active_obj)
             self._edited = True
             self._set_index(context, self._active_index)
-        elif event.type == 'U' and plain:
+        elif event.type == 'D' and plain:
             if utility_tree.make_unique(self.active_obj):
                 self._edited = True
                 self.report({'INFO'}, f"{self.active_obj.name}: own mesh")
                 self._refresh()
-        elif event.type == 'K' and plain:
+        elif event.type == 'E' and plain:
             obj = self.active_obj
             main_tools.set_keep_visible(obj, not main_tools.keeps_visible(obj))
             self._edited = True
@@ -367,7 +367,7 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         elif event.type == 'LEFTMOUSE':
             for obj in self._items:
                 if obj is self.active_obj:
-                    obj.hide_set(False)
+                    main_tools.show_utility(obj)
                 else:
                     main_tools.hide_utility(obj)
             self.active_obj.select_set(True)
