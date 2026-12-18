@@ -88,7 +88,7 @@ N-panel > Booleans, or the pie (left-up / bottom box). Tests: `tests/bools_smoke
 ## Manage Utilities v2 (0.7.16)
 Tests: `tests/manage_smoke.py`. HUD can be rendered headless with `gpu.init()` (offscreen).
 - [ ] Rows follow the modifier stack; Blender modifier icons; disabled modifier dimmed + eye glyph.
-- [ ] Tab on a row with ▸ goes in, Shift+Tab goes back onto the parent row; path stays open.
+- [ ] (0.9.15) Alt+wheel goes into rows with ▸ and back out; Tab does nothing (no Edit Mode).
 - [ ] R: rename in the row, cursor with arrows / Home / End, Enter applies, Esc back.
 - [ ] X on a proxy deletes it; X on a cutter used nowhere else makes it a normal object in place.
 - [ ] Shift+X shows the list, Esc keeps, Shift+X / Enter deletes; check Outliner > Blender File: no orphan meshes.
@@ -105,7 +105,7 @@ Tests: `tests/manage_smoke.py`. HUD can be rendered headless with `gpu.init()` (
 ## Task 5 (0.7.18 - 0.7.22)
 - [ ] Panel inward on your problem objects (closed meshes): recess; on a half before Mirror move the panel after Mirror.
 - [ ] Shift+Boolean: proxy shows the original's shape, follows its edits; U bakes it for editing.
-- [ ] Boolean with a text: letters cut, text shown as bounds under the host; Tab into the text edits the cut.
+- [ ] Boolean with a text: letters cut, text shown as bounds under the host; Tab on the text (outside Manage Utilities) edits the cut.
 - [ ] Toggle Utils hides every level; again shows direct ones; Shift shows all.
 - [ ] Manage Utilities LMB: the utility is active (Properties show it).
 - [ ] Boolean rows: only orange contact faces, no lag while scrolling; Mirror rows: silhouette.

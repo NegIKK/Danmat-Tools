@@ -370,3 +370,11 @@ Replaces the user's "Distribute + Proximity Size" for new work (the old node is 
 - Manage Utilities keys under the left hand (up to H / Y / N), hints ordered by use:
   Wheel, Tab, Shift+Tab, LMB, Esc, X, E keep visible, R, T, Alt+Wheel, Shift+X, C print offset
   (was P), D make unique (was U). K is gone (E).
+
+## 0.9.15 (2026-12-18): no Tab in Manage Utilities
+- Tab / Shift+Tab removed (Alt+wheel walks every level); Tab is swallowed so it does not enter
+  Edit Mode. README key table updated (E, C / D; V / F / H were long gone).
+- Highlight lag measured (8k tris, 5 Exact booleans + bevel): per row 1 ms (Added) / 4 ms
+  (Contact); the cost is `added_geometry.analyse` once per host and after every change: markers
+  -> full stack evaluation (98 ms), markers removed -> the host evaluates again (90 ms). With
+  normalMagic Repair Boolean Normals at the end: 240 + 191 ms. Contact faces are not the cause.

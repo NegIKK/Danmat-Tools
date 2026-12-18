@@ -1,4 +1,4 @@
-"""Headless checks of the Manage Utilities tree: Tab levels, X / Shift+X, P / U.
+"""Headless checks of the Manage Utilities tree: levels, X / Shift+X, C / D / E.
 
     blender -b --factory-startup --python tests/manage_smoke.py
 """
@@ -116,16 +116,18 @@ fonts = [k for k, _l, _d in hud_assets.text_font_items()]
 check(len(fonts) == 6 and hud_assets.text_font_id('INTER_TIGHT') not in (0, -1) and hud_assets.text_font_id('DEFAULT') == 0,
       f"fonts: bundled HUD fonts load ({fonts})")
 op.modal(ctx, key("TAB"))
-check(op._host is hole and op.active_obj is notch, "tree: Tab goes into the utility's own utilities")
+check(op._host is body and bpy.context.mode == 'OBJECT', "tree: Tab swallowed, no Edit Mode")
+op._level_down(ctx)
+check(op._host is hole and op.active_obj is notch, "tree: level down goes into the utility's own utilities")
 check(texts() == [(0, "D_Hole", False), (1, "D_Notch", True), (0, "D_Screw_proxy", False)], f"tree: path open, focus on level 2 {texts()}")
 check(screen_overlay._state["rows"][0]["marker"] == "open", "tree: open marker on the path")
 check(screen_overlay._state["header"] == "Body › D_Hole", f"tree: breadcrumbs ({screen_overlay._state['header']})")
-op.modal(ctx, key("TAB"))
-check(op._host is hole and any("No utilities" in t for t in op.reports), "tree: Tab on a leaf stays")
-op.modal(ctx, key("TAB", shift=True))
-check(op._host is body and op.active_obj is hole, "tree: Shift+Tab goes up onto the parent row")
-op.modal(ctx, key("TAB", shift=True))
-check(op._host is body, "tree: Shift+Tab on the root stays")
+op._level_down(ctx)
+check(op._host is hole and any("No utilities" in t for t in op.reports), "tree: level down on a leaf stays")
+op._level_up(ctx)
+check(op._host is body and op.active_obj is hole, "tree: level up goes onto the parent row")
+op._level_up(ctx)
+check(op._host is body, "tree: level up on the root stays")
 alt = lambda kind: type("E", (), dict(vars(key(kind)), alt=True))()
 seen = []
 for _ in range(4):
@@ -135,7 +137,7 @@ check(seen[:3] == [(1, "D_Notch"), (0, "D_Screw_proxy"), (0, "D_Hole")], f"alt+w
 op.modal(ctx, alt("WHEELUPMOUSE"))
 check((len(op._path), op.active_obj.name) == (0, "D_Hole"), f"alt+wheel up: one step back ({op.active_obj.name})")
 while op._path:
-    op.modal(ctx, key("TAB", shift=True))
+    op._level_up(ctx)
 op._set_index(ctx, 0)
 
 # --- P / U on the proxy -------------------------------------------------------------------

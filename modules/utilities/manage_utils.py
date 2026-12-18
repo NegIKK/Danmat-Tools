@@ -2,7 +2,7 @@
 
 Rows are modifiers that reference objects, in stack order (``utility_tree``). The path from
 the root to the current level is open, other branches are folded; the wheel moves on the
-current level, Tab goes into the row's own utilities, Shift+Tab one level up.
+current level, Alt+wheel walks the whole tree depth first (opening the levels on its way).
 """
 
 import time
@@ -23,7 +23,7 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
     bl_idname = "object.overlay_manage_utils"
     bl_label = "Manage Utilities"
     bl_description = ("Scroll active object utilities and manage.\n"
-                      "Tab / Shift+Tab - into a utility's own utilities / up, R - rename in the row, "
+                      "Alt+Wheel - through every level, R - rename in the row, "
                       "T - boolean solver, X - remove the modifier, Shift+X - delete with its subtree, "
                       "E - keep visible, C - print offset (clearance), D - make the mesh unique (own data)")
     bl_options = {'REGISTER', 'UNDO'}
@@ -40,7 +40,7 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         self._exclude_mirror = getattr(context.scene.danmat_tools_props, 'exclude_mirror', False)
         self._root = obj
         self._initial_active = obj
-        self._path = []                 # rows entered with Tab
+        self._path = []                 # rows opened above the current level (Alt+wheel)
         self._levels = [[utility_tree.rows(obj, self._exclude_mirror), 0]]
         self._rename = None             # {'text', 'cursor'} while renaming in the row
         self._confirm = None            # Shift+X plan waiting for confirmation
@@ -180,11 +180,11 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         """(key, action) pairs for the shortcut grid; only what applies to the current row."""
         row = self.active_row
         # most used first; every key under the left hand (up to H / Y / N)
-        pairs = [("Wheel", "navigate"), ("Tab", "into"), ("Shift+Tab", "up"), ("LMB", "confirm"), ("Esc", "close"),
+        pairs = [("Wheel", "navigate"), ("Alt+Wheel", "all levels"), ("LMB", "confirm"), ("Esc", "close"),
                  ("X", "remove modifier"), ("E", "keep visible"), ("R", "rename")]
         if row is not None and row.mod.type == 'BOOLEAN':
             pairs.append(("T", "solver: " + row.mod.solver.title()))
-        pairs += [("Alt+Wheel", "all levels"), ("Shift+X", "delete subtree"), ("C", "print offset")]
+        pairs += [("Shift+X", "delete subtree"), ("C", "print offset")]
         if row is not None and (bools.proxy_source(row.obj) is not None
                                 or (row.obj.data is not None and getattr(row.obj.data, "users", 1) > 1)):
             pairs.append(("D", "make unique"))
@@ -328,11 +328,8 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
             else:
                 self._edited = True
                 self._refresh()
-        elif event.type == 'TAB' and not (event.ctrl or event.alt):
-            if event.shift:
-                self._level_up(context)
-            else:
-                self._level_down(context)
+        elif event.type == 'TAB':
+            pass                    # levels go by Alt+wheel; swallowed so Tab does not enter Edit Mode
         elif event.type in {'WHEELUPMOUSE', 'WHEELDOWNMOUSE'} and event.alt and not event.ctrl:
             self._walk(context, -1 if event.type == 'WHEELUPMOUSE' else 1)
         elif event.type in {'WHEELUPMOUSE', 'WHEELDOWNMOUSE'} and not (event.ctrl or event.alt):
