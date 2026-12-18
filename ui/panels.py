@@ -45,6 +45,7 @@ class VIEW3D_PT_Main(VIEW3D_PT_DanmatPanel, bpy.types.Panel):
         col.operator(utility_ops.VIEW3D_OT_OverlayManageUtils.bl_idname)
         col.separator()
         sections.draw_detach(col, context)
+        sections.draw_keep_visible(col, context)
         col.separator()
         col.prop(scene.danmat_tools_props, "set_selected_util_obj_active")
         col.prop(scene.danmat_tools_props, "exclude_mirror")

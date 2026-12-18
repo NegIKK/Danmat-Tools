@@ -5,7 +5,7 @@ Each set maps a role to a code point. Prefs choose the set (``hud_glyph_set``) f
 glyph needs a rebuild of the assets.
 """
 
-ROLES = ("children", "open", "hidden", "proxy", "print", "warning")
+ROLES = ("children", "open", "hidden", "proxy", "print", "warning", "keep")
 
 GLYPH_SETS = {
     # id: (label, {role: code point})
@@ -20,7 +20,8 @@ GLYPH_SETS = {
 }
 
 # Plain characters of Blender's own font, used when the symbol font is missing.
-FALLBACK = {"children": "▸", "open": "▾", "hidden": "-", "proxy": "~", "print": "+", "warning": "!"}
+FALLBACK = {"children": "▸", "open": "▾", "hidden": "-", "proxy": "~", "print": "+", "warning": "!",
+            "keep": "\u25cf"}       # keep: no symbol-font glyph yet (needs tools/build_hud_assets.py)
 
 
 def all_code_points():

@@ -116,6 +116,10 @@ Tests: `tests/manage_smoke.py`. HUD can be rendered headless with `gpu.init()` (
 Tests: `tests/nodes_smoke.py`.
 - [ ] Object menu: no DNMT Nodes / DNMT Boolean; Add Modifier > DNMT Nodes is there; N-panel: Booleans, Nodes.
 - [ ] Pie: bottom box (booleans + Attach, nodes, detach), right-up Radial Array; Alt / Shift on the box's boolean buttons.
+- [ ] (0.9.13) Pie: bottom box wider than tall (Booleans | Nodes | Utilities), left-up Bake Group Select, no Boolean menu.
+- [ ] (0.9.13) Keep Visible: a Textured utility (array part, mirror object) stays on Toggle Utils and after Manage Utilities;
+      Wire cutters hide. K in Manage Utilities toggles (● after the name); pie / N-panel button for the selection.
+- [ ] (0.9.13) Manage Utilities on a Radial Cutter row: orange faces at every copy (Difference / Union), all copies on Join.
 - [ ] Attach: several selected + active -> one modifier, parts wire and parented; F9: New Modifier / Make Utilities.
 - [ ] Radial Array: one object - around itself; two or more - each selected around the active one; Axes Of switches the axes.
 - [ ] Radial Array on a part around a host, then Boolean / Attach: Radial Cutter on the host, same Count / Spread / axes, a note in the report.

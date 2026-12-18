@@ -204,13 +204,36 @@ def _set_hidden(obj, hidden):
         pass
 
 
+KEEP_VISIBLE = "dnmt_keep_visible"      # object custom property, set once the user touched it
+KEEP_DISPLAY = {'TEXTURED', 'SOLID'}     # untouched: solid-looking utilities stay visible
+
+
+def keeps_visible(obj):
+    """Keep Visible: Toggle Utils and Manage Utilities do not hide this utility. Until set by
+    hand it follows the display type (Textured / Solid on, Wire / Bounds off)."""
+    value = obj.get(KEEP_VISIBLE)
+    if value is None:
+        return obj.display_type in KEEP_DISPLAY
+    return bool(value)
+
+
+def set_keep_visible(obj, value):
+    obj[KEEP_VISIBLE] = bool(value)
+
+
+def hide_utility(obj):
+    """Hide unless it keeps visible."""
+    if not keeps_visible(obj):
+        _set_hidden(obj, True)
+
+
 def toggle_utilities(objects, exclude_mirror=False, show_all=False):
-    """Any utility visible -> hide every level. Else show the direct utilities of ``objects``
-    (``show_all``: every level). Returns True when shown."""
+    """Any utility visible -> hide every level (Keep Visible ones stay). Else show the direct
+    utilities of ``objects`` (``show_all``: every level). Returns True when shown."""
     every = all_utilities(objects, exclude_mirror)
-    if any(_visible(u) for u in every):
+    if any(_visible(u) and not keeps_visible(u) for u in every):
         for util in every:
-            _set_hidden(util, True)
+            hide_utility(util)
         return False
     shown = every if show_all else set().union(*(direct_utilities(o, exclude_mirror) for o in objects)) if objects else set()
     for util in shown:

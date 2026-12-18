@@ -161,6 +161,30 @@ main_tools.toggle_utilities([body], show_all=True)
 check(hole.visible_get() and notch.visible_get(), "toggle shift: shows nested too")
 check(screw.visible_get(), "toggle: proxy's original (a normal object) untouched")
 
+# --- Keep Visible -------------------------------------------------------------------------------
+check(not main_tools.keeps_visible(hole) and main_tools.keeps_visible(screw), "keep visible: off for wire, on for textured by default")
+main_tools.set_keep_visible(hole, True)
+check(main_tools.toggle_utilities([body]) is False and hole.visible_get() and not notch.visible_get() and not proxy.visible_get(),
+      "keep visible: toggle hides the others, the kept one stays")
+check(main_tools.toggle_utilities([body]) is True and proxy.visible_get(), "keep visible: a kept one alone does not block showing")
+hole.display_type = 'BOUNDS'
+check(main_tools.keeps_visible(hole), "keep visible: set by hand, display type no longer decides")
+hole.display_type = 'WIRE'
+op.modal(ctx, key("K"))
+check(main_tools.keeps_visible(proxy) and "keep" in screen_overlay._state["rows"][1]["flags"], "K: keep visible on, flagged")
+op.modal(ctx, key("K"))
+check(not main_tools.keeps_visible(proxy) and "keep" not in screen_overlay._state["rows"][1]["flags"], "K: keep visible off")
+select = [o for o in bpy.context.view_layer.objects if o.select_get()]
+for o in bpy.context.view_layer.objects:
+    o.select_set(o in (hole, proxy))
+bpy.ops.object.dnmt_keep_visible()
+check(main_tools.keeps_visible(hole) and main_tools.keeps_visible(proxy), "operator: mixed selection -> all on")
+bpy.ops.object.dnmt_keep_visible()
+check(not main_tools.keeps_visible(hole) and not main_tools.keeps_visible(proxy), "operator: all on -> all off")
+for o in bpy.context.view_layer.objects:
+    o.select_set(o in select)
+del hole[main_tools.KEEP_VISIBLE]
+
 # --- X ------------------------------------------------------------------------------------
 proxy_mesh = proxy.data.name
 op.modal(ctx, key("X"))

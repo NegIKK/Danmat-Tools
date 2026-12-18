@@ -84,6 +84,35 @@ result = added_geometry.analyse(host, [hole.name])
 c = centres(result, hole.name)
 check(c is not None and (c[:, 2] > 3.0).any() and (c[:, 2] < 3.0).any(), "mirror after: both pockets marked")
 
+# --- Radial Cutter: the copies' marks, Join without the share limit ---------------------------
+from dnmtools.modules.utilities import nodes, radial  # noqa: E402
+
+for obj in list(bpy.data.objects):
+    bpy.data.objects.remove(obj)
+host = cube("Host")
+part = cube("Part", (1, 0, 1), 0.4)
+for o in bpy.context.view_layer.objects:
+    o.select_set(o in (host, part))
+bpy.context.view_layer.objects.active = host
+bpy.ops.object.dnmt_add_nodes(kind='RADIAL')
+bools.bool_objects([host], [part], 'DIFFERENCE')
+mod = radial.cutter_of(host, part)
+check(mod is not None and utility_highlight.applies(mod), "radial cutter: gets a highlight")
+for op, limit in (("Difference", True), ("Union", True), ("Join", False)):
+    nodes.set_input(mod, "Operation", op)
+    host.update_tag()
+    bpy.context.view_layer.update()
+    result = added_geometry.analyse(host, [mod.name])
+    dg = bpy.context.evaluated_depsgraph_get()
+    row = next(r for r in utility_tree.rows(host) if r.mod.name == mod.name)
+    hl = utility_highlight.Highlight(row, dg, meshview.MeshPreview(host, dg), result)
+    c = centres(result, mod.name)
+    # three copies on a circle of radius 1 around Z, at the top: every marked face near one of them
+    near = c is not None and bool(np.all(np.abs(np.hypot(c[:, 0], c[:, 1]) - 1.0) <= 0.3 + 1e-3)) and bool(np.all(c[:, 2] >= 0.8 - 1e-3))
+    check(hl.method == 'ADDED' and near, f"radial cutter {op}: added faces, only at the copies ({hl.method})")
+    share = len(result.faces_of(mod.name)) / len(result.tris)
+    check((share <= utility_highlight.ADDED_LIMIT) == limit, f"radial cutter {op}: share {share:.2f}")
+
 addon.unregister()
 check(True, "unregister")
 print("\n%d failed" % len(FAILS))

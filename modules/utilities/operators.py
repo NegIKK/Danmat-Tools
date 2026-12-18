@@ -27,6 +27,26 @@ Shift - show every level"""
         return {'FINISHED'}
 
 
+class OBJECT_OT_dnmt_keep_visible(bpy.types.Operator):
+    """Keep the selected utilities visible: Toggle Utils and Manage Utilities do not hide them.
+Off by default for Wire / Bounds, on for Textured / Solid until set by hand"""
+    bl_label = "Keep Visible"
+    bl_idname = "object.dnmt_keep_visible"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return bool(context.selected_objects)
+
+    def execute(self, context):
+        objects = context.selected_objects
+        value = not all(main_tools.keeps_visible(o) for o in objects)
+        for obj in objects:
+            main_tools.set_keep_visible(obj, value)
+        self.report({'INFO'}, f"Keep visible {'on' if value else 'off'}: {len(objects)} object(s)")
+        return {'FINISHED'}
+
+
 class OBJECT_OT_BoolSetChildren(bpy.types.Operator):
     """Делает бъекты булевых операций дочерними главному, отправляет в отдельную коллекцию и скрывает"""
     bl_label = "Contain and Hide"
@@ -74,6 +94,7 @@ class OBJECT_OT_DebugModifiers(bpy.types.Operator):
 
 classes_to_register = [
     OBJECT_OT_ToggleUtilsVisibility,
+    OBJECT_OT_dnmt_keep_visible,
     OBJECT_OT_BoolSetChildren,
     OBJECT_OT_DebugModifiers,
     VIEW3D_OT_OverlayManageUtils,

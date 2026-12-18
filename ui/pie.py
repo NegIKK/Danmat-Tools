@@ -40,9 +40,8 @@ class VIEW3D_MT_MainPieMenu(bpy.types.Menu):
 
         sections.draw_pie_box(pie, context) # bottom: buttons for the selection
         pie.operator(utility_ops.OBJECT_OT_ToggleUtilsVisibility.bl_idname) # top
-        pie.menu("VIEW3D_MT_dnmt_bool", icon='MOD_BOOLEAN') # left up
+        pie.operator(naming_ops.OBJECT_OT_BakeGroupSelect.bl_idname) # left up (booleans are in the bottom box)
         pie.operator(nodes.OBJECT_OT_dnmt_add_nodes.bl_idname, text="Radial Array", icon='MOD_ARRAY').kind = 'RADIAL' # right up
-        pie.operator(naming_ops.OBJECT_OT_BakeGroupSelect.bl_idname) # left down
 
 
 classes_to_register = [

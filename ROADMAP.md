@@ -349,3 +349,14 @@ Replaces the user's "Distribute + Proximity Size" for new work (the old node is 
 ## 0.9.12 (2026-12-17): Distribute Spacing Y
 - Spacing Y: rows apart (Disc: rings apart), for long shapes; 0 = Spacing (old modifiers unchanged
   after Update DNMT Nodes). Type keeps its row factor (Diagonal 0.5, Hexagonal 0.866 x Spacing Y).
+
+## 0.9.13 (2026-12-18): Keep Visible, Radial Cutter highlight, pie (BACKLOG 4, 6)
+- Keep Visible: object custom property `dnmt_keep_visible` (`main_tools.keeps_visible`); unset =
+  Textured / Solid on, Wire / Bounds off. Toggle Utils and Manage Utilities (LMB / Esc) skip kept
+  ones; Toggle Utils hides when any non-kept utility is visible. K in Manage Utilities (row flag
+  "keep", plain ● until the symbol font gets a glyph), `object.dnmt_keep_visible` for the
+  selection (N-panel, pie box).
+- Highlight: Radial Cutter rows use Added Faces like booleans; Join has no share limit (its copies
+  are the result). Attach / Instance / Distribute stay silhouettes (whole objects, nothing cut).
+- Pie: bottom box laid out in three columns (Booleans | Nodes | Utilities), left-up = Bake Group
+  Select (the Boolean menu went: its buttons are in the box), left-down empty.

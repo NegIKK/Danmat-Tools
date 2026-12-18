@@ -25,7 +25,7 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
     bl_description = ("Scroll active object utilities and manage.\n"
                       "Tab / Shift+Tab - into a utility's own utilities / up, R - rename in the row, "
                       "T - boolean solver, X - remove the modifier, Shift+X - delete with its subtree, "
-                      "P - print offset, U - make the mesh unique")
+                      "P - print offset, U - make the mesh unique, K - keep visible")
     bl_options = {'REGISTER', 'UNDO'}
 
     FADE_SECONDS = 0.15
@@ -131,6 +131,8 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
                     flags.append("print")
                 if not row.mod.show_viewport:
                     flags.append("hidden")
+                if main_tools.keeps_visible(row.obj):
+                    flags.append("keep")
                 if editing:
                     text, prefix = self._rename["text"], self._rename_prefix(row)
                 else:
@@ -181,7 +183,8 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
                  ("LMB", "confirm"), ("Esc", "close"), ("R", "rename")]
         if row is not None and row.mod.type == 'BOOLEAN':
             pairs.append(("T", "solver: " + row.mod.solver.title()))
-        pairs += [("X", "remove modifier"), ("Shift+X", "delete subtree"), ("P", "print offset")]
+        pairs += [("X", "remove modifier"), ("Shift+X", "delete subtree"), ("P", "print offset"),
+                  ("K", "keep visible")]
         if row is not None and (bools.proxy_source(row.obj) is not None
                                 or (row.obj.data is not None and getattr(row.obj.data, "users", 1) > 1)):
             pairs.append(("U", "make unique"))
@@ -355,9 +358,18 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
                 self._edited = True
                 self.report({'INFO'}, f"{self.active_obj.name}: own mesh")
                 self._refresh()
+        elif event.type == 'K' and plain:
+            obj = self.active_obj
+            main_tools.set_keep_visible(obj, not main_tools.keeps_visible(obj))
+            self._edited = True
+            self.report({'INFO'}, f"{obj.name}: keep visible {'on' if main_tools.keeps_visible(obj) else 'off'}")
+            self._refresh()
         elif event.type == 'LEFTMOUSE':
             for obj in self._items:
-                obj.hide_set(obj is not self.active_obj)
+                if obj is self.active_obj:
+                    obj.hide_set(False)
+                else:
+                    main_tools.hide_utility(obj)
             self.active_obj.select_set(True)
             context.view_layer.objects.active = self.active_obj
             self.finish(context)
@@ -365,7 +377,7 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         elif event.type in {'ESC', 'RIGHTMOUSE'}:
             for level in self._levels:
                 for row in level[0]:
-                    row.obj.hide_set(True)
+                    main_tools.hide_utility(row.obj)
             self.finish(context, cancelled=True)
             # changes stay: keep them in one undo step
             return {'FINISHED'} if self._edited else {'CANCELLED'}

@@ -1,11 +1,12 @@
-"""Highlight the part of the host made by a Boolean / Panel / Bevel (Manage Utilities).
+"""Highlight the part of the host made by a Boolean / Panel / Bevel / Radial Cutter (Manage Utilities).
 
 ADDED: the faces the modifier made (libs.added_geometry: markers around the modifiers, one
 evaluation per host) - boolean walls, panel floors, bevel strips, not the neighbouring faces.
 Falls back to CONTACT when the stack loses the markers (a later modifier rebuilt the mesh) or
-when nearly everything looks added.
+when nearly everything looks added (not for a Radial Cutter's Join: its copies are the result).
 CONTACT: faces of the evaluated host lying on (or inside) the cutter (BVH, cutter box only).
-Other modifiers get no highlight (their preview is the silhouette).
+Other modifiers (Attach, Instance, Distribute: whole objects) get no highlight - their preview
+is the silhouette.
 """
 
 import copy
@@ -30,11 +31,30 @@ def next_method(method):
 ADDED_LIMIT = 0.6           # more than this share of the faces "added": not trusted, contact instead
 
 
+HIGHLIGHT_GROUPS = ("DNMT Panel", "DNMT Radial Cutter")
+
+
+def _group_name(mod):
+    """Node group name without Blender's ".001" suffix (a copy appended twice)."""
+    name = getattr(mod.node_group, "name", "") if mod.type == 'NODES' else ""
+    base, dot, tail = name.rpartition(".")
+    return base if dot and tail.isdigit() else name
+
+
 def applies(mod):
-    """Booleans, bevels and DNMT panels get a highlight."""
+    """Booleans, bevels, DNMT panels and Radial Cutters get a highlight."""
     if mod.type in {'BOOLEAN', 'BEVEL'}:
         return True
-    return mod.type == 'NODES' and getattr(mod.node_group, "name", "") == "DNMT Panel"
+    return _group_name(mod) in HIGHLIGHT_GROUPS
+
+
+def _joins(mod):
+    """A Radial Cutter that joins its copies: they all are new, no share limit."""
+    if _group_name(mod) != "DNMT Radial Cutter":
+        return False
+    from . import nodes
+
+    return nodes.input_value(mod, "Operation") == "Join"
 
 
 def _centres(preview):
@@ -72,7 +92,7 @@ class Highlight:
         coords, tris = base.coords, None
         if added is not None:
             faces = added.faces_of(row.mod.name)
-            if faces is not None and len(faces) <= ADDED_LIMIT * max(len(added.tris), 1):
+            if faces is not None and (_joins(row.mod) or len(faces) <= ADDED_LIMIT * max(len(added.tris), 1)):
                 coords, tris, self.method = added.coords, faces, 'ADDED'
         if tris is None and row.mod.type != 'BEVEL':
             size = float(np.linalg.norm(base.coords.max(axis=0) - base.coords.min(axis=0))) or 1.0
