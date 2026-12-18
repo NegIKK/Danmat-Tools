@@ -98,7 +98,7 @@ bpy.ops.object.dnmt_add_nodes(kind='RADIAL')
 bools.bool_objects([host], [part], 'DIFFERENCE')
 mod = radial.cutter_of(host, part)
 check(mod is not None and utility_highlight.applies(mod), "radial cutter: gets a highlight")
-for op, limit in (("Difference", True), ("Union", True), ("Join", False)):
+for op in ("Difference", "Union", "Join"):
     nodes.set_input(mod, "Operation", op)
     host.update_tag()
     bpy.context.view_layer.update()
@@ -110,8 +110,49 @@ for op, limit in (("Difference", True), ("Union", True), ("Join", False)):
     # three copies on a circle of radius 1 around Z, at the top: every marked face near one of them
     near = c is not None and bool(np.all(np.abs(np.hypot(c[:, 0], c[:, 1]) - 1.0) <= 0.3 + 1e-3)) and bool(np.all(c[:, 2] >= 0.8 - 1e-3))
     check(hl.method == 'ADDED' and near, f"radial cutter {op}: added faces, only at the copies ({hl.method})")
-    share = len(result.faces_of(mod.name)) / len(result.tris)
-    check((share <= utility_highlight.ADDED_LIMIT) == limit, f"radial cutter {op}: share {share:.2f}")
+    share = utility_highlight.added_share(result, result.faces_of(mod.name))
+    check(share <= utility_highlight.ADDED_LIMIT, f"radial cutter {op}: area share {share:.2f}")
+
+# --- perforation: many small holes are most of the triangles, the walls are still the answer --
+for obj in list(bpy.data.objects):
+    bpy.data.objects.remove(obj)
+plate = cube("Plate")
+plate.scale = (1.0, 1.0, 0.1)                       # top z = 0.1
+bpy.ops.mesh.primitive_cylinder_add(vertices=64, radius=0.04, depth=1.0, location=(-0.8, -0.8, 0))
+holes = bpy.context.active_object
+holes.name = "Holes"
+for axis in (0, 1):
+    arr = holes.modifiers.new(f"Array{axis}", 'ARRAY')
+    arr.count, arr.use_relative_offset, arr.use_constant_offset = 9, False, True
+    arr.constant_offset_displace = (0.2, 0, 0) if axis == 0 else (0, 0.2, 0)
+bools.bool_objects([plate], [holes], 'DIFFERENCE')
+bpy.context.view_layer.update()
+dg = bpy.context.evaluated_depsgraph_get()
+row = next(r for r in utility_tree.rows(plate) if r.obj is holes)
+base = meshview.MeshPreview(plate, dg)
+result = added_geometry.analyse(plate, [row.mod.name])
+tri_share = len(result.faces_of(row.mod.name)) / len(result.tris)
+for method, added in (("ADDED", result), ("CONTACT", None)):
+    hl = utility_highlight.Highlight(row, dg, base, added)
+    c = hl.preview.coords[hl.preview.tris].mean(axis=1) if hl.preview is not None else np.zeros((0, 3))
+    walls = len(c) > 0 and bool(np.all(np.abs(c[:, 2]) < 0.1 - 1e-4))
+    check(hl.method == method and walls, f"perforation {method}: only the hole walls ({hl.method}, {len(c)} tris, {tri_share:.0%} of the triangles)")
+
+# --- intersect: the host is all inside the cutter, contact is only the cutter's surface -------
+for obj in list(bpy.data.objects):
+    bpy.data.objects.remove(obj)
+host = cube("Host")
+bpy.ops.mesh.primitive_uv_sphere_add(radius=1.2, location=(0.6, 0.6, 0.6))
+ball = bpy.context.active_object
+bools.bool_objects([host], [ball], 'INTERSECT')
+bpy.context.view_layer.update()
+dg = bpy.context.evaluated_depsgraph_get()
+row = next(r for r in utility_tree.rows(host) if r.obj is ball)
+base = meshview.MeshPreview(host, dg)
+hl = utility_highlight.Highlight(row, dg, base, None)
+c = hl.preview.coords[hl.preview.tris].mean(axis=1) if hl.preview is not None else np.zeros((0, 3))
+on_ball = len(c) > 0 and bool(np.all(np.abs(np.linalg.norm(c - (0.6, 0.6, 0.6), axis=1) - 1.2) < 0.05))
+check(hl.method == 'CONTACT' and on_ball and hl.count < len(base.tris), f"intersect contact: only the sphere part ({hl.count} of {len(base.tris)})")
 
 addon.unregister()
 check(True, "unregister")
