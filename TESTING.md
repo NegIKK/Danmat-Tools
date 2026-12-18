@@ -89,6 +89,8 @@ N-panel > Booleans, or the pie (left-up / bottom box). Tests: `tests/bools_smoke
 Tests: `tests/manage_smoke.py`. HUD can be rendered headless with `gpu.init()` (offscreen).
 - [ ] Rows follow the modifier stack; Blender modifier icons; disabled modifier dimmed + eye glyph.
 - [ ] (0.9.15) Alt+wheel goes into rows with ▸ and back out; Tab does nothing (no Edit Mode).
+- [ ] (0.9.16) Scrolling booleans on a heavy object: no stall per step; contact faces at once, exact faces ~0.3 s after the wheel stops.
+- [ ] (0.9.16) A new row flashes bright and settles in ~0.35 s; feels quicker than the old fade-in? Strength / time OK?
 - [ ] R: rename in the row, cursor with arrows / Home / End, Enter applies, Esc back.
 - [ ] X on a proxy deletes it; X on a cutter used nowhere else makes it a normal object in place.
 - [ ] Shift+X shows the list, Esc keeps, Shift+X / Enter deletes; check Outliner > Blender File: no orphan meshes.

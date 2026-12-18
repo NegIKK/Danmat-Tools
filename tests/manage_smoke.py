@@ -303,6 +303,27 @@ check(float(on_pin.max()) < 0.01, f"highlight: contact faces lie on the pin ({fl
 check(len(hl.preview.edges) > 0, "highlight: outline of the region")
 check(row.mod.show_viewport, "highlight: modifier state untouched")
 
+# deferred Added Faces: contact while scrolling, the analysis (on a copy) when the wheel rests
+op, ctx, r = start(body)
+op._highlight = 'ADDED'
+op._highlights.clear()
+users = body.data.users
+op._set_index(ctx, 0)
+hl = op._highlight_of(op.active_row)
+check(hl is not None and hl.method == 'CONTACT' and op._provisional and op._analyse_timer is not None,
+      "deferred: contact at once, analysis scheduled")
+op._run_analysis()
+hl = op._highlight_of(op.active_row)
+check(hl is not None and hl.method == 'ADDED' and not op._provisional, f"deferred: Added Faces after the rest ({hl and hl.method})")
+check(not any(o.name.startswith("__dnmt_added_") for o in bpy.data.objects)
+      and not any(m.name.startswith("__dnmt_added_") or m.users == 0 for m in bpy.data.meshes) and body.data.users == users,
+      "deferred: the work copy and its mesh are gone, the object untouched")
+check(op._flash() > 0.5, "flash: bright right after the row changed")
+op._fade_start -= op.FLASH_SECONDS
+check(op._flash() == 0.0, "flash: settled after FLASH_SECONDS")
+op.finish(ctx)
+check(op._analyse_timer is None, "deferred: finish stops the timer")
+
 reset()
 body = cube("Body", (1.5, 0, 0), 2.0)
 axis = cube("Axis", (0, 0, 0), 0.2)

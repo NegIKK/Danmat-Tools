@@ -378,3 +378,13 @@ Replaces the user's "Distribute + Proximity Size" for new work (the old node is 
   (Contact); the cost is `added_geometry.analyse` once per host and after every change: markers
   -> full stack evaluation (98 ms), markers removed -> the host evaluates again (90 ms). With
   normalMagic Repair Boolean Normals at the end: 240 + 191 ms. Contact faces are not the cause.
+
+## 0.9.16 (2026-12-18): faster highlight, flash
+- `added_geometry.analyse` puts the markers on a temporary copy with its own mesh (a shared mesh
+  made Blender evaluate the object too): the object is not evaluated again afterwards. Same test:
+  98 + 90 ms -> 98 ms; with normalMagic 244 + 191 ms -> 244 ms.
+- Manage Utilities: until the analysis is done the row shows contact faces (ms); Added Faces is
+  computed once the wheel rests 0.3 s (`ANALYSE_DELAY`), then replaces them. After X / C the
+  same (no freeze right after the edit).
+- Row change: a flash (second, brighter pass) easing out over 0.35 s to the normal look, instead
+  of fading in from dim (`FLASH_SECONDS`, `FLASH_STRENGTH`).

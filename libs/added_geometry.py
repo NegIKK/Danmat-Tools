@@ -7,7 +7,9 @@ Around every modifier asked for, two temporary Geometry Nodes markers are put in
   then ``a`` / ``n`` are removed.
 The flag is an ordinary face attribute, so the later modifiers carry it to the final mesh
 (mirrored, smoothed ...). One evaluation answers for every modifier; the markers are removed
-right after. Arrays and other pure copies of unchanged faces are not caught.
+right after. The markers go on a temporary copy of the object (same mesh and modifiers), so the
+object's own evaluation stays as it was. Arrays and other pure copies of unchanged faces are
+not caught.
 """
 
 import math
@@ -164,6 +166,32 @@ class AddedFaces:
         return None if mask is None or not mask.any() else self.tris[mask]
 
 
+def _work_copy(obj):
+    """A temporary copy (same mesh, modifiers, transform, collections) to put the markers on:
+    the object itself is not touched, so it is not evaluated again when the markers go.
+    Falls back to ``obj`` when it cannot be linked."""
+    copy = obj.copy()
+    copy.name = "__dnmt_added_" + obj.name
+    # own mesh (cheap: implicit sharing); a shared one would make Blender evaluate the object too
+    copy.data = obj.data.copy()
+    copy.animation_data_clear()            # drivers: the copy must not fight the object
+    collections = list(obj.users_collection) or [bpy.context.scene.collection]
+    try:
+        collections[0].objects.link(copy)
+    except RuntimeError:
+        mesh = copy.data
+        bpy.data.objects.remove(copy)
+        bpy.data.meshes.remove(mesh)
+        return obj
+    copy.matrix_world = obj.matrix_world.copy()
+    copy.hide_viewport = False
+    try:
+        copy.hide_set(False)
+    except RuntimeError:
+        pass
+    return copy
+
+
 def analyse(obj, modifier_names, depsgraph=None):
     """``AddedFaces`` of ``obj`` for ``modifier_names`` (modifiers on ``obj``)."""
     import time
@@ -176,6 +204,7 @@ def analyse(obj, modifier_names, depsgraph=None):
     before = _group(BEFORE_GROUP, _build_before)
     after = _group(AFTER_GROUP, _build_after)
     markers = []
+    source, obj = obj, _work_copy(obj)
     # a modifier pinned to last cannot have a marker after it: unpinned while analysing
     pinned = [m for m in obj.modifiers if getattr(m, "use_pin_to_last", False)]
     for mod in pinned:
@@ -213,13 +242,19 @@ def analyse(obj, modifier_names, depsgraph=None):
             attr.data.foreach_get("value", flags)
             result.masks[name] = flags[polys]
     finally:
-        for mod in markers:
-            try:
-                obj.modifiers.remove(mod)
-            except (ReferenceError, RuntimeError):
-                pass
-        for mod in pinned:
-            mod.use_pin_to_last = True
+        if obj is not source:            # the copy goes with its markers: the object never changed
+            mesh = obj.data
+            bpy.data.objects.remove(obj, do_unlink=True)
+            if mesh is not source.data and mesh.users == 0:
+                bpy.data.meshes.remove(mesh)
+        else:
+            for mod in markers:
+                try:
+                    obj.modifiers.remove(mod)
+                except (ReferenceError, RuntimeError):
+                    pass
+            for mod in pinned:
+                mod.use_pin_to_last = True
         for group in (before, after):           # no tails in the file
             if group.users == 0:
                 bpy.data.node_groups.remove(group)

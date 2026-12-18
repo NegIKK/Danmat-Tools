@@ -28,7 +28,9 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
                       "E - keep visible, C - print offset (clearance), D - make the mesh unique (own data)")
     bl_options = {'REGISTER', 'UNDO'}
 
-    FADE_SECONDS = 0.15
+    FLASH_SECONDS = 0.35        # a new row flashes, then settles to its normal look
+    FLASH_STRENGTH = 0.9        # extra pass on top of the normal one at the start of the flash
+    ANALYSE_DELAY = 0.3         # Added Faces once the wheel rests this long (contact until then)
 
     @classmethod
     def poll(cls, context):
@@ -69,6 +71,9 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         self._context_depsgraph = context.evaluated_depsgraph_get
         self._fade_start = 0.0
         self._timer = None
+        self._provisional = set()   # highlight keys drawn as contact while Added Faces waits
+        self._analyse_due = 0.0
+        self._analyse_timer = None
         self.active_obj = None
         self.active_row = None
 
@@ -234,15 +239,54 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
                 if self._highlight == 'ADDED':
                     added = self._added.get(row.host.name)
                     if added is None:
-                        from ...libs import added_geometry
-
-                        names = [m.name for m in row.host.modifiers if utility_highlight.applies(m)]
-                        added = self._added[row.host.name] = added_geometry.analyse(row.host, names)
+                        # the analysis evaluates the whole stack: contact now (cheap),
+                        # Added Faces when the wheel rests
+                        self._provisional.add(key)
+                        self._schedule_analysis()
                 self._highlights[key] = utility_highlight.Highlight(row, depsgraph, base, added)
             except Exception as exc:     # never break the modal on a highlight
                 print("DNMTools highlight:", exc)
                 self._highlights[key] = None
         return self._highlights[key]
+
+    def _schedule_analysis(self):
+        self._analyse_due = time.monotonic() + self.ANALYSE_DELAY
+        if self._analyse_timer is None:
+            self._analyse_timer = self._analyse_tick
+            bpy.app.timers.register(self._analyse_timer, first_interval=self.ANALYSE_DELAY)
+
+    def _analyse_tick(self):
+        wait = self._analyse_due - time.monotonic()
+        if wait > 0.01:
+            return wait
+        self._analyse_timer = None
+        self._run_analysis()
+        return None
+
+    def _run_analysis(self):
+        """Added Faces of the active row's host; its contact stand-ins are replaced."""
+        row = self.active_row
+        if row is None or self._highlight != 'ADDED':
+            return
+        try:
+            host = row.host.name
+            if host not in self._added:
+                from ...libs import added_geometry
+
+                names = [m.name for m in row.host.modifiers if utility_highlight.applies(m)]
+                self._added[host] = added_geometry.analyse(row.host, names)
+        except Exception as exc:          # never break the modal on a highlight
+            print("DNMTools highlight:", exc)
+            return
+        for key in [k for k in self._provisional if k[1] == host]:
+            self._provisional.discard(key)
+            self._highlights.pop(key, None)
+        self._highlight_of(row)
+        if self._area is not None:
+            try:
+                self._area.tag_redraw()
+            except Exception:
+                pass
 
     def _set_index(self, context, index):
         rows = self._level[0]
@@ -259,6 +303,8 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
             pass
         self._preview(context, self.active_row)
         self._highlight_of(self.active_row)          # computed here, not in the draw handler
+        if self._analyse_timer is not None:          # still scrolling: wait for the wheel to rest
+            self._analyse_due = time.monotonic() + self.ANALYSE_DELAY
         self._refresh()
         self._start_fade()
 
@@ -274,7 +320,7 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
                 self._area.tag_redraw()
             except Exception:
                 pass
-        if time.monotonic() - self._fade_start > self.FADE_SECONDS:
+        if time.monotonic() - self._fade_start > self.FLASH_SECONDS:
             self._timer = None
             return None
         return 1.0 / 60.0
@@ -289,16 +335,25 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
             return
         if preview is None:
             return
-        alpha = min(1.0, (time.monotonic() - self._fade_start) / self.FADE_SECONDS)
+        flash = self._flash()
         key = (self.active_row.obj.name, self.active_row.host.name)
         highlight = self._highlight_of(self.active_row)
+        # normal look, plus a second pass on top while the flash lasts (brighter, fading out)
+        passes = [1.0] + ([flash * self.FLASH_STRENGTH] if flash > 0.01 else [])
         if highlight is not None and highlight.preview is not None:
             # booleans / panels: only what the cut made, the cutter itself is not drawn
-            highlight.draw(context, alpha=0.25 + 0.75 * alpha, pattern=self._pattern)
+            for alpha in passes:
+                highlight.draw(context, alpha=alpha, pattern=self._pattern)
             return
         floor = self._fade_prefs[1] if self._fade_prefs else 0.1
-        preview.draw(context, self._mode, alpha=0.25 + 0.75 * alpha, pattern=self._pattern,
-                     field=self._volumes.get(key), field_floor=floor)
+        for alpha in passes:
+            preview.draw(context, self._mode, alpha=alpha, pattern=self._pattern,
+                         field=self._volumes.get(key), field_floor=floor)
+
+    def _flash(self):
+        """1 right after the row changed, eased down to 0 over FLASH_SECONDS."""
+        t = (time.monotonic() - self._fade_start) / self.FLASH_SECONDS
+        return 0.0 if t >= 1.0 else (1.0 - t) ** 2
 
     # -- modal -----------------------------------------------------------------------
     def modal(self, context, event):
@@ -444,6 +499,7 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
                 del cache[key]
         # the host changed too: its highlights are stale
         self._highlights.clear()
+        self._provisional.clear()
         self._host_previews.clear()
         self._added.clear()
 
@@ -542,6 +598,10 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         if self._timer is not None and bpy.app.timers.is_registered(self._timer):
             bpy.app.timers.unregister(self._timer)
         self._timer = None
+        if self._analyse_timer is not None and bpy.app.timers.is_registered(self._analyse_timer):
+            bpy.app.timers.unregister(self._analyse_timer)
+        self._analyse_timer = None
+        self._provisional.clear()
         self._previews.clear()
         self._fields.clear()
         self._volumes.clear()
