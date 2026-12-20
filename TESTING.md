@@ -155,3 +155,4 @@ Tests: `tests/nodes_smoke.py`.
 - [ ] Open host (a plane): works (Exact fallback). Thin wall thinner than Cut Depth: lower Cut Depth.
 - [ ] Support Boolean: a cube cutter over the edge of the host -> two loops on both host faces and two on the cut walls; Width / Loops change them; Union, Intersect; Host Loops / Cutter Loops off.
 - [ ] Old file with an Attach of 8 slots: Update DNMT Nodes -> 5 slots + a second Attach with the rest.
+- [ ] Insert with fewer sections than the surface under it: the surface outside keeps its grid, the insert's edge faces are N-gons; Snap Distance > 0 welds the near cut points (fewer slivers).

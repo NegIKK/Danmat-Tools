@@ -684,6 +684,33 @@ points, open_edges, _over = shape(host)
 check(open_edges == 0 and max(p.x for p in points) < 1.0001, "insert: a patch missing the surface is skipped")
 
 reset()
+host = box("Dense", cuts=8)                             # more sections than the insert
+before = [v.co.copy() for v in host.data.vertices]
+patch = grid("Coarse", 2, 0.7, (0.13, -0.07, 1.0), (0, 0, 0.4))
+add('INSERT', [host, patch], host)
+mod = host.modifiers[0]
+put(mod, Loops=0)
+inside = patch.matrix_world.inverted()
+
+
+def outside(v):
+    local = inside @ v
+    return not (abs(local.x) < 0.36 and abs(local.y) < 0.36 and v.z > 0.99)
+
+
+kept = [v for v in before if outside(v)]
+points, open_edges, over = shape(host)
+lost = [v for v in kept if min((v - p).length for p in points) > 1e-4]
+check(open_edges == 0 and over == 0 and not lost,
+      f"insert: coarse insert on a dense surface - the surface keeps its points ({len(lost)} moved), seam closed")
+count = len(points)
+put(mod, Snap_Distance=0.2)
+points, open_edges, _over = shape(host)
+lost = [v for v in kept if min((v - p).length for p in points) > 1e-4]
+check(open_edges == 0 and not lost and len(points) < count,
+      f"insert: Snap Distance welds cut points to the insert's edge ({count} -> {len(points)} points), surface points stay")
+
+reset()
 host = cube("Low", size=2.0)                            # 8 points: smooth normals point away from the pivot
 patch = grid("Patch", 8, 0.6, (0.55, 0.5, 1.3), bump=0.1)
 add('INSERT', [host, patch], host)

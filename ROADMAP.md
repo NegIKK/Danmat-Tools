@@ -426,3 +426,15 @@ with support loops. Decisions:
   not read at all.
 - As Modeled: the shape inside the loops is the insert's own, the island is only moved along
   the axis by the mean height of its edge above the surface (no need to sink the object).
+
+## 0.9.26 (2026-12-20): Surface Insert keeps the surface's own points
+- Was: the points where the surface's edges cross the insert's edge were snapped to the nearest
+  edge point of the insert -> with an insert coarser than the surface, the surface around it was
+  pulled in. Now they stay: the faces of the insert on its open edge are rebuilt with them
+  (a curve per face in its plane -> Fill Curve N-gons -> points put back in 3D), no T-junctions.
+  The surface outside the insert is untouched. Same topology as normalMagic (6301 points on the
+  benchmark), still 14 ms vs 42 ms.
+- Snap Distance (Seam, 0): cut points closer than this to an edge point of the insert are welded
+  to it (the old behaviour, for thin slivers only).
+- Fix: "open edge" is now compared on the edges, then carried to points / faces (before, the
+  face count was averaged first - worked for points by int rounding only).

@@ -1191,6 +1191,12 @@ class Flow(Calc):
         """Evaluate on Domain."""
         return self.n('GeometryNodeFieldOnDomain', label, [('Value', value)], domain=domain, data_type=data_type).outputs[0]
 
+    def touches_open_edge(self, domain, label=""):
+        """Point / face with at least one edge of a single face (compared on the edges, then carried over)."""
+        count = self.n('GeometryNodeInputMeshEdgeNeighbors').outputs['Face Count']
+        edge = self.on('EDGE', 'FLOAT', self.switch(FLOAT, self.compare('EQUAL', count, 1.0), 0.0, 1.0), "Open edge (on edges)")
+        return self.compare('GREATER_THAN', self.on(domain, 'FLOAT', edge), 0.0, label)
+
     def by_island(self, kind, value, group, data_type='FLOAT', out=0, label=""):
         node = self.n(kind, label, [('Value', value), ('Group ID', group)], data_type=data_type, domain='POINT')
         return node.outputs[out]
@@ -1446,6 +1452,10 @@ def build_surface_insert(name):
                       "back to Exact")
     t.socket("Cut Depth", 'Float', seam, default_value=0.02, min_value=0.0001, subtype='DISTANCE',
              description="Half thickness of the cutter along the edge; thinner than the wall it cuts")
+    t.socket("Snap Distance", 'Float', seam, default_value=0.0, min_value=0.0, subtype='DISTANCE',
+             description="Where the surface's edges cross the insert's edge: points closer than this to a point of the "
+                         "insert's edge are welded to it (no thin slivers). 0: the surface keeps all its own points, "
+                         "the insert's edge faces become N-gons with them")
     t.socket("Weld Distance", 'Float', seam, default_value=0.0001, min_value=0.0, subtype='DISTANCE')
     t.socket("Triangulate", 'Bool', seam, default_value=False, description="Triangulate the N-gons of the surface on the seam")
 
@@ -1459,8 +1469,7 @@ def build_surface_insert(name):
     given = t.inputs(600, -300, "Loops", "Blend Loops")
     g = given.outputs
     c = Flow(t, 800, -300, rows=5, dx=230)
-    edge_open = c.compare('EQUAL', c.n('GeometryNodeInputMeshEdgeNeighbors').outputs['Face Count'], 1.0, "Open edge")
-    on_edge = c.on('POINT', 'BOOLEAN', edge_open, "On the open edge")
+    on_edge = c.touches_open_edge('POINT', "On the open edge")
     ring = c.n('GeometryNodeInputShortestEdgePaths', "Ring", [('End Vertex', on_edge), ('Edge Cost', 1.0)]).outputs['Total Cost']
     weight = c.f('SUBTRACT', 1.0, c.f('DIVIDE', c.f('SUBTRACT', ring, g["Loops"]), c.f('ADD', g["Blend Loops"], 1.0)))
     weight = c.f('MINIMUM', c.f('MAXIMUM', weight, 0.0), 1.0, label="1 on Loops, down over Blend Loops")
@@ -1575,7 +1584,7 @@ def build_surface_insert(name):
     sealed = c.n('GeometryNodeMergeByDistance', "", [('Geometry', shut.outputs[0]), ('Distance', 1e-6)]).outputs[0]
     cutter = c.store(sealed, TEMP + "cut", True, 'BOOLEAN', 'FACE')
 
-    t.step("Cut the surface (DNMT Index Boolean, Difference), cutter faces out, cut points snapped to the edge")
+    t.step("Cut the surface (DNMT Index Boolean, Difference), cutter faces out")
     host = t.inputs(6400, -600, "Geometry")
     c = Flow(t, 6650, -600, rows=4, dx=240)
     cut = c.n('GeometryNodeGroup', "Difference")
@@ -1585,18 +1594,111 @@ def build_surface_insert(name):
     flag = c.attr(TEMP + "cut", 'BOOLEAN')
     surface = c.store(cut.outputs[0], TEMP + "seam", c.on('POINT', 'BOOLEAN', flag, "On a cutter face"), 'BOOLEAN')
     surface = c.n('GeometryNodeDeleteGeometry', "Cutter faces", [('Geometry', surface), ('Selection', flag)], domain='FACE').outputs[0]
+
+    t.step("Cut points near an edge point of the insert (Snap Distance) go onto it; the others stay where they are")
+    given = t.inputs(7600, -400, "Snap Distance", "Weld Distance")
+    c = Flow(t, 7850, -400, rows=4, dx=240)
     edge_points = c.n('GeometryNodeMeshToPoints', "Edge of the insert", [('Mesh', insert),
                                                                           ('Selection', c.attr(TEMP + "edge", 'BOOLEAN'))])
-    snap = c.n('GeometryNodeProximity', "", [('Geometry', edge_points.outputs[0])], target_element='POINTS')
-    surface = c.n('GeometryNodeSetPosition', "Snap the cut to the edge points",
-                  [('Geometry', surface), ('Selection', c.attr(TEMP + "seam", 'BOOLEAN')),
-                   ('Position', snap.outputs['Position'])]).outputs[0]
+    nearest = c.n('GeometryNodeProximity', "", [('Geometry', edge_points.outputs[0])], target_element='POINTS')
+    reach = c.f('MAXIMUM', given.outputs["Snap Distance"], given.outputs["Weld Distance"], label="Snap reach")
+    seam_point = c.attr(TEMP + "seam", 'BOOLEAN')
+    close = c.logic('AND', seam_point, c.compare('LESS_THAN', nearest.outputs['Distance'], reach), "Snapped")
+    surface = c.store(surface, TEMP + "free", c.logic('AND', seam_point, c.logic('NOT', close)), 'BOOLEAN')
+    surface = c.n('GeometryNodeSetPosition', "Snap", [('Geometry', surface), ('Selection', close),
+                                                      ('Position', nearest.outputs['Position'])]).outputs[0]
+
+    t.step("Every open edge of the insert: its face, the place in the face, its ends and the face normal")
+    c = Flow(t, 7850, -1500, rows=5, dx=240)
+    index = c.n('GeometryNodeInputIndex').outputs[0]
+    corner = c.n('GeometryNodeCornersOfEdge', "", [('Edge Index', index)]).outputs['Corner Index']
+    of_corner = c.n('GeometryNodeFaceOfCorner', "", [('Corner Index', index)])
+    face = c.n('GeometryNodeFieldAtIndex', "Face", [('Value', of_corner.outputs['Face Index']), ('Index', corner)],
+               domain='CORNER', data_type='INT').outputs[0]
+    place = c.n('GeometryNodeFieldAtIndex', "Place in the face", [('Value', of_corner.outputs['Index in Face']), ('Index', corner)],
+                domain='CORNER', data_type='INT').outputs[0]
+    pos = c.n('GeometryNodeInputPosition').outputs[0]
+    start = c.n('GeometryNodeFieldAtIndex', "Start (corner's point)", [('Value', pos), ('Index', corner)],
+                domain='CORNER', data_type='FLOAT_VECTOR').outputs[0]
+    ends = c.n('GeometryNodeInputMeshEdgeVertices')
+    finish = c.v('SUBTRACT', c.v('ADD', ends.outputs['Position 1'], ends.outputs['Position 2']), start, "End")
+    normal = c.n('GeometryNodeInputNormal').outputs[0]
+    face_n = c.n('GeometryNodeFieldAtIndex', "Face normal", [('Value', normal), ('Index', face)],
+                 domain='FACE', data_type='FLOAT_VECTOR').outputs[0]
+    edges = insert
+    for key, value, kind in (("ef", face, 'INT'), ("ek", place, 'INT'), ("ea", start, 'FLOAT_VECTOR'),
+                             ("eb", finish, 'FLOAT_VECTOR'), ("en", face_n, 'FLOAT_VECTOR')):
+        edges = c.store(edges, TEMP + key, value, kind, 'EDGE')
+    inner_edge = c.compare('NOT_EQUAL', c.n('GeometryNodeInputMeshEdgeNeighbors').outputs['Face Count'], 1.0, "Not open")
+    edges = c.n('GeometryNodeDeleteGeometry', "Open edges only", [('Geometry', edges), ('Selection', inner_edge)],
+                domain='EDGE').outputs[0]
+
+    t.step("Free cut points: on which open edge, how far along it (they go into its face)")
+    c = Flow(t, 7850, -2600, rows=5, dx=240)
+    free = c.n('GeometryNodeMeshToPoints', "Free cut points", [('Mesh', surface), ('Selection', c.attr(TEMP + "free", 'BOOLEAN'))])
+    free = free.outputs[0]
+    pos = c.n('GeometryNodeInputPosition').outputs[0]
+    on_edge = c.n('GeometryNodeSampleNearest', "Nearest open edge", [('Geometry', edges), ('Sample Position', pos)],
+                  domain='EDGE').outputs[0]
+    got = {}
+    for key, kind in (("ef", 'INT'), ("ek", 'INT'), ("ea", 'FLOAT_VECTOR'), ("eb", 'FLOAT_VECTOR'), ("en", 'FLOAT_VECTOR')):
+        got[key] = c.n('GeometryNodeSampleIndex', key, [('Geometry', edges), ('Value', c.attr(TEMP + key, kind)),
+                                                        ('Index', on_edge)], domain='EDGE', data_type=kind).outputs[0]
+    along = c.v('SUBTRACT', got["eb"], got["ea"])
+    share = c.f('DIVIDE', c.v('DOT_PRODUCT', c.v('SUBTRACT', pos, got["ea"]), along),
+                c.f('MAXIMUM', c.v('DOT_PRODUCT', along, along), 1e-12), label="Along the edge 0..1")
+    key = c.f('ADD', got["ek"], c.f('MINIMUM', c.f('MAXIMUM', share, 0.001), 0.999), label="Place in the face")
+    free = c.store(free, TEMP + "g", got["ef"], 'INT')
+    free = c.store(free, TEMP + "k", key)
+    free = c.store(free, TEMP + "fn", got["en"], 'FLOAT_VECTOR')
+
+    t.step("Corners of the faces on the open edge: the same numbers")
+    c = Flow(t, 7850, -3500, rows=5, dx=240)
+    open_face = c.touches_open_edge('FACE', "Face on the open edge")
+    of_corner = c.n('GeometryNodeFaceOfCorner', "", [('Corner Index', c.n('GeometryNodeInputIndex').outputs[0])])
+    face_normal = c.on('FACE', 'FLOAT_VECTOR', c.n('GeometryNodeInputNormal').outputs[0])
+    corners = c.store(insert, TEMP + "g", of_corner.outputs['Face Index'], 'INT', 'CORNER')
+    corners = c.store(corners, TEMP + "k", of_corner.outputs['Index in Face'], 'FLOAT', 'CORNER')
+    corners = c.store(corners, TEMP + "fn", face_normal, 'FLOAT_VECTOR', 'CORNER')
+    corners = c.n('GeometryNodeMeshToPoints', "Corners", [('Mesh', corners), ('Selection', open_face)], mode='CORNERS').outputs[0]
+
+    t.step("The faces again with the cut points in them: a curve per face, filled flat in its plane, put back")
+    c = Flow(t, 7850, -4500, rows=5, dx=240)
+    points = c.n('GeometryNodeJoinGeometry', "Corners + cut points")
+    t.link(free, points.inputs[0])
+    t.link(corners, points.inputs[0])
+    curves = c.n('GeometryNodePointsToCurves', "", [('Points', points.outputs[0]), ('Curve Group ID', c.attr(TEMP + "g", 'INT')),
+                                                     ('Weight', c.attr(TEMP + "k"))]).outputs[0]
+    curves = c.n('GeometryNodeSetSplineCyclic', "", [('Curve', curves), ('Cyclic', True)]).outputs[0]
+    pos = c.n('GeometryNodeInputPosition').outputs[0]
+    curves = c.store(curves, TEMP + "p", pos, 'FLOAT_VECTOR')
+    plane = c.n('FunctionNodeAlignRotationToVector', "Z to the face", [('Vector', c.attr(TEMP + "fn", 'FLOAT_VECTOR'))], axis='Z')
+    back = c.n('FunctionNodeInvertRotation', "", [('Rotation', plane.outputs[0])]).outputs[0]
+    local = c.n('FunctionNodeRotateVector', "", [('Vector', pos), ('Rotation', back)]).outputs[0]
+    flat = c.split(local)
+    flat = c.n('GeometryNodeSetPosition', "Flat", [('Geometry', curves), ('Position', c.xyz(flat[0], flat[1], 0.0))]).outputs[0]
+    group = c.on('CURVE', 'INT', c.attr(TEMP + "g", 'INT'))
+    filled = c.n('GeometryNodeFillCurve', "", [('Curve', flat), ('Group ID', group), ('Mode', 'N-gons')]).outputs[0]
+    index = c.n('GeometryNodeInputIndex').outputs[0]
+    where = c.n('GeometryNodeSampleIndex', "3D point", [('Geometry', curves), ('Value', c.attr(TEMP + "p", 'FLOAT_VECTOR')),
+                                                       ('Index', index)], domain='POINT', data_type='FLOAT_VECTOR').outputs[0]
+    want = c.n('GeometryNodeSampleIndex', "Face normal", [('Geometry', curves), ('Value', c.attr(TEMP + "fn", 'FLOAT_VECTOR')),
+                                                         ('Index', index)], domain='POINT', data_type='FLOAT_VECTOR').outputs[0]
+    want = c.on('FACE', 'FLOAT_VECTOR', want)
+    filled = c.n('GeometryNodeSetPosition', "", [('Geometry', filled), ('Position', where)]).outputs[0]
+    wrong = c.compare('LESS_THAN', c.v('DOT_PRODUCT', c.n('GeometryNodeInputNormal').outputs[0], want), 0.0, "Turned over")
+    filled = c.n('GeometryNodeFlipFaces', "", [('Mesh', filled), ('Selection', wrong)]).outputs[0]
+    filled = c.store(filled, TEMP + "seam", True, 'BOOLEAN')
+    rest = c.store(insert, TEMP + "seam", c.on('POINT', 'BOOLEAN', open_face), 'BOOLEAN')
+    rest = c.n('GeometryNodeDeleteGeometry', "Faces on the open edge", [('Geometry', rest), ('Selection', open_face)],
+               domain='FACE').outputs[0]
 
     t.step("Weld; Triangulate the seam N-gons (optional)")
-    given = t.inputs(7700, -400, "Weld Distance", "Triangulate")
-    c = Flow(t, 7950, -400, rows=4, dx=240)
+    given = t.inputs(9400, -400, "Weld Distance", "Triangulate")
+    c = Flow(t, 9650, -400, rows=4, dx=240)
     joined = c.n('GeometryNodeJoinGeometry', "Surface + Insert")
-    t.link(insert, joined.inputs[0])
+    t.link(filled, joined.inputs[0])
+    t.link(rest, joined.inputs[0])
     t.link(surface, joined.inputs[0])                       # linked last = first: the surface's materials stay first
     seam_flag = c.attr(TEMP + "seam", 'BOOLEAN')
     weld = c.n('GeometryNodeMergeByDistance', "", [('Geometry', joined.outputs[0]), ('Selection', seam_flag),
@@ -1604,7 +1706,7 @@ def build_surface_insert(name):
     ngon = c.compare('GREATER_THAN', c.n('GeometryNodeInputMeshFaceNeighbors').outputs['Vertex Count'], 4.0, "N-gon")
     pick = c.logic('AND', c.logic('AND', ngon, c.on('FACE', 'BOOLEAN', seam_flag, "On the seam")), given.outputs["Triangulate"])
     tri = c.n('GeometryNodeTriangulate', "", [('Mesh', weld), ('Selection', pick)]).outputs[0]
-    t.finish(c.remove_temp(tri), 9300, -400)
+    t.finish(c.remove_temp(tri), 11000, -400)
     falloff.default_value, direction.default_value, inner.default_value = "Linear", "Insert Axis", "Follow Surface"
     solver.default_value = "Manifold"
 
