@@ -1,4 +1,5 @@
-"""Geometry Nodes modifiers of the add-on: Attach, Instance, Radial Array, Radial Cutter.
+"""Geometry Nodes modifiers of the add-on: Attach, Instance, Radial Array, Radial Cutter, Distribute,
+Surface Insert, Support Boolean.
 
 The node groups live in ``assets/dnmt_nodes.blend`` - made to be opened and edited by hand; the
 add-on appends a group by name the first time it is needed, a group already in the file is used
@@ -10,7 +11,11 @@ The active object is the one everything is about, the operator works by what is 
 - Instance: every selected object shows the active one's final geometry;
 - Radial Array: one object - copies of itself around its origin; more - every selected object is
   copied around the active one. A selected object the active one already cuts / attaches gets a
-  Radial Cutter on the active one instead (radial.py: no dependency cycle).
+  Radial Cutter on the active one instead (radial.py: no dependency cycle);
+- Surface Insert: the selected meshes with an open edge are inserted into the active one's surface
+  (support loops for Subdivision, nothing done to normals), slots like Attach;
+- Support Boolean (experimental): the selected closed meshes cut the active one with support loops
+  on both sides of the seam.
 "Instance to Original" turns an instance back into a real copy: the original's mesh, modifiers and
 their utilities.
 """
@@ -24,9 +29,12 @@ from ...libs import main_tools
 BLEND = pathlib.Path(__file__).resolve().parents[2] / "assets" / "dnmt_nodes.blend"
 ATTACH, INSTANCE, RADIAL, CUTTER = "DNMT Attach", "DNMT Instance", "DNMT Radial Array", "DNMT Radial Cutter"
 DISTRIBUTE = "DNMT Distribute"
+SURFACE_INSERT, SUPPORT_BOOLEAN = "DNMT Surface Insert", "DNMT Support Boolean"
+SLOTTED = (ATTACH, SURFACE_INSERT, SUPPORT_BOOLEAN)     # Object 1..5 + Collection: free slots filled first
 INTERNAL = ("DNMT Radial Step", "DNMT Radial Wedge", "DNMT Radial Copies", "DNMT Mesh Boolean",
             "DNMT Distribute Layout", "DNMT Distribute Grid", "DNMT Distribute Shape",
-            "DNMT Distribute Falloff")      # parts of other groups
+            "DNMT Distribute Falloff", "DNMT Insert Objects", "DNMT Index Boolean", "DNMT Even Offset",
+            "DNMT Imprint")                 # parts of other groups
 HOST_TYPES = {'MESH', 'CURVE', 'FONT'}
 
 KINDS = [
@@ -39,8 +47,14 @@ KINDS = [
                               "the active (F9: Radial Cutter Join for all)", 'MOD_ARRAY', 2),
     ('DISTRIBUTE', "Distribute", "Copies of the active object on a grid / cylinder / disc. A second selected object "
                                  "becomes its Proximity Object: copies inside it, smaller towards its edge", 'GRID', 3),
+    ('INSERT', "Surface Insert", "The selected meshes with an open edge are inserted into the active one's surface: "
+                                 "the edge and Loops rings lie on it (support loops for Subdivision), the surface is "
+                                 "cut and welded. Normals are not touched", 'MOD_SHRINKWRAP', 4),
+    ('SUPPORT', "Support Boolean", "Experimental: the selected closed meshes cut the active one (Difference) with "
+                                   "support loops on both sides of the seam, like a flat bevel", 'MOD_BEVEL', 5),
 ]
-GROUPS = {'ATTACH': ATTACH, 'INSTANCE': INSTANCE, 'RADIAL': RADIAL, 'DISTRIBUTE': DISTRIBUTE}
+GROUPS = {'ATTACH': ATTACH, 'INSTANCE': INSTANCE, 'RADIAL': RADIAL, 'DISTRIBUTE': DISTRIBUTE,
+          'INSERT': SURFACE_INSERT, 'SUPPORT': SUPPORT_BOOLEAN}
 # menu inputs: item names in order (before 5.2 a menu value is a number, 2 + the item's place)
 MENUS_OF = {
     "Spread": ("Full Circle", "Arc"), "Axis": ("X", "Y", "Z"),
@@ -48,6 +62,8 @@ MENUS_OF = {
     "Operation": ("Join", "Difference", "Union", "Intersect"), "Solver": ("Exact", "Float", "Manifold"),
     "Type": ("Square", "Diagonal", "Hexagonal"), "Fill": ("Count", "Size"), "Anchor": ("Center", "Corner"),
     "Shape": ("Flat", "Cylinder", "Disc"), "Falloff": ("None", "Axis", "Object"), "Falloff Axis": ("X", "Y", "Z"),
+    "Blend Falloff": ("Linear", "Smooth"), "Direction": ("Insert Axis", "Insert Normal"),
+    "Inner Part": ("Follow Surface", "As Modeled"), "Boolean": ("Difference", "Union", "Intersect"),
 }
 MENU_BASE = 2
 
@@ -98,19 +114,23 @@ def add_modifier(host, name):
     return mod
 
 
-def attach_objects(host, objects, new_modifier=False):
-    """Put ``objects`` into Attach modifiers of ``host``: free slots first, a new modifier when
-    there are none. Returns (modifiers used, objects that were attached already)."""
+def attach_objects(host, objects, new_modifier=False, group=ATTACH):
+    """Put ``objects`` into ``group`` modifiers of ``host`` (Attach, Surface Insert, Support Boolean):
+    free slots first, a new modifier when there are none. Returns (modifiers used, objects that were
+    there already)."""
     from .detach import _set_gn
 
-    mods = [m for m in host.modifiers if is_group(m, ATTACH)]
+    mods = [m for m in host.modifiers if is_group(m, group)]
     there = set().union(*(main_tools.modifier_objects(m) for m in mods)) if mods else set()
     todo = [o for o in objects if o not in there]
     free = [] if new_modifier else [(m, ident) for m in mods for ident, value in object_slots(m) if value is None]
     used = []
     while todo:
         if not free:
-            mod = add_modifier(host, ATTACH)
+            mod = add_modifier(host, group)
+            if group != ATTACH:
+                from . import bools
+                set_input(mod, "Solver", {'EXACT': "Exact", 'FLOAT': "Float"}.get(bools.default_solver(), "Manifold"))
             free = [(mod, ident) for ident, _value in object_slots(mod)]
         mod, ident = free.pop(0)
         _set_gn(mod, ident, todo.pop(0))
@@ -198,7 +218,8 @@ class OBJECT_OT_dnmt_add_nodes(bpy.types.Operator):
 
     kind: bpy.props.EnumProperty(name="Modifier", items=KINDS, default='ATTACH')  # type: ignore
     new_modifier: bpy.props.BoolProperty(
-        name="New Modifier", description="Do not fill the free slots of an existing Attach modifier", default=False)  # type: ignore
+        name="New Modifier", description="Do not fill the free slots of an existing modifier of this kind "
+        "(Attach, Surface Insert, Support Boolean)", default=False)  # type: ignore
     as_utility: bpy.props.BoolProperty(
         name="Make Utilities", description="Attached objects: utility display, not rendered, parented to the active object",
         default=True)  # type: ignore
@@ -221,7 +242,7 @@ class OBJECT_OT_dnmt_add_nodes(bpy.types.Operator):
     def draw(self, context):
         layout = self.layout
         layout.use_property_split = True
-        if self.kind == 'ATTACH':
+        if self.kind in ('ATTACH', 'INSERT', 'SUPPORT'):
             layout.prop(self, "new_modifier")
             layout.prop(self, "as_utility")
         elif self.kind == 'DISTRIBUTE' and len(context.selected_objects) > 1:
@@ -241,6 +262,8 @@ class OBJECT_OT_dnmt_add_nodes(bpy.types.Operator):
                         key=lambda o: o.name)
         if self.kind == 'ATTACH':
             return self.attach(active, others)
+        if self.kind in ('INSERT', 'SUPPORT'):
+            return self.slotted(active, others, GROUPS[self.kind])
         if self.kind == 'INSTANCE':
             return self.instance(active, others)
         if self.kind == 'DISTRIBUTE':
@@ -310,6 +333,34 @@ class OBJECT_OT_dnmt_add_nodes(bpy.types.Operator):
             note += f"; Radial Array of {', '.join(o.name for o in converted)} converted to Radial Cutter on {host.name}"
         self.report({'INFO'}, note)
         return {'FINISHED'}
+
+    def slotted(self, host, others, group):
+        """Surface Insert / Support Boolean: the selected meshes into the slots of the active one's modifier."""
+        from . import bools
+
+        others = [o for o in others if o.type == 'MESH']
+        if host.type != 'MESH':
+            self.report({'WARNING'}, f"{host.name} is not a mesh")
+            return {'CANCELLED'}
+        if not others:
+            what = "inserts (meshes with an open edge)" if group == SURFACE_INSERT else "cutters (closed meshes)"
+            self.report({'WARNING'}, f"Select the {what}, then the object they go into (active)")
+            return {'CANCELLED'}
+        loops = [o for o in others if host in _closure(o)]          # made with the host: dependency cycle
+        others = [o for o in others if o not in loops]
+        used, known = attach_objects(host, others, self.new_modifier, group) if others else ([], [])
+        for obj in others:
+            if self.as_utility and obj not in known:
+                bools.apply_utility_display(obj)
+                bools.parent_keep(obj, host)
+        label = group.replace("DNMT ", "")
+        note = f"{label}: {len(others) - len(known)} object(s) on {host.name}"
+        if known:
+            note += f"; {len(known)} there already"
+        if loops:
+            note += "; skipped (made with " + host.name + "): " + ", ".join(o.name for o in loops)
+        self.report({'WARNING'} if loops else {'INFO'}, note)
+        return {'FINISHED'} if used or known else {'CANCELLED'}
 
     def instance(self, source, targets):
         if not targets:
@@ -535,7 +586,7 @@ class OBJECT_MT_dnmt_nodes(bpy.types.Menu):
         layout.operator(OBJECT_OT_dnmt_instance_to_original.bl_idname, icon='MESH_DATA')
 
 
-PUBLIC = (ATTACH, INSTANCE, RADIAL, CUTTER, DISTRIBUTE)
+PUBLIC = (ATTACH, INSTANCE, RADIAL, CUTTER, DISTRIBUTE, SURFACE_INSERT, SUPPORT_BOOLEAN)
 
 
 def _settings(mod):
@@ -565,12 +616,17 @@ def update_groups():
     for name, group in old.items():
         group.user_remap(fresh[name])                   # anything else that used it
     for obj, mod, name, values in users:
+        lost = []
         for key, value in values.items():
             if value is not None and _item(mod, key) is not None:
                 try:
                     set_input(mod, key, value)
                 except (TypeError, ValueError, AttributeError):
                     pass                                # the input changed its type: default
+            elif isinstance(value, bpy.types.Object) and name in SLOTTED:
+                lost.append(value)                      # a slot the new group has no more (8 -> 5)
+        if lost:
+            attach_objects(obj, lost, group=name)
         obj.update_tag()
     removed = True
     while removed:                                      # the old outer groups first, then what they used

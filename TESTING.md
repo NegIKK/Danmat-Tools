@@ -144,3 +144,14 @@ Tests: `tests/nodes_smoke.py`.
 - [ ] Instance: select targets, the original last -> all show it in their own place.
 - [ ] Instance to Original on an instance and on a Shift-proxy: mesh + modifiers + cutter copies, looks the same.
 - [ ] Manage Utilities on an Attach host: X lets go of one part, the rest stays.
+
+## Surface Insert / Support Boolean (0.9.24)
+- [ ] Patch with an open edge above a subdivided cube, select it, then the cube: Surface Insert -> edge + 1 ring on the surface, the rest keeps its shape, no holes; add Subdivision: no cracks on the seam.
+- [ ] Loops 0 / 3; Blend Loops 2 with Inner Part As Modeled: rings go smoothly from the surface to the patch; Blend Falloff Smooth.
+- [ ] Patch over a cylinder (Insert Axis): bends with it (Follow Surface); As Modeled: only the rings stick.
+- [ ] Patch turned so cube edges cross its edge: seam closed, the cube faces stay flat.
+- [ ] Move / rotate the patch: updates live; move it off the surface: it disappears with a warning on the modifier, the cube is whole.
+- [ ] Two patches and a collection of patches in one modifier; a sixth selected patch goes to a second modifier.
+- [ ] Open host (a plane): works (Exact fallback). Thin wall thinner than Cut Depth: lower Cut Depth.
+- [ ] Support Boolean: a cube cutter over the edge of the host -> two loops on both host faces and two on the cut walls; Width / Loops change them; Union, Intersect; Host Loops / Cutter Loops off.
+- [ ] Old file with an Attach of 8 slots: Update DNMT Nodes -> 5 slots + a second Attach with the rest.

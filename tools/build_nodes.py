@@ -16,7 +16,7 @@ import bpy
 
 BLEND = pathlib.Path(__file__).resolve().parent.parent / "assets" / "dnmt_nodes.blend"
 FLOAT, VECTOR, GEOMETRY = 'FLOAT', 'VECTOR', 'GEOMETRY'
-ATTACH_SLOTS = 8
+ATTACH_SLOTS = 5
 
 
 class Tree:
@@ -1152,10 +1152,467 @@ def build_distribute(name):
 
 
 
+# --- Surface Insert / Support Boolean ---------------------------------------------------------
+
+INSERT_SLOTS = 5
+INSERT_OBJECTS, INDEX_BOOLEAN = "DNMT Insert Objects", "DNMT Index Boolean"
+EVEN_OFFSET, IMPRINT = "DNMT Even Offset", "DNMT Imprint"
+SURFACE_INSERT, SUPPORT_BOOLEAN = "DNMT Surface Insert", "DNMT Support Boolean"
+SOLVERS = ("Exact", "Float", "Manifold")          # the order of nodes.MENUS_OF["Solver"]
+TEMP = "dnmt_si_"                                   # prefix of the attributes these groups remove at the end
+
+
+class Flow(Calc):
+    """Calc that also places any node: ``n(kind, label, [(input, socket or value)], **props)``."""
+
+    def put(self, socket, value):
+        if isinstance(value, (tuple, list, str)):
+            socket.default_value = value
+        else:
+            super().put(socket, value)
+
+    def n(self, kind, label="", ins=(), **props):
+        x, y = self.at()
+        node = self.t.node(kind, x, y, label, **props)
+        for key, value in ins:
+            self.put(node.inputs[key], value)
+        return node
+
+    def attr(self, name, data_type='FLOAT'):
+        return self.n('GeometryNodeInputNamedAttribute', name, [('Name', name)], data_type=data_type).outputs['Attribute']
+
+    def store(self, geometry, name, value, data_type='FLOAT', domain='POINT', selection=None):
+        ins = [('Geometry', geometry), ('Name', name), ('Value', value)]
+        if selection is not None:
+            ins.append(('Selection', selection))
+        return self.n('GeometryNodeStoreNamedAttribute', name, ins, data_type=data_type, domain=domain).outputs[0]
+
+    def on(self, domain, data_type, value, label=""):
+        """Evaluate on Domain."""
+        return self.n('GeometryNodeFieldOnDomain', label, [('Value', value)], domain=domain, data_type=data_type).outputs[0]
+
+    def by_island(self, kind, value, group, data_type='FLOAT', out=0, label=""):
+        node = self.n(kind, label, [('Value', value), ('Group ID', group)], data_type=data_type, domain='POINT')
+        return node.outputs[out]
+
+    def remove_temp(self, geometry):
+        node = self.n('GeometryNodeRemoveAttribute', "Remove " + TEMP + "*",
+                      [('Geometry', geometry), ('Pattern Mode', 'Wildcard'), ('Name', TEMP + "*")])
+        return node.outputs[0]
+
+
+def object_sockets(t, what, panel_closed=False):
+    t.socket("Collection", 'Collection', description=f"Every object of the collection is {what}. This object must not be in it")
+    panel = t.panel("Objects", closed=panel_closed)
+    slots = [f"Object {i + 1}" for i in range(INSERT_SLOTS)]
+    for slot in slots:
+        t.socket(slot, 'Object', panel)
+    return slots
+
+
+def objects_node(t, slots, x, y):
+    """DNMT Insert Objects fed by this group's Collection and Object slots."""
+    t.step("Objects (DNMT Insert Objects)")
+    given = t.inputs(x, y, "Collection", *slots)
+    node = t.subgroup(INSERT_OBJECTS, x + 260, y)
+    for name in ("Collection", *slots):
+        t.link(given.outputs[name], node.inputs[name])
+    return node.outputs[0]
+
+
+def build_insert_objects(name):
+    t = Tree(name, "Meshes of the Object slots and the collection in this object's space; every point stores "
+                   f"{TEMP}down = the local -Z of its object (used inside DNMT Surface Insert / Support Boolean)",
+             geometry=False)
+    t.socket("Geometry", 'Geometry', in_out='OUTPUT')
+    t.socket("Collection", 'Collection')
+    slots = [f"Object {i + 1}" for i in range(INSERT_SLOTS)]
+    for slot in slots:
+        t.socket(slot, 'Object')
+
+    t.step("Objects and the collection as instances (their transform relative to this object)")
+    given = t.inputs(0, 0, "Collection", *slots)
+    joined = t.node('GeometryNodeJoinGeometry', 560, -100, "All")
+    for i, slot in enumerate(slots):
+        info = t.node('GeometryNodeObjectInfo', 260, -i * 45, slot, transform_space='RELATIVE')
+        info.inputs['As Instance'].default_value = True
+        info.hide = True
+        for socket in (*info.inputs, *info.outputs):
+            socket.hide = socket.name not in {'Object', 'Geometry'}
+        t.link(given.outputs[slot], info.inputs['Object'])
+        t.link(info.outputs['Geometry'], joined.inputs[0])
+    collection = t.node('GeometryNodeCollectionInfo', 260, -300, transform_space='RELATIVE')
+    collection.inputs['Separate Children'].default_value = True
+    t.link(given.outputs["Collection"], collection.inputs['Collection'])
+    t.link(collection.outputs[0], joined.inputs[0])
+
+    t.step("Local -Z of every object, stored before Realize")
+    c = Flow(t, 800, -100, rows=3, dx=220)
+    rotation = c.n('GeometryNodeInputInstanceRotation').outputs[0]
+    down = c.n('FunctionNodeRotateVector', "-Z of the object", [('Vector', (0.0, 0.0, -1.0)), ('Rotation', rotation)])
+    geometry = c.store(joined.outputs[0], TEMP + "down", down.outputs[0], 'FLOAT_VECTOR', 'INSTANCE')
+    real = c.n('GeometryNodeRealizeInstances', "", [('Geometry', geometry)])
+    mesh = c.n('GeometryNodeSeparateComponents', "Meshes only", [('Geometry', real.outputs[0])])
+    t.finish(mesh.outputs['Mesh'], 1700, -100, internal=True)
+
+
+def build_index_boolean(name):
+    """Boolean by numbers (Operation 0 Difference 1 Union 2 Intersect; Solver 0 Exact 1 Float 2 Manifold).
+    Manifold gives nothing on an open mesh: Exact (hole tolerant) is used then. Only the picked
+    branch is computed."""
+    t = Tree(name, "Boolean of the geometry with Cutter by numbers: Operation 0 Difference / 1 Union / 2 Intersect, "
+                   "Solver 0 Exact / 1 Float / 2 Manifold (an open mesh: Exact instead)")
+    t.socket("Cutter", 'Geometry')
+    t.socket("Operation", 'Int', min_value=0, max_value=2)
+    t.socket("Solver", 'Int', default_value=2, min_value=0, max_value=2)
+
+    def index_switch(x, y, label, count):
+        node = t.node('GeometryNodeIndexSwitch', x, y, label, data_type=GEOMETRY)
+        while len(node.index_switch_items) < count:
+            node.index_switch_items.new()
+        return node
+
+    picks = []
+    for row, solver_name in enumerate(SOLVERS):
+        y = 800 - row * 850
+        t.step(f"{solver_name} solver")
+        given = t.inputs(0, y, "Geometry", "Cutter", "Operation")
+        pick = index_switch(640, y, "Operation", 3)
+        t.link(given.outputs["Operation"], pick.inputs['Index'])
+        for k, op in enumerate(("Difference", "Union", "Intersect")):
+            node = t.node('GeometryNodeMeshBoolean', 320, y - 250 * k, op, operation=op.upper(), solver=solver_name.upper())
+            if solver_name == "Exact":
+                node.inputs['Hole Tolerant'].default_value = True
+            if op == "Difference":
+                t.link(given.outputs["Geometry"], node.inputs['Mesh 1'])
+                t.link(given.outputs["Cutter"], node.inputs['Mesh 2'])
+            else:
+                t.link(given.outputs["Cutter"], node.inputs['Mesh 2'])
+                t.link(given.outputs["Geometry"], node.inputs['Mesh 2'])
+            t.link(node.outputs['Mesh'], pick.inputs[k + 1])
+        picks.append(pick.outputs[0])
+    exact, floating, manifold = picks
+
+    t.step("Manifold gave nothing from something (open mesh): Exact")
+    given = t.inputs(1000, -1200, "Geometry", "Solver")
+    c = Flow(t, 1250, -1200, rows=3, dx=220)
+    got = c.n('GeometryNodeAttributeDomainSize', "Manifold result", [(0, manifold)], component='MESH').outputs['Face Count']
+    had = c.n('GeometryNodeAttributeDomainSize', "Input", [(0, given.outputs["Geometry"])], component='MESH').outputs['Face Count']
+    failed = c.logic('AND', c.compare('EQUAL', got, 0.0, "Nothing"), c.compare('GREATER_THAN', had, 0.0, "Something"),
+                     "Manifold failed")
+    manifold = c.switch(GEOMETRY, failed, manifold, exact, "Exact only when needed")
+    pick = c.pick(GEOMETRY, given.outputs["Solver"], (exact, floating, manifold), "Solver")
+    t.finish(pick, 2400, -1200, internal=True)
+
+
+def build_even_offset(name):
+    t = Tree(name, "Points moved along their normal so that the faces move by Distance (even thickness; "
+                   "negative: inwards). Used inside DNMT Support Boolean")
+    t.socket("Distance", 'Float', default_value=0.01, subtype='DISTANCE')
+    t.step("Vertex normal x Distance / mean cos(vertex normal, face normal)")
+    given = t.inputs(0, 0, "Geometry", "Distance")
+    c = Flow(t, 260, -200, rows=4, dx=220)
+    normal = c.n('GeometryNodeInputNormal').outputs[0]
+    vertex = c.on('POINT', 'FLOAT_VECTOR', normal, "Vertex Normal")
+    face = c.on('FACE', 'FLOAT_VECTOR', normal, "Face Normal")
+    cos = c.on('CORNER', 'FLOAT', c.v('DOT_PRODUCT', vertex, face), "cos at the corner")
+    cos = c.on('POINT', 'FLOAT', cos, "mean cos")
+    scale = c.f('DIVIDE', given.outputs["Distance"], c.f('MAXIMUM', cos, 0.25))
+    offset = c.v('SCALE', vertex, label="Offset")
+    t.link(scale, offset.node.inputs['Scale'])
+    moved = c.n('GeometryNodeSetPosition', "", [('Geometry', given.outputs["Geometry"]), ('Offset', offset)])
+    t.finish(moved.outputs[0], 1600, 0, internal=True)
+
+
+def build_imprint(name):
+    t = Tree(name, "Edges where the surface of Knife (closed) crosses the geometry, cut into it; nothing is removed. "
+                   "Difference + Intersect, Knife faces deleted, the two halves welded. Used inside DNMT Support Boolean")
+    t.socket("Knife", 'Geometry')
+    t.socket("Solver", 'Int', default_value=2, min_value=0, max_value=2)
+    t.socket("Distance", 'Float', default_value=0.0001, min_value=0.0, subtype='DISTANCE')
+    given = t.inputs(0, 0, "Geometry", "Knife", "Solver", "Distance")
+    g = given.outputs
+
+    t.step("Both sides of the Knife")
+    c = Flow(t, 260, 0, rows=3, dx=240)
+    knife = c.store(g["Knife"], TEMP + "knife", True, 'BOOLEAN', 'FACE')
+    halves = c.n('GeometryNodeJoinGeometry', "Outside + Inside")
+    for op in (2, 0):
+        node = c.n('GeometryNodeGroup', ("Difference", "Union", "Intersect")[op])
+        node.node_tree = bpy.data.node_groups[INDEX_BOOLEAN]
+        for key, value in (("Geometry", g["Geometry"]), ("Cutter", knife), ("Operation", op), ("Solver", g["Solver"])):
+            c.put(node.inputs[key], value)
+        t.link(node.outputs[0], halves.inputs[0])
+
+    t.step("Knife faces out, the halves welded on the cut")
+    c = Flow(t, 1100, 0, rows=3, dx=240)
+    flag = c.attr(TEMP + "knife", 'BOOLEAN')
+    seam = c.store(halves.outputs[0], TEMP + "cut", c.on('POINT', 'BOOLEAN', flag, "On a knife face"), 'BOOLEAN')
+    cut = c.n('GeometryNodeDeleteGeometry', "Knife faces", [('Geometry', seam), ('Selection', flag)], domain='FACE')
+    weld = c.n('GeometryNodeMergeByDistance', "Weld the cut",
+               [('Geometry', cut.outputs[0]), ('Selection', c.attr(TEMP + "cut", 'BOOLEAN')), ('Distance', g["Distance"])])
+    result = c.remove_temp(weld.outputs[0])
+    faces = c.n('GeometryNodeAttributeDomainSize', "", [(0, result)], component='MESH').outputs['Face Count']
+    result = c.switch(GEOMETRY, c.compare('EQUAL', faces, 0.0, "Failed"), result, g["Geometry"], "Nothing: unchanged")
+    t.finish(result, 2400, 0, internal=True)
+
+
+def build_support_boolean(name):
+    t = Tree(name, "Boolean with support loops on both sides of the seam, like a bevel with a flat profile: "
+                   "loops at Width / Loops steps. Cutters are closed meshes (EXPERIMENTAL)")
+    slots = object_sockets(t, "a cutter")
+    boolean = t.socket("Boolean", 'Menu', description="Difference / Union / Intersect with the cutters")
+    t.socket("Width", 'Float', default_value=0.05, min_value=0.0, subtype='DISTANCE',
+             description="Distance from the seam to the farthest support loop")
+    t.socket("Loops", 'Int', default_value=2, min_value=0, max_value=8,
+             description="Support loops on each side, evenly up to Width (2: like a flat bevel of 5 segments)")
+    t.socket("Host Loops", 'Bool', default_value=True, description="Loops on this object's surface")
+    t.socket("Cutter Loops", 'Bool', default_value=True, description="Loops on the cutter's faces")
+    seam = t.panel("Seam", closed=True)
+    solver = t.socket("Solver", 'Menu', seam, description="Manifold: fast, closed meshes (an open one falls back to Exact)")
+    t.socket("Weld Distance", 'Float', seam, default_value=0.0001, min_value=0.0, subtype='DISTANCE')
+
+    cutters = objects_node(t, slots, 0, 0)
+    op = menu_index(t, 0, -500, "Boolean", ("Difference", "Union", "Intersect"))
+    solver_i = menu_index(t, 0, -700, "Solver", SOLVERS)
+    t.step("Boolean (DNMT Index Boolean)")
+    host = t.inputs(600, 200, "Geometry")
+    c = Flow(t, 800, 0, rows=3, dx=240)
+    cutters = c.remove_temp(cutters)
+    main = c.n('GeometryNodeGroup', "Boolean")
+    main.node_tree = bpy.data.node_groups[INDEX_BOOLEAN]
+    for key, value in (("Geometry", host.outputs["Geometry"]), ("Cutter", cutters), ("Operation", op), ("Solver", solver_i)):
+        c.put(main.inputs[key], value)
+    # loops on the host: the cutter grown (Intersect: shrunk); on the cutter: the host shrunk (Union: grown)
+    host_sign = c.pick(FLOAT, op, (1.0, 1.0, -1.0), "Host side")
+    cut_sign = c.pick(FLOAT, op, (-1.0, 1.0, -1.0), "Cutter side")
+
+    geometry = main.outputs[0]
+    for k, (label, toggle, source, sign) in enumerate((("Host Loops", "Host Loops", cutters, host_sign),
+                                                       ("Cutter Loops", "Cutter Loops", host.outputs["Geometry"], cut_sign))):
+        x, y = 1800 + k * 1700, 0
+        t.step(f"{label}: imprint the {'cutter' if k == 0 else 'host'} offset by Width x i / Loops (repeat)")
+        given = t.inputs(x, y - 300, toggle, "Loops", "Width", "Weld Distance")
+        g = given.outputs
+        c = Flow(t, x + 220, y - 300, rows=3, dx=220)
+        count = c.switch('INT', g[toggle], 0, g["Loops"], "Iterations")
+        start = t.node('GeometryNodeRepeatInput', x + 300, y + 200)
+        end = t.node('GeometryNodeRepeatOutput', x + 1400, y + 200)
+        start.pair_with_output(end)
+        t.link(count, start.inputs['Iterations'])
+        t.link(geometry, start.inputs['Geometry'])
+        c = Flow(t, x + 520, y + 200, rows=4, dx=220)
+        step = c.f('DIVIDE', g["Width"], c.f('MAXIMUM', g["Loops"], 1.0))
+        distance = c.f('MULTIPLY', c.f('MULTIPLY', c.f('ADD', start.outputs['Iteration'], 1.0), step), sign, label="Offset")
+        knife = c.n('GeometryNodeGroup', "Knife")
+        knife.node_tree = bpy.data.node_groups[EVEN_OFFSET]
+        c.put(knife.inputs["Geometry"], source)
+        c.put(knife.inputs["Distance"], distance)
+        imprint = c.n('GeometryNodeGroup', "Imprint")
+        imprint.node_tree = bpy.data.node_groups[IMPRINT]
+        for key, value in (("Geometry", start.outputs['Geometry']), ("Knife", knife.outputs[0]), ("Solver", solver_i),
+                           ("Distance", g["Weld Distance"])):
+            c.put(imprint.inputs[key], value)
+        t.link(imprint.outputs[0], end.inputs['Geometry'])
+        geometry = end.outputs['Geometry']
+    t.finish(geometry, 5400, 0)
+    boolean.default_value, solver.default_value = "Difference", "Manifold"
+
+
+def build_surface_insert(name):
+    t = Tree(name, "Insert meshes with an open edge into this surface: the edge and Loops rings next to it are "
+                   "projected onto the surface (support loops for Subdivision), the surface is cut along the edge and "
+                   "welded to it. Normals and shading are not touched")
+    slots = object_sockets(t, "inserted")
+    loops_p = t.panel("Loops")
+    t.socket("Loops", 'Int', loops_p, default_value=1, min_value=0, max_value=64,
+             description="Rings next to the open edge that lie on the surface (support loops). 0: the edge only")
+    t.socket("Blend Loops", 'Int', loops_p, default_value=0, min_value=0, max_value=64,
+             description="Rings after them that go from the surface to the insert's own shape")
+    falloff = t.socket("Blend Falloff", 'Menu', loops_p)
+    proj = t.panel("Projection")
+    direction = t.socket("Direction", 'Menu', proj, description="Insert Axis: along the insert object's local -Z. "
+                         "Insert Normal: every point along its own normal (strongly curved surfaces)")
+    inner = t.socket("Inner Part", 'Menu', proj, description="Follow Surface: the rest of the insert keeps its height "
+                     "above the surface (bends with a cylinder). As Modeled: it stays as it is")
+    t.socket("Height Offset", 'Float', proj, default_value=0.0, subtype='DISTANCE',
+             description="Lifts the part of the insert that is not on the surface")
+    t.socket("Ray Length", 'Float', proj, default_value=1.0, min_value=0.0, subtype='DISTANCE',
+             description="How far from the surface an insert may be (both ways)")
+    seam = t.panel("Seam", closed=True)
+    solver = t.socket("Solver", 'Menu', seam, description="Cut of the surface. Manifold: fast; an open surface falls "
+                      "back to Exact")
+    t.socket("Cut Depth", 'Float', seam, default_value=0.02, min_value=0.0001, subtype='DISTANCE',
+             description="Half thickness of the cutter along the edge; thinner than the wall it cuts")
+    t.socket("Weld Distance", 'Float', seam, default_value=0.0001, min_value=0.0, subtype='DISTANCE')
+    t.socket("Triangulate", 'Bool', seam, default_value=False, description="Triangulate the N-gons of the surface on the seam")
+
+    inserts = objects_node(t, slots, 0, 0)
+    dir_i = menu_index(t, 0, -500, "Direction", ("Insert Axis", "Insert Normal"))
+    inner_i = menu_index(t, 0, -700, "Inner Part", ("Follow Surface", "As Modeled"))
+    fall_i = menu_index(t, 0, -900, "Blend Falloff", ("Linear", "Smooth"))
+    solver_i = menu_index(t, 0, -1100, "Solver", SOLVERS)
+
+    t.step("Rings from the open edge, islands, projection direction; islands facing away flipped")
+    given = t.inputs(600, -300, "Loops", "Blend Loops")
+    g = given.outputs
+    c = Flow(t, 800, -300, rows=5, dx=230)
+    edge_open = c.compare('EQUAL', c.n('GeometryNodeInputMeshEdgeNeighbors').outputs['Face Count'], 1.0, "Open edge")
+    on_edge = c.on('POINT', 'BOOLEAN', edge_open, "On the open edge")
+    ring = c.n('GeometryNodeInputShortestEdgePaths', "Ring", [('End Vertex', on_edge), ('Edge Cost', 1.0)]).outputs['Total Cost']
+    weight = c.f('SUBTRACT', 1.0, c.f('DIVIDE', c.f('SUBTRACT', ring, g["Loops"]), c.f('ADD', g["Blend Loops"], 1.0)))
+    weight = c.f('MINIMUM', c.f('MAXIMUM', weight, 0.0), 1.0, label="1 on Loops, down over Blend Loops")
+    smooth = c.f('MULTIPLY', c.f('MULTIPLY', weight, weight), c.f('MULTIPLY_ADD', weight, -2.0, 3.0), label="Smoothstep")
+    weight = c.pick(FLOAT, fall_i, (weight, smooth), "Falloff")
+    island = c.n('GeometryNodeInputMeshIsland').outputs['Island Index']
+    normal = c.n('GeometryNodeInputNormal').outputs[0]
+    axis = c.v('NORMALIZE', c.attr(TEMP + "down", 'FLOAT_VECTOR'), label="Insert Axis")
+    along_normal = c.v('SCALE', c.v('NORMALIZE', c.on('POINT', 'FLOAT_VECTOR', normal)), label="Insert Normal")
+    along_normal.node.inputs['Scale'].default_value = -1.0
+    down = c.pick(VECTOR, dir_i, (axis, along_normal), "Down")
+    facing = c.v('DOT_PRODUCT', c.on('FACE', 'FLOAT_VECTOR', normal), down, "Face . Down")
+    face_island = c.on('FACE', 'INT', island)
+    away = c.compare('GREATER_THAN', c.n('GeometryNodeFieldAverage', "", [('Value', facing), ('Group ID', face_island)],
+                                         data_type='FLOAT', domain='FACE').outputs['Mean'], 0.0, "Island faces down")
+    flipped = c.n('GeometryNodeFlipFaces', "", [('Mesh', inserts), ('Selection', away)]).outputs[0]
+    geometry = c.store(flipped, TEMP + "edge", on_edge, 'BOOLEAN')
+    geometry = c.store(geometry, TEMP + "w", weight)
+    geometry = c.store(geometry, TEMP + "d", down, 'FLOAT_VECTOR')
+
+    t.step("Surface under every point: the nearer of the rays down and up (nearest point when both miss)")
+    host = t.inputs(2200, 300, "Geometry", "Ray Length")
+    c = Flow(t, 2450, 0, rows=5, dx=230)
+    pos = c.n('GeometryNodeInputPosition').outputs[0]
+    d = c.attr(TEMP + "d", 'FLOAT_VECTOR')
+    up = c.v('SCALE', d, label="Up")
+    up.node.inputs['Scale'].default_value = -1.0
+    host_normal = c.on('POINT', 'FLOAT_VECTOR', c.n('GeometryNodeInputNormal').outputs[0], "Smooth normal of the surface")
+    rays = []
+    for label, way in (("Down", d), ("Up", up)):
+        rays.append(c.n('GeometryNodeRaycast', label, [('Target Geometry', host.outputs["Geometry"]), ('Attribute', host_normal),
+                                                       ('Source Position', pos), ('Ray Direction', way),
+                                                       ('Ray Length', host.outputs["Ray Length"])], data_type='FLOAT_VECTOR'))
+    fwd, back = rays
+    use_back = c.logic('AND', back.outputs['Is Hit'], c.logic(
+        'OR', c.logic('NOT', fwd.outputs['Is Hit']), c.compare('LESS_THAN', back.outputs['Hit Distance'], fwd.outputs['Hit Distance'])),
+        "Up is nearer")
+    hit = c.logic('OR', fwd.outputs['Is Hit'], back.outputs['Is Hit'], "Hit")
+    near = c.n('GeometryNodeProximity', "Nearest (no hit)", [('Geometry', host.outputs["Geometry"])], target_element='FACES')
+    spot = c.switch(VECTOR, use_back, fwd.outputs['Hit Position'], back.outputs['Hit Position'])
+    spot = c.switch(VECTOR, hit, near.outputs['Position'], spot, "On the surface")
+    surf_n = c.switch(VECTOR, use_back, fwd.outputs['Attribute'], back.outputs['Attribute'])
+    surf_n = c.v('NORMALIZE', c.switch(VECTOR, hit, up, surf_n), label="Surface normal")
+    geometry = c.store(geometry, TEMP + "s", spot, 'FLOAT_VECTOR')
+    geometry = c.store(geometry, TEMP + "n", surf_n, 'FLOAT_VECTOR')
+    geometry = c.store(geometry, TEMP + "hit", hit, 'BOOLEAN')
+
+    t.step("Skip islands whose rings miss the surface or that have no open edge")
+    c = Flow(t, 4000, 0, rows=4, dx=230)
+    w = c.attr(TEMP + "w")
+    island = c.n('GeometryNodeInputMeshIsland').outputs['Island Index']
+    missed = c.logic('AND', c.compare('GREATER_THAN', w, 0.0), c.logic('NOT', c.attr(TEMP + "hit", 'BOOLEAN')), "Ring missed")
+    missed = c.by_island('GeometryNodeFieldMinAndMax', c.switch(FLOAT, missed, 0.0, 1.0), island, out='Max')
+    edge = c.switch(FLOAT, c.attr(TEMP + "edge", 'BOOLEAN'), 0.0, 1.0)
+    closed = c.compare('EQUAL', c.by_island('GeometryNodeFieldMinAndMax', edge, island, out='Max'), 0.0, "No open edge")
+    bad = c.logic('OR', c.compare('GREATER_THAN', missed, 0.0), closed, "Skip")
+    geometry = c.store(geometry, TEMP + "bad", bad, 'BOOLEAN')
+    skipped = c.n('GeometryNodeAttributeStatistic', "", [(0, geometry), ('Attribute', c.switch(FLOAT, c.attr(TEMP + "bad", 'BOOLEAN'), 0.0, 1.0))])
+    warn = c.n('GeometryNodeWarning', "", [('Show', c.compare('GREATER_THAN', skipped.outputs['Max'], 0.0)),
+                                            ('Message', "An insert is skipped: its rings do not hit the surface "
+                                                        "(Ray Length, Direction) or it has no open edge")])
+    good = c.n('GeometryNodeDeleteGeometry', "Skipped islands", [('Geometry', geometry),
+                                                                 ('Selection', c.attr(TEMP + "bad", 'BOOLEAN'))], domain='POINT')
+    good = c.switch(GEOMETRY, warn.outputs[0], good.outputs[0], good.outputs[0], "(shows the warning)")
+
+    t.step("Insert: rings on the surface, the rest Follow Surface (height above the edge kept) or As Modeled")
+    given = t.inputs(5000, -400, "Height Offset")
+    c = Flow(t, 5250, 0, rows=5, dx=230)
+    pos = c.n('GeometryNodeInputPosition').outputs[0]
+    spot, surf_n, d = c.attr(TEMP + "s", 'FLOAT_VECTOR'), c.attr(TEMP + "n", 'FLOAT_VECTOR'), c.attr(TEMP + "d", 'FLOAT_VECTOR')
+    island = c.n('GeometryNodeInputMeshIsland').outputs['Island Index']
+    up = c.v('SCALE', d, label="Up")
+    up.node.inputs['Scale'].default_value = -1.0
+    edge = c.switch(FLOAT, c.attr(TEMP + "edge", 'BOOLEAN'), 0.0, 1.0)
+    edge_mean = c.f('MAXIMUM', c.by_island('GeometryNodeFieldAverage', edge, island, out='Mean'), 1e-6)
+    edge_pos = c.v('SCALE', pos, label="Edge points (others 0)")
+    t.link(edge, edge_pos.node.inputs['Scale'])
+    centre = c.v('SCALE', c.by_island('GeometryNodeFieldAverage', edge_pos, island, 'FLOAT_VECTOR', 'Mean'),
+                 label="Centre of the edge")
+    t.link(c.f('DIVIDE', 1.0, edge_mean), centre.node.inputs['Scale'])
+    height = c.v('DOT_PRODUCT', c.v('SUBTRACT', pos, centre), up, "Height above the plane of the edge")
+    lift = c.f('ADD', height, given.outputs["Height Offset"])
+    along = c.v('SCALE', surf_n, label="Along the surface normal")
+    t.link(lift, along.node.inputs['Scale'])
+    follow = c.v('ADD', spot, along, "Follow Surface")
+    raise_ = c.v('SCALE', up, label="Offset")
+    t.link(given.outputs["Height Offset"], raise_.node.inputs['Scale'])
+    modeled = c.v('ADD', pos, raise_, "As Modeled")
+    inner_pos = c.pick(VECTOR, inner_i, (follow, modeled), "Inner Part")
+    toward = c.v('SCALE', c.v('SUBTRACT', spot, inner_pos), label="Rings on the surface (x weight)")
+    t.link(c.attr(TEMP + "w"), toward.node.inputs['Scale'])
+    insert = c.n('GeometryNodeSetPosition', "", [('Geometry', good), ('Position', c.v('ADD', inner_pos, toward))]).outputs[0]
+    insert = c.store(insert, TEMP + "seam", c.attr(TEMP + "edge", 'BOOLEAN'), 'BOOLEAN')
+
+    t.step("Cutter: the insert laid on the surface, thickened by Cut Depth both ways along the surface normal")
+    given = t.inputs(5000, -1400, "Cut Depth")
+    c = Flow(t, 5250, -1200, rows=4, dx=230)
+    spot, surf_n = c.attr(TEMP + "s", 'FLOAT_VECTOR'), c.attr(TEMP + "n", 'FLOAT_VECTOR')
+    depth = given.outputs["Cut Depth"]
+    thick = c.v('SCALE', surf_n, label="Normal x Depth")
+    t.link(depth, thick.node.inputs['Scale'])
+    below = c.v('SUBTRACT', spot, thick, "Below")
+    above = c.v('ADD', spot, thick, "Above")
+    bottom = c.n('GeometryNodeSetPosition', "Bottom", [('Geometry', good), ('Position', below)]).outputs[0]
+    prism = c.n('GeometryNodeExtrudeMesh', "", [('Mesh', bottom)], mode='FACES')
+    prism.inputs['Individual'].default_value = False
+    top = c.on('POINT', 'BOOLEAN', prism.outputs['Top'], "Top points")
+    prism = c.n('GeometryNodeSetPosition', "Top", [('Geometry', prism.outputs['Mesh']), ('Selection', top), ('Position', above)])
+    shut = c.n('GeometryNodeJoinGeometry', "Closed")
+    t.link(prism.outputs[0], shut.inputs[0])
+    t.link(c.n('GeometryNodeFlipFaces', "", [('Mesh', bottom)]).outputs[0], shut.inputs[0])
+    sealed = c.n('GeometryNodeMergeByDistance', "", [('Geometry', shut.outputs[0]), ('Distance', 1e-6)]).outputs[0]
+    cutter = c.store(sealed, TEMP + "cut", True, 'BOOLEAN', 'FACE')
+
+    t.step("Cut the surface (DNMT Index Boolean, Difference), cutter faces out, cut points snapped to the edge")
+    host = t.inputs(6400, -600, "Geometry")
+    c = Flow(t, 6650, -600, rows=4, dx=240)
+    cut = c.n('GeometryNodeGroup', "Difference")
+    cut.node_tree = bpy.data.node_groups[INDEX_BOOLEAN]
+    for key, value in (("Geometry", host.outputs["Geometry"]), ("Cutter", cutter), ("Operation", 0), ("Solver", solver_i)):
+        c.put(cut.inputs[key], value)
+    flag = c.attr(TEMP + "cut", 'BOOLEAN')
+    surface = c.store(cut.outputs[0], TEMP + "seam", c.on('POINT', 'BOOLEAN', flag, "On a cutter face"), 'BOOLEAN')
+    surface = c.n('GeometryNodeDeleteGeometry', "Cutter faces", [('Geometry', surface), ('Selection', flag)], domain='FACE').outputs[0]
+    edge_points = c.n('GeometryNodeMeshToPoints', "Edge of the insert", [('Mesh', insert),
+                                                                          ('Selection', c.attr(TEMP + "edge", 'BOOLEAN'))])
+    snap = c.n('GeometryNodeProximity', "", [('Geometry', edge_points.outputs[0])], target_element='POINTS')
+    surface = c.n('GeometryNodeSetPosition', "Snap the cut to the edge points",
+                  [('Geometry', surface), ('Selection', c.attr(TEMP + "seam", 'BOOLEAN')),
+                   ('Position', snap.outputs['Position'])]).outputs[0]
+
+    t.step("Weld; Triangulate the seam N-gons (optional)")
+    given = t.inputs(7700, -400, "Weld Distance", "Triangulate")
+    c = Flow(t, 7950, -400, rows=4, dx=240)
+    joined = c.n('GeometryNodeJoinGeometry', "Surface + Insert")
+    t.link(insert, joined.inputs[0])
+    t.link(surface, joined.inputs[0])                       # linked last = first: the surface's materials stay first
+    seam_flag = c.attr(TEMP + "seam", 'BOOLEAN')
+    weld = c.n('GeometryNodeMergeByDistance', "", [('Geometry', joined.outputs[0]), ('Selection', seam_flag),
+                                                   ('Distance', given.outputs["Weld Distance"])]).outputs[0]
+    ngon = c.compare('GREATER_THAN', c.n('GeometryNodeInputMeshFaceNeighbors').outputs['Vertex Count'], 4.0, "N-gon")
+    pick = c.logic('AND', c.logic('AND', ngon, c.on('FACE', 'BOOLEAN', seam_flag, "On the seam")), given.outputs["Triangulate"])
+    tri = c.n('GeometryNodeTriangulate', "", [('Mesh', weld), ('Selection', pick)]).outputs[0]
+    t.finish(c.remove_temp(tri), 9300, -400)
+    falloff.default_value, direction.default_value, inner.default_value = "Linear", "Insert Axis", "Follow Surface"
+    solver.default_value = "Manifold"
+
+
 BUILDERS = {"DNMT Attach": build_attach, "DNMT Instance": build_instance, STEP: build_step, WEDGE: build_wedge, COPIES: build_copies,
             MESH_BOOLEAN: build_mesh_boolean, "DNMT Radial Array": build_radial, "DNMT Radial Cutter": build_radial_cutter,
             DIST_LAYOUT: build_dist_layout, DIST_GRID: build_dist_grid, DIST_SHAPE: build_dist_shape, DIST_FALLOFF: build_dist_falloff,
-            DISTRIBUTE: build_distribute}
+            DISTRIBUTE: build_distribute, INSERT_OBJECTS: build_insert_objects, INDEX_BOOLEAN: build_index_boolean,
+            EVEN_OFFSET: build_even_offset, IMPRINT: build_imprint, SUPPORT_BOOLEAN: build_support_boolean,
+            SURFACE_INSERT: build_surface_insert}
 
 
 def main():
@@ -1179,4 +1636,5 @@ def main():
     bpy.ops.wm.save_as_mainfile(filepath=str(BLEND), compress=True)
 
 
-main()
+if __name__ == "__main__":
+    main()

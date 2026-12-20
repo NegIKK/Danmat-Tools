@@ -1,4 +1,5 @@
-"""Headless checks of the node modifiers (assets/dnmt_nodes.blend): Attach, Instance, Radial Array.
+"""Headless checks of the node modifiers (assets/dnmt_nodes.blend): Attach, Instance, Radial Array,
+Distribute, Surface Insert, Support Boolean.
 
     blender -b --factory-startup --python tests/nodes_smoke.py
 """
@@ -615,7 +616,114 @@ host.modifiers.new("Cut", 'BOOLEAN').object = stud
 add('DISTRIBUTE', [stud, host], stud)
 check(nodes.input_value(stud.modifiers[0], "Proximity Object") is None, "distribute: no proximity object that it cuts (cycle)")
 
+# --- surface insert / support boolean -----------------------------------------------------------
+def grid(name, n, size, loc, rot=(0, 0, 0), bump=0.0, collection=None):
+    """Open n x n patch, the middle points raised by ``bump``."""
+    step = size / n
+    verts = [(-size / 2 + i * step, -size / 2 + j * step,
+              bump if max(abs(i - n / 2), abs(j - n / 2)) < n / 4 else 0.0) for j in range(n + 1) for i in range(n + 1)]
+    faces = [(j * (n + 1) + i, j * (n + 1) + i + 1, (j + 1) * (n + 1) + i + 1, (j + 1) * (n + 1) + i)
+             for j in range(n) for i in range(n)]
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(verts, [], faces)
+    obj = bpy.data.objects.new(name, mesh)
+    (collection or scene.collection).objects.link(obj)
+    obj.location, obj.rotation_euler = loc, rot
+    bpy.context.view_layer.update()
+    return obj
+
+
+def box(name, size=2.0, cuts=2):
+    """Closed cube subdivided ``cuts`` times per side."""
+    bpy.ops.mesh.primitive_cube_add(size=size)
+    obj = bpy.context.object
+    obj.name = name
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.subdivide(number_cuts=cuts)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    return obj
+
+
+def shape(obj):
+    """(points in object space, open edges, edges of more than two faces) of the result."""
+    obj.update_tag()
+    bpy.context.view_layer.update()
+    ev = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    mesh = ev.to_mesh()
+    uses = {}
+    for poly in mesh.polygons:
+        for key in poly.edge_keys:
+            uses[key] = uses.get(key, 0) + 1
+    points = [v.co.copy() for v in mesh.vertices]
+    ev.to_mesh_clear()
+    return points, sum(1 for n in uses.values() if n == 1), sum(1 for n in uses.values() if n > 2)
+
+
+reset()
+host = box("Host")
+patch = grid("Patch", 8, 0.8, (0.1, -0.05, 1.05), (0, 0, 0.5), bump=0.15)
+check(add('INSERT', [host, patch], host) == {'FINISHED'} and nodes.is_group(host.modifiers[0], nodes.SURFACE_INSERT),
+      "insert: Surface Insert on the active object")
+mod = host.modifiers[0]
+check(nodes.input_value(mod, "Object 1") is patch and patch.parent is host and patch.display_type == 'WIRE',
+      "insert: the patch in a slot, a utility")
+check(nodes.input_value(mod, "Solver") == "Manifold", "insert: prefs solver")
+points, open_edges, over = shape(host)
+check(open_edges == 0 and over == 0, f"insert: closed, welded result ({open_edges} open, {over} non-manifold edges)")
+raised = [p for p in points if p.z > 1.0001]
+check(len(raised) == 9 and all(abs(p.z - 1.15) < 1e-4 for p in raised), "insert: edge + 1 ring on the surface, bump kept")
+put(mod, Loops=0, Blend_Loops=2, Inner_Part="As Modeled")
+points, open_edges, _over = shape(host)
+heights = sorted({round(p.z, 3) for p in points if p.z > 0.5})
+check(open_edges == 0 and heights == [1.0, 1.017, 1.033, 1.2], f"insert: blend rings As Modeled, the rest as it is ({heights})")
+put(mod, Loops=1, Blend_Loops=0, Inner_Part="Follow Surface")
+far = grid("Far", 4, 0.5, (6, 0, 1))
+check(add('INSERT', [host, far], host) == {'FINISHED'} and len(host.modifiers) == 1
+      and nodes.input_value(mod, "Object 2") is far, "insert: a second patch goes to the free slot")
+points, open_edges, _over = shape(host)
+check(open_edges == 0 and max(p.x for p in points) < 1.0001, "insert: a patch missing the surface is skipped")
+
+reset()
+bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=1.0, depth=3.0)
+cyl = bpy.context.object
+patch = grid("Patch", 8, 0.8, (1.3, 0, 0), (0, math.pi / 2, 0), bump=0.1)
+add('INSERT', [cyl, patch], cyl)
+put(cyl.modifiers[0], Ray_Length=2.0)
+points, open_edges, _over = shape(cyl)
+radii = [math.hypot(p.x, p.y) for p in points]
+check(open_edges == 0 and abs(max(radii) - 1.1) < 1e-3, f"insert: wraps a cylinder, bump above it ({max(radii):.4f})")
+
+reset()
+host = cube("Host", size=2.0)
+cutter = cube("Cutter", loc=(1.0, 0.0, 1.0), size=0.6)
+check(add('SUPPORT', [host, cutter], host) == {'FINISHED'} and nodes.is_group(host.modifiers[0], nodes.SUPPORT_BOOLEAN),
+      "support: Support Boolean on the active object")
+put(host.modifiers[0], Width=0.1, Loops=2)
+points, open_edges, over = shape(host)
+top = sorted({round(p.x, 3) for p in points if abs(p.z - 1) < 1e-4 and 0.32 < abs(p.y) < 0.45 and p.x < 0.99})
+walls = sorted({round(p.z, 3) for p in points if abs(p.x - 0.7) < 1e-4})
+check(open_edges == 0 and over == 0, "support: closed result on a corner")
+check(top == [0.6, 0.65] and walls == [0.7, 0.9, 0.95, 1.0], f"support: two loops on the host {top} and on the cut {walls}")
+put(host.modifiers[0], Boolean="Union")
+points, open_edges, _over = shape(host)
+check(open_edges == 0 and max(p.z for p in points) > 1.29, "support: Union")
+
 # --- update the file's groups -------------------------------------------------------------------
+reset()
+host = cube("Host")
+parts = [cube(f"Part{i}", (3 + i, 0, 0)) for i in range(8)]
+mod = nodes.add_modifier(host, nodes.ATTACH)
+for i, part in enumerate(parts[:5]):
+    nodes.set_input(mod, f"Object {i + 1}", part)
+old = mod.node_group
+for i in range(6, 9):                                   # an Attach of 8 slots in an older file
+    old.interface.new_socket(f"Object {i}", in_out='INPUT', socket_type='NodeSocketObject')
+for i, part in enumerate(parts[5:]):
+    nodes.set_input(mod, f"Object {i + 6}", part)
+bpy.ops.object.dnmt_update_nodes()
+attach_mods = [m for m in host.modifiers if nodes.is_group(m, nodes.ATTACH)]
+check(len(attach_mods) == 2 and main_tools.get_modifier_objects(host) == set(parts),
+      "update: Attach of 8 slots -> 5, the rest in a second Attach")
 reset()
 for name in list(nodes.PUBLIC) + list(nodes.INTERNAL):
     if name in bpy.data.node_groups:

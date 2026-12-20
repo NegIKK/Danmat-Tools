@@ -388,3 +388,33 @@ Replaces the user's "Distribute + Proximity Size" for new work (the old node is 
   same (no freeze right after the edit).
 - Row change: a flash (second, brighter pass) easing out over 0.35 s to the normal look, instead
   of fading in from dim (`FLASH_SECONDS`, `FLASH_STRENGTH`).
+
+## Task 11 (2026-12-20, grill): Surface Insert + Support Boolean (0.9.24)
+Own light version of normalMagic Surface Insert for a Subdivision pipeline (non-destructive
+geometry; normals / shading / materials / UVs are not touched), plus an experimental boolean
+with support loops. Decisions:
+- **DNMT Surface Insert** - the insert is a patch with an open edge (no corner case).
+  - Loops (int, 1): the edge + N rings lie on the surface = support loops. Blend Loops (0):
+    rings after them go to the insert's own shape, Linear / Smooth.
+  - Direction: Insert Axis (local -Z of the insert object) or Insert Normal; rays both ways,
+    the nearer hit; Ray Length.
+  - Inner Part: Follow Surface (height above the plane of the edge laid along the surface normal:
+    bends with a cylinder) or As Modeled. Height Offset lifts the part off the surface.
+  - Cut: the insert laid on the surface, thickened by Cut Depth both ways = closed cutter;
+    Difference (Index Boolean: Manifold, an open surface falls back to Exact); cutter faces
+    deleted; the cut points snapped to the nearest edge point of the insert, welded -> no
+    T-junctions, no cracks under Subdivision (host edges that crossed the insert edge move to
+    its points: no change on a flat surface). N-gons stay; Triangulate (off) for the seam N-gons.
+  - An island whose rings miss the surface (or with no open edge) is skipped + node warning.
+  - 5 slots + Collection like Attach (Attach 8 -> 5; Update DNMT Nodes moves objects of the old
+    slots 6-8 into a second Attach).
+  - Speed (5.2, host 5.8k verts, patch 24 x 24): normalMagic 51.6 ms, ours 14.5 ms.
+- **DNMT Support Boolean** (experimental) - closed cutters, Difference / Union / Intersect.
+  Loops (2) per side at Width x i / Loops. Host side: imprint of the cutter grown evenly by the
+  distance; cutter side: imprint of the host shrunk (Union: grown). Imprint = Difference +
+  Intersect with the knife, knife faces deleted, halves welded (DNMT Imprint). Works on corners.
+  1 + 2 x 2 x Loops booleans (Manifold): 82 ms on a 5.8k host.
+- Groups live in assets/dnmt_nodes.blend (first build: tools/build_nodes.py, then hand edits);
+  internal: DNMT Insert Objects, DNMT Index Boolean, DNMT Even Offset, DNMT Imprint.
+- Operator: DNMT Nodes > Surface Insert / Support Boolean (selected -> active), utilities like
+  Attach (wire, parented; New Modifier / Make Utilities in F9); solver from prefs.
