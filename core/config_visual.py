@@ -25,23 +25,23 @@ def hex_to_rgba(hex_str, default_alpha=1.0):
 class OverlayConfig:
     # Шрифты и размеры (px): крупный заголовок, мелкая сетка клавиш, список посередине
     FONT_ID = 0
-    FONT_SIZE_HEADER = 52
-    FONT_SIZE_DESCRIPTION = 12
-    FONT_SIZE_MAIN = 22
+    FONT_SIZE_HEADER = 32
+    FONT_SIZE_DESCRIPTION = 11
+    FONT_SIZE_MAIN = 16
     # the parameter HUD of dnmt_draw (bevels) keeps its compact sizes: title, text, small
     PANEL_HUD_SIZES = (16, 14, 12)
 
     # Верстка
     LINE_HEIGHT = 20
-    LINE_SPACING = 1.2            # line height = font size * this (compact HUD fonts stay readable)
+    LINE_SPACING = 1.1            # line height = font size * this (compact HUD fonts stay readable)
     DESCRIPTION_OFFSET = 10
     MOUSE_OFFSET = mathutils.Vector((20.0, -20.0))
 
-    # Цветовая палитра (R, G, B, A): почти монохром, зелёный только у активной строки
+    # Цветовая палитра (R, G, B, A): монохром, активная строка белая
     COLOR_HEADER_HEX = "#F2F2F2"
     COLOR_DESCRIPTION_HEX = "#A6A6A6"
-    COLOR_TEXT_HEX = "#CFCFCF"
-    COLOR_ACTIVE_HEX = "#61F88E"
+    COLOR_TEXT_HEX = "#ACACAC"
+    COLOR_ACTIVE_HEX = "#F8F8F8"
     COLOR_OUTLINE_HEX = "#222E25"
     COLOR_INFO_HEX = "#9BCEAA"
     COLOR_KEY_HEX = "#E8E8E8"     # shortcut keys in the hint grid

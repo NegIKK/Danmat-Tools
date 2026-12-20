@@ -67,7 +67,8 @@ def set_rows(rows):
     rows: list[dict] - дерево вместо lines:
       depth (int), text (str), prefix (str, перед text при вводе), icon (имя иконки Blender | None),
       dim (bool), active (bool), current (bool - строка текущего уровня),
-      marker (None | 'children' | 'open'), flags (список ролей hud_glyphs), cursor (int | None - ввод)
+      marker (None | 'children' | 'open'), flags (список ролей hud_glyphs), cursor (int | None - ввод),
+      gap (bool - больший отступ перед строкой: начало утилит следующего хоста)
     """
     _state["rows"] = [dict(r) for r in rows]
 
@@ -87,6 +88,36 @@ def font_id():
 
 def line_height(size):
     return max(size + 2, round(size * OverlayConfig.LINE_SPACING))
+
+
+GROUP_GAP = 0.7          # extra space before a row with ``gap`` (lines of the list)
+
+
+def row_offsets(rows, line_h):
+    """Distance from the first row's baseline down to every row's baseline."""
+    out, y = [], 0.0
+    for i, row in enumerate(rows):
+        if i and row.get("gap"):
+            y += line_h * GROUP_GAP
+        out.append(y)
+        y += line_h
+    return out
+
+
+def _line_parts(item):
+    """A list line: plain text, or (label, value) - the values form a column."""
+    if isinstance(item, (tuple, list)):
+        return str(item[0]), str(item[1]) if len(item) > 1 else ""
+    return str(item), ""
+
+
+def _value_column(fid):
+    """x offset of the value column of the lines (0 when no line has a value)."""
+    parts = [_line_parts(t) for t in _state["lines"]]
+    if not any(v for _l, v in parts):
+        return 0.0
+    blf.size(fid, OverlayConfig.FONT_SIZE_MAIN)
+    return max(blf.dimensions(fid, l)[0] for l, _v in parts) + OverlayConfig.FONT_SIZE_MAIN * 1.5
 
 
 def _hint_rows():
@@ -125,9 +156,13 @@ def _content_box(fid, base_x, base_y, top_y):
         text = row.get("prefix", "") + row.get("text", "")
         x_end = base_x + row.get("depth", 0) * TREE_INDENT + 2 * slot + 6 + blf.dimensions(fid, text)[0]
         right = max(right, x_end + len(row.get("flags", ())) * (slot + 2) + 8)
-    for text in _state["lines"]:
-        right = max(right, base_x + blf.dimensions(fid, str(text))[0])
-    bottom = base_y - max(count - 1, 0) * line_h - size * 0.27 if count else base_y - OverlayConfig.FONT_SIZE_DESCRIPTION * 0.27
+    column = _value_column(fid)
+    blf.size(fid, size)
+    for item in _state["lines"]:
+        label, value = _line_parts(item)
+        right = max(right, base_x + (column + blf.dimensions(fid, value)[0] if value else blf.dimensions(fid, label)[0]))
+    last = row_offsets(_state["rows"], line_h)[-1] if _state["rows"] else max(count - 1, 0) * line_h
+    bottom = base_y - last - size * 0.27 if count else base_y - OverlayConfig.FONT_SIZE_DESCRIPTION * 0.27
     top = top_y + (OverlayConfig.FONT_SIZE_HEADER * 0.8 if _state["header"] else OverlayConfig.FONT_SIZE_DESCRIPTION * 0.78)
     return base_x, bottom, right, top
 
@@ -313,11 +348,18 @@ def draw():
         return
 
     # --- Lines ---
+    column = _value_column(fid)
     blf.size(fid, OverlayConfig.FONT_SIZE_MAIN)
     line_h = line_height(OverlayConfig.FONT_SIZE_MAIN)
-    for i, text in enumerate(lines):
+    for i, item in enumerate(lines):
+        label, value = _line_parts(item)
         color = OverlayConfig.COLOR_ACTIVE if i == _state["active_index"] else OverlayConfig.COLOR_TEXT
-        draw_text_with_outline(fid, str(text), base_x, base_y - i * line_h, color, OverlayConfig.COLOR_OUTLINE)
+        y = base_y - i * line_h
+        if i == _state["active_index"] and value:
+            _draw_active_bar(fid, base_x, base_y, y, line_h)
+        draw_text_with_outline(fid, label, base_x, y, color, OverlayConfig.COLOR_OUTLINE)
+        if value:
+            draw_text_with_outline(fid, value, base_x + column, y, color, OverlayConfig.COLOR_OUTLINE)
 
     # --- Direction Info ---
     # if _state["direction_info"]:
@@ -332,6 +374,26 @@ def draw():
 
 TREE_INDENT = 20
 OTHER_LEVEL_ALPHA = 0.55
+
+
+def _draw_active_bar(fid, base_x, base_y, y, line_h, right_edge=None):
+    """Band behind the active row, as wide as the HUD."""
+    from ..dnmt_draw import prims
+
+    size = OverlayConfig.FONT_SIZE_MAIN
+    bar = getattr(OverlayConfig, "COLOR_ROW_ACTIVE", (1, 1, 1, 0.07))
+    if right_edge is None:
+        right_edge = _content_box(fid, base_x, base_y, base_y)[2]
+    bar_y = y + size * 0.32
+    fade = getattr(OverlayConfig, "BACKGROUND_FADE", 0.0)
+    if fade > 0.001:
+        gradient_rect(base_x - OverlayConfig.BACKGROUND_PADDING, bar_y - line_h * 0.46,
+                      right_edge + OverlayConfig.BACKGROUND_PADDING, bar_y + line_h * 0.46, bar, fade)
+        return
+    batches = prims.Batches()
+    batches.add(bar, prims.round_rect(((base_x - 4 + right_edge + 4) * 0.5, bar_y),
+                                      right_edge - base_x + 8, line_h * 0.92, 4.0))
+    batches.draw()
 
 
 def _fade(color, factor):
@@ -351,13 +413,15 @@ def _draw_rows(rows, base_x, base_y):
     icons, texts, glyphs, carets = [], [], [], []
     right_edge = None
 
+    offsets = row_offsets(rows, line_h)
+
     def center_y(i):
-        return base_y - i * line_h + size * 0.35
+        return base_y - offsets[i] + size * 0.35
 
     for i, row in enumerate(rows):
         depth = row.get("depth", 0)
         x0 = base_x + depth * TREE_INDENT
-        y = base_y - i * line_h
+        y = base_y - offsets[i]
         color = OverlayConfig.COLOR_ACTIVE if row.get("active") else OverlayConfig.COLOR_TEXT
         if not row.get("current", True):
             color = _fade(color, OTHER_LEVEL_ALPHA)

@@ -30,8 +30,17 @@ TEXT_FONTS = {
 }
 
 
+DEFAULT_TEXT_FONT = 'JETBRAINS_MONO'
+
+
+def font_number(key):
+    """Fixed enum number of a font (its place in TEXT_FONTS): a missing file does not shift it."""
+    keys = list(TEXT_FONTS)
+    return keys.index(key) if key in keys else 0
+
+
 def text_font_items():
-    return [(key, label, f"HUD text in {label}") for key, (label, _f) in TEXT_FONTS.items()
+    return [(key, label, f"HUD text in {label}", font_number(key)) for key, (label, _f) in TEXT_FONTS.items()
             if _f is None or (ASSETS / _f).exists()]
 
 

@@ -18,7 +18,7 @@ def update_panel_category(self, context):
 def highlight_lift(size):
     """World distance highlighted faces are lifted by, for an object of ``size``."""
     prefs = get_prefs()
-    percent = getattr(prefs, "highlight_offset", 0.2) if prefs is not None else 0.2
+    percent = getattr(prefs, "highlight_offset", 0.05) if prefs is not None else 0.05
     return max(size, 1e-6) * percent / 100.0
 
 
@@ -70,6 +70,12 @@ def modifier_is_utility_source(mod, prefs=None):
 _FONT_ITEMS = []
 
 
+def _default_font():
+    from ..libs.hud import hud_assets
+
+    return hud_assets.font_number(hud_assets.DEFAULT_TEXT_FONT)
+
+
 def _hud_font_items():
     # dynamic enum items must stay referenced from Python
     from ..libs.hud import hud_assets
@@ -84,7 +90,7 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
     panel_category: bpy.props.StringProperty(
         name="N-Panel Category",
         description="Category name",
-        default="Tool",
+        default="DNMT",
         update=update_panel_category,
     ) # type: ignore
 
@@ -167,7 +173,7 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
             ('DOTS', "Dots", "Dot screen"),
             ('GRID', "Grid", "Horizontal and vertical lines"),
         ],
-        default='HATCH',
+        default='SOLID',
     ) # type: ignore
     utility_highlight: bpy.props.EnumProperty(
         name="Highlight",
@@ -180,6 +186,7 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
         name="HUD Font",
         description="Font of the HUD text (compact fonts bundled with the add-on); sizes and line spacing in Theme",
         items=lambda self, context: _hud_font_items(),
+        default=_default_font(),
         update=lambda self, context: theme.sync_hud_style(),
     ) # type: ignore
 
@@ -208,7 +215,7 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
         name="Highlight Offset",
         description="How far highlighted faces (utilities, bevels) are lifted off the surface, "
                     "% of the object's size. Raise it if the highlight flickers (z-fighting)",
-        default=0.2, min=0.0, soft_max=2.0, precision=3, subtype='PERCENTAGE',
+        default=0.05, min=0.0, soft_max=2.0, precision=3, subtype='PERCENTAGE',
     ) # type: ignore
 
     hud_glyph_set: bpy.props.EnumProperty(
@@ -221,7 +228,7 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
     utility_fade: bpy.props.BoolProperty(
         name="Fade by Distance",
         description="Utility preview gets more transparent further from the surface of the object being edited",
-        default=True,
+        default=False,
     ) # type: ignore
     utility_fade_distance: bpy.props.FloatProperty(
         name="Fade Distance",

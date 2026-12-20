@@ -438,3 +438,15 @@ with support loops. Decisions:
   to it (the old behaviour, for thin slivers only).
 - Fix: "open edge" is now compared on the edges, then carried to points / faces (before, the
   face count was averaged first - worked for points by int rounding only).
+
+## 0.9.27 (2026-12-20): Manage Utilities over several hosts; bevel HUD in the new look
+- Manage Utilities with several objects selected: every one with utilities is a host (active
+  first, then by name; an object that is a utility of another selected host stays in its tree).
+  Hosts go one under the other with a wider gap (`gap` rows of screen_overlay); the wheel on the
+  top level runs past the last row into the next host, Alt+wheel walks every host's tree; header
+  = the current utility's host. A host left without utilities drops out, the modal goes on.
+  Esc gives the whole selection back.
+- Bevel modal HUD: the data stays in dnmt_draw.hud (shared copy), drawn by libs/hud/panel_hud in
+  the list-HUD look (big header, tags, shortcut grid, parameters with a value column).
+- HUD defaults: sizes 32 / 16 / 11, line spacing 1.1, white active row (HUD style 3, reset once),
+  JetBrains Mono, N-panel tab DNMT, solid fill, no distance fade, highlight offset 0.05 %.

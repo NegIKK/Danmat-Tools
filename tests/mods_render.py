@@ -213,6 +213,15 @@ def run():
     check(abs(bevel_data.find_mod(b, "dnmt_bevel_1").width - expected) < 1e-6, f"typed 2.5 -> {expected}")
     op.build_hud()
     check(any(r.typed == "2.5" for r in op.hud.rows), "HUD shows typed value")
+    from dnmtools.libs.hud import panel_hud, screen_overlay
+    header, desc, hints, lines, active = panel_hud.content(op.hud)
+    check(header == "Bevel 1" and lines[0] == ("Width", "2.5_") and active == 0,
+          f"HUD in the DNMTools look: header, typed width in the list ({header}, {lines}, {active})")
+    check(("H", "harden normals: on") in hints and ("LMB / Enter", "confirm") in hints and ("Move", "width") in hints,
+          f"HUD in the DNMTools look: keys in the shortcut grid ({hints})")
+    panel_hud.show(op.hud)
+    check(screen_overlay._state["header"] == "Bevel 1" and screen_overlay._state["lines"][0] == ("Width", "2.5_"),
+          "HUD in the DNMTools look: screen overlay filled")
     op.modal(ctx, event("ESC"))
     check(op.typed is None and bevel_view.state["modal"] == "dnmt_bevel_1", "Esc drops typing, modal goes on")
     result = op.modal(ctx, event("ESC"))

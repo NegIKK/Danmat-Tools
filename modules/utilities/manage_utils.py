@@ -3,6 +3,8 @@
 Rows are modifiers that reference objects, in stack order (``utility_tree``). The path from
 the root to the current level is open, other branches are folded; the wheel moves on the
 current level, Alt+wheel walks the whole tree depth first (opening the levels on its way).
+With several objects selected each one with utilities is a host: their trees go one under the
+other with a wider gap, the wheel on the top level runs on into the next host.
 """
 
 import time
@@ -40,10 +42,14 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
     def invoke(self, context, event):
         obj = context.active_object
         self._exclude_mirror = getattr(context.scene.danmat_tools_props, 'exclude_mirror', False)
-        self._root = obj
         self._initial_active = obj
+        self._initial_selection = list(getattr(context, "selected_objects", None) or [obj])
+        self._roots = self._pick_roots(obj, self._initial_selection)
+        self._root_index = 0
+        self._root = self._roots[0] if self._roots else obj
+        self._seen = set()              # utilities shown as rows (hidden again on Esc)
         self._path = []                 # rows opened above the current level (Alt+wheel)
-        self._levels = [[utility_tree.rows(obj, self._exclude_mirror), 0]]
+        self._levels = [[utility_tree.rows(self._root, self._exclude_mirror), 0]]
         self._rename = None             # {'text', 'cursor'} while renaming in the row
         self._confirm = None            # Shift+X plan waiting for confirmation
         self._edited = False            # any change -> finish with an undo step
@@ -90,6 +96,32 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         context.window_manager.modal_handler_add(self)
         return {'RUNNING_MODAL'}
 
+    def _pick_roots(self, active, selection):
+        """Hosts: the active object first, then the other selected ones by name; only those
+        with utilities, and not one that is itself a utility of another host."""
+        others = sorted((o for o in selection if o is not None and o is not active), key=lambda o: o.name)
+        roots = [o for o in [active, *others] if o is not None and utility_tree.rows(o, self._exclude_mirror)]
+        used = {row.obj for root in roots for row in utility_tree.rows(root, self._exclude_mirror)}
+        return [o for o in roots if o not in used] or roots[:1]
+
+    def _switch_root(self, context, index, row_index=0):
+        """Make host ``index`` current, on its top level; ``row_index`` -1 is its last row."""
+        self._root_index = index % len(self._roots)
+        self._root = self._roots[self._root_index]
+        self._path = []
+        self._levels = [[utility_tree.rows(self._root, self._exclude_mirror), 0]]
+        self._set_index(context, row_index)
+
+    def _step(self, context, step):
+        """Wheel: next / previous row of the level; on the top level past the last row of a
+        host comes the next host."""
+        rows = self._level[0]
+        target = self._active_index + step
+        if not self._path and len(self._roots) > 1 and not 0 <= target < len(rows):
+            self._switch_root(context, self._root_index + step, 0 if step > 0 else -1)
+        else:
+            self._set_index(context, target)
+
     # -- tree state ------------------------------------------------------------------
     @property
     def _host(self):
@@ -124,40 +156,48 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         out = []
         current = len(self._levels) - 1
 
+        def entry(row, depth, *, active, on_level, marker, editing=False):
+            flags = []
+            if utility_tree.is_proxy(row.obj):
+                flags.append("proxy")
+            if utility_tree.has_print_offset(row.obj):
+                flags.append("print")
+            if not row.mod.show_viewport:
+                flags.append("hidden")
+            if main_tools.keeps_visible(row.obj):
+                flags.append("keep")
+            if editing:
+                text, prefix = self._rename["text"], self._rename_prefix(row)
+            else:
+                text, prefix = row.obj.name, ""
+            return {
+                "depth": depth, "text": text, "prefix": prefix,
+                "icon": hud_assets.icon_name(row.mod), "dim": not row.mod.show_viewport,
+                "active": active, "current": on_level, "marker": marker, "flags": flags,
+                "cursor": self._rename["cursor"] if editing else None,
+            }
+
         def add(level, depth):
             rows, index = self._levels[level]
             for k, row in enumerate(rows):
                 expanded = level < len(self._path) and row == self._path[level]
                 editing = self._rename is not None and level == current and k == index
-                flags = []
-                if utility_tree.is_proxy(row.obj):
-                    flags.append("proxy")
-                if utility_tree.has_print_offset(row.obj):
-                    flags.append("print")
-                if not row.mod.show_viewport:
-                    flags.append("hidden")
-                if main_tools.keeps_visible(row.obj):
-                    flags.append("keep")
-                if editing:
-                    text, prefix = self._rename["text"], self._rename_prefix(row)
-                else:
-                    text, prefix = row.obj.name, ""
-                out.append({
-                    "depth": depth,
-                    "text": text,
-                    "prefix": prefix,
-                    "icon": hud_assets.icon_name(row.mod),
-                    "dim": not row.mod.show_viewport,
-                    "active": level == current and k == index,
-                    "current": level == current,
-                    "marker": "open" if expanded else ("children" if self._rows_of(row.obj, level + 1) else None),
-                    "flags": flags,
-                    "cursor": self._rename["cursor"] if editing else None,
-                })
+                out.append(entry(row, depth, active=level == current and k == index, on_level=level == current,
+                                 marker="open" if expanded else ("children" if self._rows_of(row.obj, level + 1) else None),
+                                 editing=editing))
                 if expanded:
                     add(level + 1, depth + 1)
 
-        add(0, 0)
+        for root in self._roots or [self._root]:
+            start = len(out)
+            if root is self._root:
+                add(0, 0)
+            else:           # another host: its top level, folded
+                for row in utility_tree.rows(root, self._exclude_mirror):
+                    sub = utility_tree.rows(row.obj, self._exclude_mirror, {root})
+                    out.append(entry(row, 0, active=False, on_level=False, marker="children" if sub else None))
+            if start and len(out) > start:
+                out[start]["gap"] = True
         screen_overlay.set_rows(out)
         self._update_description()
 
@@ -295,6 +335,7 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
             self._refresh()
             return
         self._level[1] = index % len(rows)
+        self._seen.update(row.obj for row in rows)
         self.active_row = rows[self._level[1]]
         self.active_obj = self.active_row.obj
         try:
@@ -388,7 +429,7 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         elif event.type in {'WHEELUPMOUSE', 'WHEELDOWNMOUSE'} and event.alt and not event.ctrl:
             self._walk(context, -1 if event.type == 'WHEELUPMOUSE' else 1)
         elif event.type in {'WHEELUPMOUSE', 'WHEELDOWNMOUSE'} and not (event.ctrl or event.alt):
-            self._set_index(context, self._active_index + (-1 if event.type == 'WHEELUPMOUSE' else 1))
+            self._step(context, -1 if event.type == 'WHEELUPMOUSE' else 1)
         elif event.type == 'X' and not (event.ctrl or event.alt):
             if event.shift:
                 self._confirm = utility_tree.plan_delete(self.active_row)
@@ -427,9 +468,11 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
             self.finish(context)
             return {'FINISHED'}
         elif event.type in {'ESC', 'RIGHTMOUSE'}:
-            for level in self._levels:
-                for row in level[0]:
-                    main_tools.hide_utility(row.obj)
+            for obj in self._seen:
+                try:
+                    main_tools.hide_utility(obj)
+                except ReferenceError:      # deleted while the modal ran
+                    pass
             self.finish(context, cancelled=True)
             # changes stay: keep them in one undo step
             return {'FINISHED'} if self._edited else {'CANCELLED'}
@@ -442,20 +485,24 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         return {'PASS_THROUGH'}
 
     def _all_paths(self):
-        """Every row of the whole tree as its path from the root, depth first."""
+        """Every row of every host's tree as (host index, path from the host), depth first."""
         out = []
 
-        def visit(host, path):
-            skip = {self._root, *(r.obj for r in path)}
+        def visit(index, root, host, path):
+            skip = {root, *(r.obj for r in path)}
             for row in utility_tree.rows(host, self._exclude_mirror, skip):
-                out.append(path + [row])
-                visit(row.obj, path + [row])
+                out.append((index, path + [row]))
+                visit(index, root, row.obj, path + [row])
 
-        visit(self._root, [])
+        for index, root in enumerate(self._roots or [self._root]):
+            visit(index, root, root, [])
         return out
 
-    def _open_path(self, context, path):
+    def _open_path(self, context, path, root_index=None):
         """Open every level down to the last row of ``path`` and make it active."""
+        if root_index is not None and self._roots:
+            self._root_index = root_index
+            self._root = self._roots[root_index]
         self._path = list(path[:-1])
         self._levels = []
         host = self._root
@@ -470,9 +517,10 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         paths = self._all_paths()
         if not paths:
             return
-        current = self._path + [self.active_row]
+        current = (self._root_index, self._path + [self.active_row])
         index = paths.index(current) if current in paths else -1
-        self._open_path(context, paths[(index + step) % len(paths)])
+        root_index, path = paths[(index + step) % len(paths)]
+        self._open_path(context, path, root_index)
 
     def _level_down(self, context):
         depth = len(self._path) + 1
@@ -519,6 +567,11 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
             self._levels.pop()
             self._reload_level()
         self.active_row = None
+        if not self._level[0] and len(self._roots) > 1:
+            # this host has no utilities left: on to the next one
+            self._roots.pop(self._root_index)
+            self._switch_root(context, min(self._root_index, len(self._roots) - 1))
+            return
         self._set_index(context, self._active_index)
 
     def _modal_confirm(self, context, event):
@@ -612,6 +665,11 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
 
         if cancelled and self._initial_active:
             bpy.ops.object.select_all(action='DESELECT')
+            for obj in self._initial_selection:
+                try:
+                    obj.select_set(True)
+                except (ReferenceError, RuntimeError):
+                    pass
             self._initial_active.select_set(True)
             context.view_layer.objects.active = self._initial_active
 

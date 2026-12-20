@@ -607,7 +607,8 @@ mod = addon_utils.enable("dnmtools", default_set=True)
 prefs = preferences.get_prefs()
 check(mod is not None and prefs is not None, "addon: enabled with preferences")
 if prefs is not None:
-    check(prefs.utility_preview_mode == "SILHOUETTE" and prefs.utility_fade, "addon: defaults (silhouette, distance fade)")
+    check(prefs.utility_preview_mode == "SILHOUETTE" and not prefs.utility_fade and prefs.hud_font == "JETBRAINS_MONO"
+          and prefs.panel_category == "DNMT" and prefs.utility_fill_pattern == "SOLID", "addon: defaults (silhouette, no fade, JetBrains Mono, DNMT tab, solid fill)")
     prefs.theme_preview_wire = (0.0, 1.0, 1.0, 1.0)
     check(tuple(draw_style.COLOR_PREVIEW_WIRE) == (0.0, 1.0, 1.0, 1.0), "addon: theme change applies immediately")
     bpy.ops.dnmtools.reset_theme()

@@ -52,6 +52,11 @@ _DEFAULTS = {
     "theme_axis_y": style._AXIS_FALLBACK["Y"],
     "theme_axis_z": style._AXIS_FALLBACK["Z"],
     "theme_frame_text": (1.0, 1.0, 1.0, 0.8),
+    # DNMTools' own look of the utility preview (dnmt_draw.style keeps the DNMT Dimensions values)
+    "theme_preview_wire": (1.0, 1.0, 1.0, 1.0),
+    "theme_preview_face": (1.0, 0.958, 0.888, 0.125),
+    "theme_preview_occluded": 0.05,
+    "theme_preview_width": 2.0,
 }
 for _name, _section, _label, _target, _attr in ENTRIES:
     if _target is not None and _name not in _DEFAULTS:
@@ -85,7 +90,7 @@ def annotations():
     return result
 
 
-HUD_STYLE_VERSION = 2        # 2: minimal HUD (big header, gradient background, no outline)
+HUD_STYLE_VERSION = 3        # 2: minimal HUD (gradient, no outline); 3: its sizes 32 / 16 / 11, white active row
 
 
 def migrate(prefs):

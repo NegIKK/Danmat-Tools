@@ -4,7 +4,7 @@ import bpy
 
 from . import bevel_data, bevel_modal, bevel_ops, bevel_view, print_offset, pure
 
-CATEGORY = "Tool"
+CATEGORY = "DNMT"
 
 
 def category():

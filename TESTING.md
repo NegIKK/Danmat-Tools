@@ -156,3 +156,12 @@ Tests: `tests/nodes_smoke.py`.
 - [ ] Support Boolean: a cube cutter over the edge of the host -> two loops on both host faces and two on the cut walls; Width / Loops change them; Union, Intersect; Host Loops / Cutter Loops off.
 - [ ] Old file with an Attach of 8 slots: Update DNMT Nodes -> 5 slots + a second Attach with the rest.
 - [ ] Insert with fewer sections than the surface under it: the surface outside keeps its grid, the insert's edge faces are N-gons; Snap Distance > 0 welds the near cut points (fewer slivers).
+
+## Manage Utilities: several hosts, bevel HUD (0.9.27)
+- [ ] Select 2-3 objects with utilities, run Manage Utils: their lists one under the other, the
+      gap between hosts is clear; the header names the current host.
+- [ ] Wheel down off the last utility of a host goes into the next host; up comes back.
+- [ ] Alt+Wheel goes into nested utilities of every host; the header shows the chain.
+- [ ] Esc: the selection is as before the modal; LMB selects the utility.
+- [ ] Bevel modal: HUD in the same look as Manage Utils (header, keys grid, Width / Segments /
+      Profile list); typed digits show in the list; nothing cut off at the viewport edge.

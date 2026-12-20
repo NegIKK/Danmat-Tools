@@ -7,19 +7,22 @@ from ..modules.naming import operators as naming_ops
 from ..modules.utilities import operators as utility_ops
 from . import pie, sections
 
+DEFAULT_CATEGORY = "DNMT"
+
+
 def get_panel_category():
     try:
         prefs = bpy.context.preferences.addons[ADDON_ID].preferences
-        return prefs.panel_category.strip() or "Tool"
+        return prefs.panel_category.strip() or DEFAULT_CATEGORY
     except Exception:
-        return "Tool"
+        return DEFAULT_CATEGORY
 
 
 
 class VIEW3D_PT_DanmatPanel:
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
-    bl_category = 'Tool'
+    bl_category = 'DNMT'
     # bl_options = {"DEFAULT_CLOSED"}
     
     @classmethod
@@ -222,7 +225,7 @@ def apply_category(category=None):
     bl_category is read only at registration, so the panels are re-registered
     (children first out, parents first in).
     """
-    category = (category or get_panel_category()).strip() or "Tool"
+    category = (category or get_panel_category()).strip() or DEFAULT_CATEGORY
     panels = _panels()
     for cls in reversed(panels):
         if getattr(cls, "is_registered", False):

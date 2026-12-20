@@ -81,9 +81,11 @@ def key(kind, shift=False, text=""):
                                  alt=False, ctrl=False, shift=shift, unicode=text)
 
 
-def start(host):
+def start(host, selected=None):
     op = fake_operator(manage_utils.VIEW3D_OT_OverlayManageUtils)
     ctx = context(host)
+    if selected is not None:
+        ctx.selected_objects = selected
     r = op.invoke(ctx, key("MOUSEMOVE"))
     return op, ctx, r
 
@@ -112,7 +114,7 @@ check("proxy" in rows[1]["flags"], "tree: proxy flagged")
 keys = [k for k, _v in op.hints()]
 check("T" in keys and "D" not in keys and screen_overlay._state["hints"], f"hints: grid of shortcuts for a boolean row ({keys})")
 from dnmtools.libs.hud import hud_assets  # noqa: E402
-fonts = [k for k, _l, _d in hud_assets.text_font_items()]
+fonts = [item[0] for item in hud_assets.text_font_items()]
 check(len(fonts) == 6 and hud_assets.text_font_id('INTER_TIGHT') not in (0, -1) and hud_assets.text_font_id('DEFAULT') == 0,
       f"fonts: bundled HUD fonts load ({fonts})")
 op.modal(ctx, key("TAB"))
@@ -339,6 +341,50 @@ op.modal(ctx, key("H"))
 check(op._pattern == pat0 and op._highlight == h0 and not {"F", "H"} & {k for k, _v in op.hints()}, "F / H: prefs only, not in the modal")
 op.finish(ctx)
 
+# --- several hosts: trees one under the other, the wheel runs on into the next host ---------------
+reset()
+a = cube("A", (0, 0, 0))
+b = cube("B", (5, 0, 0))
+plain = cube("Plain", (10, 0, 0))
+a1, a2, b1 = cube("A1", (0.9, 0, 0), 0.5), cube("A2", (-0.9, 0, 0), 0.5), cube("B1", (5.9, 0, 0), 0.5)
+b1n = cube("B1n", (6.1, 0, 0), 0.2)
+bools.bool_objects([a], [a1], 'DIFFERENCE')
+bools.bool_objects([a], [a2], 'DIFFERENCE')
+bools.bool_objects([b1], [b1n], 'DIFFERENCE')
+bools.bool_objects([b], [b1], 'DIFFERENCE')
+op, ctx, r = start(b, [a, b, plain, b1])
+check([o.name for o in op._roots] == ["B", "A"], f"hosts: active first, without plain objects and own utilities ({[o.name for o in op._roots]})")
+rows = screen_overlay._state["rows"]
+check([(x["text"], x["current"], bool(x.get("gap"))) for x in rows] == [("D_B1", True, False), ("D_A1", False, True), ("D_A2", False, False)],
+      f"hosts: trees one under the other, a gap before the next host ({[(x['text'], x.get('gap')) for x in rows]})")
+check(screen_overlay._state["header"] == "B", "hosts: header is the current host")
+lh = screen_overlay.line_height(20)
+check(screen_overlay.row_offsets(rows, lh)[1] > lh * 1.5, "hosts: wider gap between hosts")
+op.modal(ctx, key("WHEELDOWNMOUSE"))
+check(op._root is a and op.active_obj.name == "D_A1" and screen_overlay._state["header"] == "A",
+      f"hosts: wheel past the last row goes into the next host ({op._root.name}, {op.active_obj.name})")
+check([x["text"] for x in screen_overlay._state["rows"]] == ["D_B1", "D_A1", "D_A2"], "hosts: order of the hosts kept")
+op.modal(ctx, key("WHEELUPMOUSE"))
+check(op._root is b and op.active_obj.name == "D_B1", "hosts: wheel up goes back onto the last row of the previous host")
+op.modal(ctx, key("WHEELUPMOUSE"))
+check(op._root is a and op.active_obj.name == "D_A2", "hosts: wheel up from the first host wraps to the last row of the last one")
+seen = []
+for _i in range(4):
+    op._walk(ctx, 1)
+    seen.append((op._root.name, op.active_obj.name))
+check(seen == [("B", "D_B1"), ("B", "D_B1n"), ("A", "D_A1"), ("A", "D_A2")], f"hosts: alt+wheel walks every level of every host ({seen})")
+op._walk(ctx, -1)
+op._walk(ctx, -1)
+check(op.active_obj.name == "D_B1n" and screen_overlay._state["header"] == "B › D_B1", "hosts: header names the host of the current utility")
+op.modal(ctx, key("ESC"))
+check({o.name for o in bpy.data.objects if o.select_get()} == {"A", "B", "Plain"} and bpy.context.view_layer.objects.active is b,
+      f"hosts: Esc gives the selection back, utilities hidden again ({sorted(o.name for o in bpy.data.objects if o.select_get())}, {bpy.context.view_layer.objects.active.name})")
+op, ctx, r = start(b, [a, b])
+op.modal(ctx, key("X"))
+check(op._root is a and [o.name for o in op._roots] == ["A"] and op._view_handler is not None,
+      "hosts: last utility of a host removed -> on to the next host, the modal goes on")
+op.finish(ctx)
+
 # --- GPU: hatch / field on an offscreen ---------------------------------------------------------
 import gpu  # noqa: E402
 OUT = pathlib.Path(os.environ.get("DNMT_TEST_OUT", tempfile.mkdtemp()))
@@ -415,6 +461,44 @@ if gpu_ok:
         except Exception as exc:
             lit[mode] = repr(exc)
     check(all(isinstance(v, float) and v > 0.2 for v in lit.values()), f"gpu: lattice preview draws ({lit})")
+
+if gpu_ok:
+    # the list HUD with a host gap and the bevel HUD (lines with values) draw without errors
+    from dnmtools.libs.dnmt_draw import hud as dhud  # noqa: E402
+    from dnmtools.libs.hud import panel_hud  # noqa: E402
+    lit = {}
+    for name in ("rows", "bevel"):
+        screen_overlay.clear()
+        screen_overlay.show()
+        if name == "rows":
+            screen_overlay.set_position(20, 200)
+            screen_overlay.set_header("Host")
+            screen_overlay.set_rows([{"depth": 0, "text": "D_A", "active": True}, {"depth": 1, "text": "D_B"},
+                                     {"depth": 0, "text": "D_C", "gap": True, "current": False}])
+        else:
+            h = dhud.Hud("Bevel 1")
+            h.anchor = (20, 200)
+            h.param("Width", "2 mm", key="Move", active=True)
+            h.param("Segments", "3", key="Alt")
+            h.toggle("Harden normals", True, key="H")
+            h.footer = "LMB confirm  \u00b7  Esc cancel"
+            panel_hud.show(h)
+        off = gpu.types.GPUOffScreen(320, 320)
+        try:
+            with off.bind():
+                fb = gpu.state.active_framebuffer_get()
+                fb.clear(color=(0, 0, 0, 1))
+                with gpu.matrix.push_pop(), gpu.matrix.push_pop_projection():
+                    gpu.matrix.load_identity()
+                    gpu.matrix.load_projection_matrix(Matrix(((2 / 320, 0, 0, -1), (0, 2 / 320, 0, -1), (0, 0, 1, 0), (0, 0, 0, 1))))
+                    screen_overlay.draw()
+                buf = fb.read_color(0, 0, 320, 320, 4, 0, 'FLOAT')
+            lit[name] = float(np.array(buf.to_list(), np.float32)[..., 0].max())
+        except Exception as exc:
+            lit[name] = repr(exc)
+        off.free()
+    screen_overlay.clear()
+    check(all(isinstance(v, float) and v > 0.3 for v in lit.values()), f"gpu: list HUD with host gap and bevel HUD draw ({lit})")
 
 addon.unregister()
 check(True, "unregister")

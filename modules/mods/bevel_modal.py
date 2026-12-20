@@ -6,7 +6,8 @@ Invoke (Edit Mode, edges selected on any number of objects):
 - edges of several bevels     -> a menu: pick one of them or a new one.
 In Object Mode (or from a viewport dot / the panel) it edits an existing bevel.
 
-The modal (idea and keys from the ND add-on, HUD from dnmt_draw.hud):
+The modal (idea and keys from the ND add-on, HUD data in dnmt_draw.hud, drawn in the
+DNMTools HUD look by libs.hud.panel_hud):
 mouse = width, Alt = segments (also the wheel), Ctrl = profile, Shift = fine,
 digits type the active value, W width type, H / C / S toggles, X deletes the
 bevel, LMB / Enter confirm, RMB / Esc revert everything this run did.
@@ -17,6 +18,7 @@ import bpy
 from . import bevel_data, bevel_view, pure
 from ...libs.dnmt_draw import hud as dhud
 from ...libs.dnmt_draw import view
+from ...libs.hud import panel_hud, screen_overlay
 
 WIDTH_TYPES = ["OFFSET", "WIDTH", "DEPTH", "PERCENT", "ABSOLUTE"]
 SEGMENT_PIXELS = 14.0          # mouse travel per segment with Alt held
@@ -81,7 +83,7 @@ def _draw_hud():
         return
     try:
         op.build_hud()
-        op.hud.draw(bpy.context)
+        panel_hud.draw(op.hud)
     except Exception:
         pass
 
@@ -436,6 +438,7 @@ class DNMTMODS_OT_bevel(bpy.types.Operator):
             if _hud_handler["handle"] is not None:
                 bpy.types.SpaceView3D.draw_handler_remove(_hud_handler["handle"], "WINDOW")
                 _hud_handler["handle"] = None
+            screen_overlay.clear()
         view.tag_redraw()
 
     def _finish(self, context):
@@ -512,12 +515,12 @@ class DNMTMODS_OT_bevel(bpy.types.Operator):
         param = self.active_param()
         typed = self.typed[1] if self.typed is not None else None
         if self._percent():
-            hud.param("Width", f"{self.params['width']:.1f} %", key="move", active=param == "width",
+            hud.param("Width", f"{self.params['width']:.1f} %", key="Move", active=param == "width",
                       typed=typed if param == "width" else None)
         else:
             value = pure.format_length(self.params["width"], unit.system, unit.length_unit, unit.scale_length, 3)
-            hud.param("Width", value, key="move", active=param == "width", typed=typed if param == "width" else None)
-        hud.param("Segments", str(self.params["segments"]), key="Alt / wheel", active=param == "segments",
+            hud.param("Width", value, key="Move", active=param == "width", typed=typed if param == "width" else None)
+        hud.param("Segments", str(self.params["segments"]), key="Alt / Wheel", active=param == "segments",
                   typed=typed if param == "segments" else None)
         hud.param("Profile", f"{self.params['profile']:.2f}", key="Ctrl", active=param == "profile",
                   typed=typed if param == "profile" else None)
@@ -529,7 +532,7 @@ class DNMTMODS_OT_bevel(bpy.types.Operator):
         hud.separator()
         hud.action("Make unique", key="U")
         hud.action("Remove from edges" if bpy.context.mode == "EDIT_MESH" else "Remove from object", key="X")
-        hud.footer = "LMB / Enter confirm  ·  RMB / Esc cancel  ·  Shift fine  ·  digits type"
+        hud.footer = "LMB / Enter confirm  ·  RMB / Esc cancel  ·  Shift fine  ·  0-9 type"
 
 
 CLASSES = (DNMTMODS_OT_bevel,)
