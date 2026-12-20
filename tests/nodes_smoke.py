@@ -672,16 +672,30 @@ points, open_edges, over = shape(host)
 check(open_edges == 0 and over == 0, f"insert: closed, welded result ({open_edges} open, {over} non-manifold edges)")
 raised = [p for p in points if p.z > 1.0001]
 check(len(raised) == 9 and all(abs(p.z - 1.15) < 1e-4 for p in raised), "insert: edge + 1 ring on the surface, bump kept")
-put(mod, Loops=0, Blend_Loops=2, Inner_Part="As Modeled")
+put(mod, Loops=0, Blend_Loops=2, Inner_Part="As Modeled", Height_Offset=0.05)
 points, open_edges, _over = shape(host)
 heights = sorted({round(p.z, 3) for p in points if p.z > 0.5})
 check(open_edges == 0 and heights == [1.0, 1.017, 1.033, 1.2], f"insert: blend rings As Modeled, the rest as it is ({heights})")
-put(mod, Loops=1, Blend_Loops=0, Inner_Part="Follow Surface")
+put(mod, Loops=1, Blend_Loops=0, Inner_Part="Follow Surface", Height_Offset=0.0)
 far = grid("Far", 4, 0.5, (6, 0, 1))
 check(add('INSERT', [host, far], host) == {'FINISHED'} and len(host.modifiers) == 1
       and nodes.input_value(mod, "Object 2") is far, "insert: a second patch goes to the free slot")
 points, open_edges, _over = shape(host)
 check(open_edges == 0 and max(p.x for p in points) < 1.0001, "insert: a patch missing the surface is skipped")
+
+reset()
+host = cube("Low", size=2.0)                            # 8 points: smooth normals point away from the pivot
+patch = grid("Patch", 8, 0.6, (0.55, 0.5, 1.3), bump=0.1)
+add('INSERT', [host, patch], host)
+mod = host.modifiers[0]
+bump_xy = sorted((round(v.co.x + 0.55, 4), round(v.co.y + 0.5, 4)) for v in patch.data.vertices if v.co.z > 0.05)
+for inner, top in (("Follow Surface", 1.1), ("As Modeled", 1.1)):
+    put(mod, Inner_Part=inner)
+    points, open_edges, _over = shape(host)
+    raised = [p for p in points if p.z > 1.0001]
+    xy = sorted((round(p.x, 4), round(p.y, 4)) for p in raised)
+    check(open_edges == 0 and xy == bump_xy and all(abs(p.z - top) < 1e-4 for p in raised),
+          f"insert: {inner} straight along the insert axis on a low-poly host, edge on the surface")
 
 reset()
 bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=1.0, depth=3.0)

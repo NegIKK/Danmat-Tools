@@ -1434,7 +1434,9 @@ def build_surface_insert(name):
     direction = t.socket("Direction", 'Menu', proj, description="Insert Axis: along the insert object's local -Z. "
                          "Insert Normal: every point along its own normal (strongly curved surfaces)")
     inner = t.socket("Inner Part", 'Menu', proj, description="Follow Surface: the rest of the insert keeps its height "
-                     "above the surface (bends with a cylinder). As Modeled: it stays as it is")
+                     "above the plane of its edge, from the surface under every point (bends with a cylinder). "
+                     "As Modeled: exactly the insert's shape, only moved along its axis so that its edge sits on the "
+                     "surface (no need to sink the object into it); never turned")
     t.socket("Height Offset", 'Float', proj, default_value=0.0, subtype='DISTANCE',
              description="Lifts the part of the insert that is not on the surface")
     t.socket("Ray Length", 'Float', proj, default_value=1.0, min_value=0.0, subtype='DISTANCE',
@@ -1486,12 +1488,10 @@ def build_surface_insert(name):
     d = c.attr(TEMP + "d", 'FLOAT_VECTOR')
     up = c.v('SCALE', d, label="Up")
     up.node.inputs['Scale'].default_value = -1.0
-    host_normal = c.on('POINT', 'FLOAT_VECTOR', c.n('GeometryNodeInputNormal').outputs[0], "Smooth normal of the surface")
     rays = []
     for label, way in (("Down", d), ("Up", up)):
-        rays.append(c.n('GeometryNodeRaycast', label, [('Target Geometry', host.outputs["Geometry"]), ('Attribute', host_normal),
-                                                       ('Source Position', pos), ('Ray Direction', way),
-                                                       ('Ray Length', host.outputs["Ray Length"])], data_type='FLOAT_VECTOR'))
+        rays.append(c.n('GeometryNodeRaycast', label, [('Target Geometry', host.outputs["Geometry"]), ('Source Position', pos),
+                                                       ('Ray Direction', way), ('Ray Length', host.outputs["Ray Length"])]))
     fwd, back = rays
     use_back = c.logic('AND', back.outputs['Is Hit'], c.logic(
         'OR', c.logic('NOT', fwd.outputs['Is Hit']), c.compare('LESS_THAN', back.outputs['Hit Distance'], fwd.outputs['Hit Distance'])),
@@ -1500,10 +1500,7 @@ def build_surface_insert(name):
     near = c.n('GeometryNodeProximity', "Nearest (no hit)", [('Geometry', host.outputs["Geometry"])], target_element='FACES')
     spot = c.switch(VECTOR, use_back, fwd.outputs['Hit Position'], back.outputs['Hit Position'])
     spot = c.switch(VECTOR, hit, near.outputs['Position'], spot, "On the surface")
-    surf_n = c.switch(VECTOR, use_back, fwd.outputs['Attribute'], back.outputs['Attribute'])
-    surf_n = c.v('NORMALIZE', c.switch(VECTOR, hit, up, surf_n), label="Surface normal")
     geometry = c.store(geometry, TEMP + "s", spot, 'FLOAT_VECTOR')
-    geometry = c.store(geometry, TEMP + "n", surf_n, 'FLOAT_VECTOR')
     geometry = c.store(geometry, TEMP + "hit", hit, 'BOOLEAN')
 
     t.step("Skip islands whose rings miss the surface or that have no open edge")
@@ -1524,11 +1521,13 @@ def build_surface_insert(name):
                                                                  ('Selection', c.attr(TEMP + "bad", 'BOOLEAN'))], domain='POINT')
     good = c.switch(GEOMETRY, warn.outputs[0], good.outputs[0], good.outputs[0], "(shows the warning)")
 
-    t.step("Insert: rings on the surface, the rest Follow Surface (height above the edge kept) or As Modeled")
+    t.step("Insert: rings on the surface; the rest along the projection axis (never turned): Follow Surface - its "
+           "height above the plane of the edge, from the surface under it; As Modeled - the whole island moved so "
+           "that its edge sits on the surface on average")
     given = t.inputs(5000, -400, "Height Offset")
     c = Flow(t, 5250, 0, rows=5, dx=230)
     pos = c.n('GeometryNodeInputPosition').outputs[0]
-    spot, surf_n, d = c.attr(TEMP + "s", 'FLOAT_VECTOR'), c.attr(TEMP + "n", 'FLOAT_VECTOR'), c.attr(TEMP + "d", 'FLOAT_VECTOR')
+    spot, d = c.attr(TEMP + "s", 'FLOAT_VECTOR'), c.attr(TEMP + "d", 'FLOAT_VECTOR')
     island = c.n('GeometryNodeInputMeshIsland').outputs['Island Index']
     up = c.v('SCALE', d, label="Up")
     up.node.inputs['Scale'].default_value = -1.0
@@ -1541,11 +1540,14 @@ def build_surface_insert(name):
     t.link(c.f('DIVIDE', 1.0, edge_mean), centre.node.inputs['Scale'])
     height = c.v('DOT_PRODUCT', c.v('SUBTRACT', pos, centre), up, "Height above the plane of the edge")
     lift = c.f('ADD', height, given.outputs["Height Offset"])
-    along = c.v('SCALE', surf_n, label="Along the surface normal")
+    along = c.v('SCALE', up, label="Along the axis")
     t.link(lift, along.node.inputs['Scale'])
     follow = c.v('ADD', spot, along, "Follow Surface")
-    raise_ = c.v('SCALE', up, label="Offset")
-    t.link(given.outputs["Height Offset"], raise_.node.inputs['Scale'])
+    edge_height = c.f('MULTIPLY', c.v('DOT_PRODUCT', c.v('SUBTRACT', pos, spot), up, "Above the surface"), edge)
+    sink = c.f('DIVIDE', c.by_island('GeometryNodeFieldAverage', edge_height, island, out='Mean'), edge_mean,
+               label="Mean height of the edge above the surface")
+    raise_ = c.v('SCALE', up, label="Moved along the axis")
+    t.link(c.f('SUBTRACT', given.outputs["Height Offset"], sink), raise_.node.inputs['Scale'])
     modeled = c.v('ADD', pos, raise_, "As Modeled")
     inner_pos = c.pick(VECTOR, inner_i, (follow, modeled), "Inner Part")
     toward = c.v('SCALE', c.v('SUBTRACT', spot, inner_pos), label="Rings on the surface (x weight)")
@@ -1553,12 +1555,12 @@ def build_surface_insert(name):
     insert = c.n('GeometryNodeSetPosition', "", [('Geometry', good), ('Position', c.v('ADD', inner_pos, toward))]).outputs[0]
     insert = c.store(insert, TEMP + "seam", c.attr(TEMP + "edge", 'BOOLEAN'), 'BOOLEAN')
 
-    t.step("Cutter: the insert laid on the surface, thickened by Cut Depth both ways along the surface normal")
+    t.step("Cutter: the insert laid on the surface, thickened by Cut Depth both ways along the projection axis")
     given = t.inputs(5000, -1400, "Cut Depth")
     c = Flow(t, 5250, -1200, rows=4, dx=230)
-    spot, surf_n = c.attr(TEMP + "s", 'FLOAT_VECTOR'), c.attr(TEMP + "n", 'FLOAT_VECTOR')
-    depth = given.outputs["Cut Depth"]
-    thick = c.v('SCALE', surf_n, label="Normal x Depth")
+    spot = c.attr(TEMP + "s", 'FLOAT_VECTOR')
+    depth = c.f('MULTIPLY', given.outputs["Cut Depth"], -1.0)
+    thick = c.v('SCALE', c.attr(TEMP + "d", 'FLOAT_VECTOR'), label="Up x Depth")
     t.link(depth, thick.node.inputs['Scale'])
     below = c.v('SUBTRACT', spot, thick, "Below")
     above = c.v('ADD', spot, thick, "Above")

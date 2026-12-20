@@ -418,3 +418,11 @@ with support loops. Decisions:
   internal: DNMT Insert Objects, DNMT Index Boolean, DNMT Even Offset, DNMT Imprint.
 - Operator: DNMT Nodes > Surface Insert / Support Boolean (selected -> active), utilities like
   Attach (wire, parented; New Modifier / Make Utilities in F9); solver from prefs.
+
+## 0.9.25 (2026-12-20): Surface Insert straight along the insert axis
+- The inner part was laid along the surface's smooth normal: on a low-poly host those fan out
+  from the pivot -> the insert was skewed. Now everything (inner part and cutter) goes along the
+  projection axis (local -Z, or the point's own normal in Insert Normal); surface normals are
+  not read at all.
+- As Modeled: the shape inside the loops is the insert's own, the island is only moved along
+  the axis by the mean height of its edge above the surface (no need to sink the object).
