@@ -523,6 +523,33 @@ check(nodes.instance_to_original(user) is None, "to original: nothing left to do
 proxy = bools.make_proxy(src)
 check(nodes.instance_to_original(proxy) is not None and len(proxy.data.vertices) == 8, "to original: a proxy too")
 
+# text / curve original: used to leave a single point
+bpy.ops.object.text_add(location=(0, -6, 0))
+text = bpy.context.active_object
+text.data.extrude = 0.1
+text.modifiers.new("Bevel", 'BEVEL').width = 0.01
+inst = nodes.make_instance(text)
+bpy.context.view_layer.update()
+
+
+def evaluated_size(obj):
+    bpy.context.view_layer.update()
+    mesh = obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+    return len(mesh.vertices), [round(max(v.co[i] for v in mesh.vertices), 4) for i in range(3)]
+
+
+shown = evaluated_size(inst)
+bpy.ops.object.select_all(action='DESELECT')
+inst.select_set(True)
+bpy.context.view_layer.objects.active = inst
+check(bpy.ops.object.dnmt_instance_to_original() == {'FINISHED'} and not inst.modifiers, "make real: button, text original")
+check(shown[0] > 8 and evaluated_size(inst) == shown and text.type == 'FONT', f"make real: text keeps its shape ({shown})")
+check(not bpy.ops.object.dnmt_instance_to_original.poll(), "make real: button off without an instance")
+bpy.ops.object.empty_add()
+empty = bpy.context.active_object
+inst = nodes.make_instance(empty)
+check(nodes.instance_to_original(inst) is None and len(inst.modifiers) == 1, "make real: no geometry in the original, nothing changed")
+
 # --- distribute ---------------------------------------------------------------------------------
 
 

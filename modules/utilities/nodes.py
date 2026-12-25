@@ -16,7 +16,7 @@ The active object is the one everything is about, the operator works by what is 
   (support loops for Subdivision, nothing done to normals), slots like Attach;
 - Support Boolean (experimental): the selected closed meshes cut the active one with support loops
   on both sides of the seam.
-"Instance to Original" turns an instance back into a real copy: the original's mesh, modifiers and
+"Make Instance Real" turns an instance back into a real copy: the original's mesh, modifiers and
 their utilities.
 """
 
@@ -561,15 +561,36 @@ def _copy_modifiers(source, target, index):
         target.modifiers.move(target.modifiers.find(name), index + k)
 
 
+def _bake_instance(obj, mod, source):
+    """The final geometry of a text / curve original becomes the mesh of ``obj``."""
+    if obj.type != 'MESH':
+        return False
+    try:
+        mesh = bpy.data.meshes.new_from_object(source.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    except RuntimeError:                                        # an empty, a light: no geometry
+        return False
+    mesh.name = obj.name
+    old = obj.data
+    obj.data = mesh
+    obj.modifiers.remove(mod)
+    if old.users == 0:
+        bpy.data.meshes.remove(old)
+    return True
+
+
 def instance_to_original(obj, linked=False):
     """The instance becomes a copy of the original: its mesh, its modifiers in the place of the
     Instance modifier, and copies of the utilities parented under the original (they keep their
-    place relative to this object). Returns the copied utilities, None without an instance."""
+    place relative to this object). A text / curve original has no mesh to copy: its final geometry
+    becomes the mesh. Returns the copied utilities, None without an instance (or when this object
+    cannot hold the original's geometry: nothing is changed)."""
     from . import bools
 
     mod, source = instance_source(obj)
     if mod is None:
         return None
+    if source.type != obj.type:
+        return [] if _bake_instance(obj, mod, source) else None
     index = obj.modifiers.find(mod.name)
     obj.modifiers.remove(mod)
     old = obj.data
@@ -611,9 +632,9 @@ def instance_to_original(obj, linked=False):
 
 class OBJECT_OT_dnmt_instance_to_original(bpy.types.Operator):
     bl_idname = "object.dnmt_instance_to_original"
-    bl_label = "Instance to Original"
-    bl_description = ("Selected instances (DNMT Instance, boolean proxies) become copies of the original: its mesh, "
-                      "its modifiers, copies of its utilities - editable, not a baked result")
+    bl_label = "Make Instance Real"
+    bl_description = ("Selected instances (boolean proxies too) become independent objects: their own mesh, modifiers "
+                      "and utilities copied from the original, still editable (text / curve original: a plain mesh)")
     bl_options = {'REGISTER', 'UNDO'}
 
     linked: bpy.props.BoolProperty(
@@ -630,8 +651,12 @@ class OBJECT_OT_dnmt_instance_to_original(bpy.types.Operator):
             if made is not None:
                 done += 1
                 copies += len(made)
-        self.report({'INFO'}, f"{done} instance(s) back to the original" + (f", {copies} utilities copied" if copies else ""))
-        return {'FINISHED'} if done else {'CANCELLED'}
+        if not done:
+            self.report({'WARNING'}, "This object cannot hold the original's geometry")
+            return {'CANCELLED'}
+        self.report({'INFO'}, f"{done} instance(s) made real" + (f", {copies} utilities copied" if copies else ""))
+        return {'FINISHED'}
+
 
 class OBJECT_MT_dnmt_nodes(bpy.types.Menu):
     bl_idname = "OBJECT_MT_dnmt_nodes"

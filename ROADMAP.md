@@ -476,3 +476,8 @@ with support loops. Decisions:
 - The work is kept in the shared `dnmt_draw/patterns.py` (its shader also does the Field fade) with its
   GPU test. To bring them back: pass `pattern=` ("HATCH", "CROSS", "DOTS", "GRID") to `MeshPreview.draw`;
   the setting and its use in the modal are in the 0.9.29 commit (8ba9d1b).
+
+## 0.9.31 (2026-12-25): Make Instance Real
+- "Instance to Original" renamed (same operator id) and moved right under Radial / Distribute / Instance.
+- Fixed: with a text / curve original it left a single point; now the final geometry becomes the mesh.
+  An original without geometry (empty) changes nothing and gives a warning.

@@ -13,17 +13,17 @@ def draw_bools(layout, context, columns=2):
 
 
 def draw_nodes(layout, context, update=True):
-    """Radial Array, Instance and back from an instance."""
+    """Radial Array, Distribute, Instance and Make Instance Real under them, Insert / Support."""
     col = layout.column(align=True)
     row = col.row(align=True)
     for kind in ('RADIAL', 'DISTRIBUTE', 'INSTANCE'):
         label, icon = next((k[1], k[3]) for k in nodes.KINDS if k[0] == kind)
         row.operator(nodes.OBJECT_OT_dnmt_add_nodes.bl_idname, text=label, icon=icon).kind = kind
+    col.operator(nodes.OBJECT_OT_dnmt_instance_to_original.bl_idname, icon='MESH_DATA')
     row = col.row(align=True)
     for kind in ('INSERT', 'SUPPORT'):
         label, icon = next((k[1], k[3]) for k in nodes.KINDS if k[0] == kind)
         row.operator(nodes.OBJECT_OT_dnmt_add_nodes.bl_idname, text=label, icon=icon).kind = kind
-    col.operator(nodes.OBJECT_OT_dnmt_instance_to_original.bl_idname, icon='MESH_DATA')
     if update:                                          # the N-panel only, not the pie
         col.operator(nodes.OBJECT_OT_dnmt_update_nodes.bl_idname, icon='FILE_REFRESH')
 

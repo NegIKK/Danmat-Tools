@@ -141,7 +141,7 @@ Tests: `tests/nodes_smoke.py`.
 - [ ] Distribute Realize off: instances; Merge only on the mesh. X on the area in Manage Utilities: copies stay, full size.
 - [ ] Open the file with the add-on disabled: arrays and cutters look the same.
 - [ ] Instance: select targets, the original last -> all show it in their own place.
-- [ ] Instance to Original on an instance and on a Shift-proxy: mesh + modifiers + cutter copies, looks the same.
+- [ ] Make Instance Real on an instance and on a Shift-proxy: mesh + modifiers + cutter copies, looks the same.
 - [ ] Manage Utilities on an Attach host: X lets go of one part, the rest stays.
 
 ## Surface Insert / Support Boolean (0.9.24)
