@@ -2,7 +2,7 @@ bl_info = {
     "name": "DNMTools",
     "description": "Handy naming for bake and better modifier utilities control",
     "author": "Daniel Matus",
-    "version": (0, 9, 28),
+    "version": (0, 9, 29),
     "blender": (5, 0, 1),
     "location": "View3D > N-Panel",
     "category": "Tool (by Default)",
@@ -19,7 +19,7 @@ bl_info = {
 """
 
 from .core import preferences, properties
-from . import dev, modules, ui
+from . import dev, libs, modules, ui
 
 
 def register():
@@ -36,3 +36,4 @@ def unregister():  # reverse order
     modules.unregister()
     preferences.unregister()
     properties.unregister()
+    libs.release_gpu()

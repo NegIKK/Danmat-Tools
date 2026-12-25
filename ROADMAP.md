@@ -462,3 +462,11 @@ with support loops. Decisions:
 - Instance with one object selected: a new object (one-point mesh + DNMT Instance) in its place, then
   Blender's Move starts (from invoke only, F9 does not move again).
 - Known, older: manage_smoke on 5.2 crashes while Blender exits, after all checks passed (same on 0.9.27).
+
+## 0.9.29 (2026-12-25): crash of manage_smoke on exit
+- Cause: Python still held GPU objects (the pattern shader / 1x1x1 texture of dnmt_draw.patterns, the
+  test's own previews) when `sys.exit` ended Blender -> segfault in Py_Exit. A normal quit with the
+  add-on enabled did not crash. Fixed: `libs.release_gpu()` on unregister (patterns, icon atlas, HUD shader);
+  the test drops its objects.
+- `tools/verify.sh` checks the exit code (the crash went unnoticed: "0 failed" was printed before it)
+  and runs four Blenders at a time (5 s for everything).

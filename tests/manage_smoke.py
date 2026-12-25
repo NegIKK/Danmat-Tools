@@ -499,8 +499,12 @@ if gpu_ok:
         off.free()
     screen_overlay.clear()
     check(all(isinstance(v, float) and v > 0.3 for v in lit.values()), f"gpu: list HUD with host gap and bevel HUD draw ({lit})")
+    hud_assets._texture()
+    check(patterns._state["shader"] is not None and hud_assets._state["texture"] is not None, "gpu: caches filled")
+    del preview, field, off, fb                 # the test's own GPU objects: Blender crashes on exit with them
 
 addon.unregister()
-check(True, "unregister")
+check(patterns._state["shader"] is None and patterns._state["dummy"] is None and hud_assets._state["texture"] is None,
+      "unregister: no GPU objects kept (crash on exit)")
 print("\n%d failed" % len(FAILS))
 sys.exit(1 if FAILS else 0)

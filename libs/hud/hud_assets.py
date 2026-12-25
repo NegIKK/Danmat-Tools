@@ -107,6 +107,11 @@ def atlas_pixels():
     return _state["pixels"]
 
 
+def release():
+    """Drop the GPU objects (add-on disabled): held until Blender exits they crash it."""
+    _state.update(texture=None, shader=None)
+
+
 def _texture():
     if _state["texture"] is None:
         import gpu

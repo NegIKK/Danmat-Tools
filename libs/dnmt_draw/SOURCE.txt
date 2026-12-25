@@ -1,2 +1,2 @@
-Copied from DaSerbia/dimensions/dnmt_draw at 1b6e55c v0.0.27: dnmt_draw.hud font from style.HUD_FONT_ID (add-ons can use their own HUD font)
+Copied from DaSerbia/dimensions/dnmt_draw at b133a22 v0.0.28: dnmt_draw.patterns.release - drop the cached shader / texture (Blender crashes on exit while they are held)
 Do not edit here: change DaSerbia and run tools/sync_dnmt_draw.py.

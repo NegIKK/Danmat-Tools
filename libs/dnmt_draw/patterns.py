@@ -109,6 +109,12 @@ def dummy_field():
     return _state["dummy"]
 
 
+def release():
+    """Drop the shader and the texture kept here. Call it when the add-on is disabled: Blender
+    crashes on exit when Python still holds them after the GPU module is gone."""
+    _state.update(shader=None, dummy=None)
+
+
 def pattern_index(pattern):
     return PATTERNS.index(pattern) if pattern in PATTERNS else 0
 
