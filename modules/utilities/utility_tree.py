@@ -23,6 +23,7 @@ from ...libs import main_tools
 Row = namedtuple("Row", "host mod obj")
 
 PROXY_KEY = "dnmt_proxy"
+PROXY_PART_KEY = "dnmt_proxy_part"      # a utility copied for a proxy by make_unique (D)
 # Modifiers where the object is optional: clear the pointer instead of removing the modifier.
 OPTIONAL_OBJECT = {'MIRROR', 'ARRAY', 'SIMPLE_DEFORM', 'DISPLACE', 'CAST', 'WAVE', 'NORMAL_EDIT', 'SCREW', 'UV_PROJECT'}
 
@@ -174,7 +175,11 @@ def remove_row(row):
     if users(obj):
         return 'kept'
     if is_proxy(obj):
-        delete_objects([obj])
+        # the utilities copied for it (make_unique) go too, unless something else uses them
+        parts = [o for o in nodes._own_utilities(obj) if o.get(PROXY_PART_KEY)]
+        gone = {obj, *parts}
+        parts = [o for o in parts if all(h in gone for h, _m in users(o))]
+        delete_objects([obj, *parts])
         return 'deleted'
     restore_object(obj, host)
     return 'restored'
@@ -287,11 +292,19 @@ def toggle_print_offset(obj, value):
 
 
 def make_unique(obj):
-    """U: an instancing proxy gets the original's geometry baked in (editable); a shared mesh
-    gets its own copy. Returns True when something changed."""
-    from . import bools
+    """D: an instancing proxy gets the original's mesh, copies of its modifiers and of the utilities
+    parented under it, so the stack stays editable (text / curve original: the geometry is baked);
+    a shared mesh gets its own copy. Returns True when something changed."""
+    from . import bools, nodes
 
-    if bools.proxy_source(obj) is not None:
+    source = bools.proxy_source(obj)
+    if source is not None:
+        if source.type == obj.type:
+            made = nodes.instance_to_original(obj)
+            if made is not None:
+                for util in made:
+                    util[PROXY_PART_KEY] = True
+                return True
         return bools.bake_proxy(obj, bpy.context.evaluated_depsgraph_get())
     if obj.data is None or obj.data.users <= 1:
         return False

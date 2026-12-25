@@ -450,3 +450,15 @@ with support loops. Decisions:
   the list-HUD look (big header, tags, shortcut grid, parameters with a value column).
 - HUD defaults: sizes 32 / 16 / 11, line spacing 1.1, white active row (HUD style 3, reset once),
   JetBrains Mono, N-panel tab DNMT, solid fill, no distance fade, highlight offset 0.05 %.
+
+## 0.9.28 (2026-12-25): settings kept, D on a proxy keeps the stack, Instance of one object
+- `core/settings_file.py`: every change of the preferences is written (1 s later, and on disable) to
+  `dnmtools_settings.json` in Blender's config folder; fresh preferences (add-on enabled again) are
+  filled from it. Blender's own stored values win. Only values that were set are stored. Not used with
+  --factory-startup / in background (tests set DNMTOOLS_SETTINGS). Reset All Settings in the prefs.
+- D in Manage Utilities on a proxy = Instance to Original: own base mesh, copied modifiers, copies of
+  the utilities parented under the original (tagged `dnmt_proxy_part`: X on the proxy deletes them
+  too). Text / curve originals are still baked (a mesh object cannot hold them).
+- Instance with one object selected: a new object (one-point mesh + DNMT Instance) in its place, then
+  Blender's Move starts (from invoke only, F9 does not move again).
+- Known, older: manage_smoke on 5.2 crashes while Blender exits, after all checks passed (same on 0.9.27).

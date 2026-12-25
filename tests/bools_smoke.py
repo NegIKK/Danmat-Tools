@@ -131,6 +131,33 @@ for obj in list(bpy.data.objects):
     bpy.data.objects.remove(obj)
 check(bpy.data.meshes.get(bools.PROXY_MESH) is None or bpy.data.meshes[bools.PROXY_MESH].users == 0, "proxy point mesh not held")
 
+# --- D: the proxy of a mesh keeps an editable stack ----------------------------------------
+reset()
+host = cube("Host")
+screw = cube("Screw", (0, 0, 1), 0.8)
+screw.modifiers.new("Bevel", 'BEVEL').width = 0.05
+slot = cube("Slot", (0, 0, 1.4), 0.3)
+bools.bool_objects([screw], [slot], 'DIFFERENCE')
+slot.hide_set(True)
+made = bools.bool_objects([host], [screw], 'DIFFERENCE', proxy=True)
+proxy = made['proxies'][0]
+bpy.context.view_layer.update()
+screw.hide_viewport = True                      # a hidden original works too
+before = (evaluated_volume_verts(proxy), evaluated_volume_verts(host))
+check(utility_tree.make_unique(proxy) and bools.proxy_source(proxy) is None, "D: the instance goes")
+bpy.context.view_layer.update()
+check([m.type for m in proxy.modifiers] == ['BEVEL', 'BOOLEAN'] and len(proxy.data.vertices) == 8
+      and proxy.data is not screw.data, "D: own base mesh, modifiers copied, nothing applied")
+part = proxy.modifiers[1].object
+check(part is not slot and part.parent is proxy and part.hide_get(), "D: own copy of the original's cutter, hidden like it")
+check((evaluated_volume_verts(proxy), evaluated_volume_verts(host)) == before, "D: the same result on the proxy and the host")
+proxy.modifiers[0].segments = 3
+check(screw.modifiers[0].segments == 1, "D: the original's stack is separate")
+row = next(r for r in utility_tree.rows(host) if r.obj is proxy)
+part_name = part.name
+check(utility_tree.remove_row(row) == 'deleted' and part_name not in bpy.data.objects and slot.name in bpy.data.objects,
+      "X after D: the copied cutter goes with the proxy, the original's stays")
+
 # --- Alt+Shift + print offset: one proxy per host ----------------------------------------
 reset()
 p1, p2 = cube("P1", (0, 0, 0)), cube("P2", (3, 0, 0))

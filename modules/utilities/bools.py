@@ -119,7 +119,7 @@ def make_proxy(original):
 
 
 def bake_proxy(proxy, depsgraph):
-    """U: the proxy gets its own copy of the original's geometry (editable), the instance goes."""
+    """D on a proxy of a text / curve: the final geometry becomes its own mesh, the instance goes."""
     source = proxy_source(proxy)
     if source is None:
         return False

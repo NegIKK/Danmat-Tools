@@ -449,7 +449,7 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         elif event.type == 'D' and plain:
             if utility_tree.make_unique(self.active_obj):
                 self._edited = True
-                self.report({'INFO'}, f"{self.active_obj.name}: own mesh")
+                self.report({'INFO'}, f"{self.active_obj.name}: own copy")
                 self._refresh()
         elif event.type == 'E' and plain:
             obj = self.active_obj

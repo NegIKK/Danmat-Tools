@@ -602,7 +602,12 @@ check(True, "unregister")
 
 # --- Enabled as a real add-on: preferences, theme, panel category ------------------------
 import addon_utils  # noqa: E402
+import json  # noqa: E402
+from dnmtools.core import settings_file  # noqa: E402
 
+check(settings_file.path() is None, "settings: the user's file is not touched in tests")
+settings_path = tmp / "settings.json"
+os.environ[settings_file.PATH_VARIABLE] = str(settings_path)
 mod = addon_utils.enable("dnmtools", default_set=True)
 prefs = preferences.get_prefs()
 check(mod is not None and prefs is not None, "addon: enabled with preferences")
@@ -616,6 +621,43 @@ if prefs is not None:
     prefs.panel_category = "DNMT"
     check(bpy.types.VIEW3D_PT_Main.bl_category == "DNMT", "addon: panel category update moves the panel")
     prefs.panel_category = "Tool"
+    prefs.bevel_segments = 5
+    prefs.hud_font = "INTER_TIGHT" if "INTER_TIGHT" in [i[0] for i in preferences._hud_font_items()] else prefs.hud_font
+    font = prefs.hud_font
+    prefs.theme_preview_wire = (0.0, 0.5, 1.0, 1.0)
+    check(bpy.app.timers.is_registered(settings_file._save_later), "settings: a change schedules saving")
+    settings_file._save_later()
+    stored = json.loads(settings_path.read_text())["settings"]
+    check(stored["bevel_segments"] == 5 and "bevel_width" not in stored, "settings: only changed values in the file")
+    prefs.bevel_segments = 6
+    addon_utils.disable("dnmtools", default_set=True)
+    check(preferences.get_prefs() is None, "settings: Blender dropped the preferences")
+    check(not bpy.app.timers.is_registered(settings_file._save_later), "settings: no timer left after disable")
+    addon_utils.enable("dnmtools", default_set=True)
+    prefs = preferences.get_prefs()
+    check(prefs.bevel_segments == 6 and prefs.panel_category == "Tool" and prefs.hud_font == font,
+          "settings: back after disable / enable")
+    check(bpy.types.VIEW3D_PT_Main.bl_category == "Tool" and tuple(round(c, 3) for c in draw_style.COLOR_PREVIEW_WIRE) == (0.0, 0.5, 1.0, 1.0),
+          "settings: panel tab and theme applied")
+    check(bpy.ops.dnmtools.reset_settings() == {"FINISHED"} and prefs.bevel_segments == 1 and prefs.panel_category == "DNMT"
+          and bpy.types.VIEW3D_PT_Main.bl_category == "DNMT", "settings: Reset All Settings")
+    addon_utils.disable("dnmtools", default_set=True)
+    addon_utils.enable("dnmtools", default_set=True)
+    check(preferences.get_prefs().bevel_segments == 1, "settings: the reset is kept")
+    addon_utils.disable("dnmtools", default_set=True)
+    settings_path.write_text("{broken")
+    addon_utils.enable("dnmtools", default_set=True)
+    check(preferences.get_prefs() is not None and preferences.get_prefs().bevel_segments == 1, "settings: a broken file gives defaults")
+    settings_path.write_text(json.dumps({"settings": {"bevel_segments": 4, "gone": 1, "boolean_solver": "NOPE"}}))
+    prefs = preferences.get_prefs()
+    prefs.bevel_segments = 7
+    settings_file.restore(prefs)
+    check(prefs.bevel_segments == 7, "settings: Blender's own values win over the file")
+    addon_utils.disable("dnmtools", default_set=True)
+    settings_path.write_text(json.dumps({"settings": {"bevel_segments": 4, "gone": 1, "boolean_solver": "NOPE"}}))
+    addon_utils.enable("dnmtools", default_set=True)
+    prefs = preferences.get_prefs()
+    check(prefs.bevel_segments == 4 and prefs.boolean_solver == "MANIFOLD", "settings: unknown names and options skipped")
 addon_utils.disable("dnmtools", default_set=True)
 print("\n%d failed" % len(FAILS))
 sys.exit(1 if FAILS else 0)

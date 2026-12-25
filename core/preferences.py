@@ -5,7 +5,7 @@ import bpy
 from . import ADDON_ID
 
 from ..libs.hud import hud_glyphs
-from . import theme
+from . import settings_file, theme
 from ..modules.utilities import utility_highlight as highlight_methods
 
 
@@ -245,6 +245,8 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
         max=1.0,
     ) # type: ignore
 
+    settings_restored: bpy.props.BoolProperty(default=False, options={'HIDDEN'}) # type: ignore
+
     show_theme: bpy.props.BoolProperty(name="Theme", default=False) # type: ignore
 
     focus_frame: bpy.props.BoolProperty(
@@ -318,21 +320,50 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
         if self.show_theme:
             theme.draw(self, box)
 
+        layout.operator(DNMTOOLS_OT_reset_settings.bl_idname, icon='LOOP_BACK')
+
+
+class DNMTOOLS_OT_reset_settings(bpy.types.Operator):
+    """Put every DNMTools setting, the theme included, back to its default"""
+    bl_idname = "dnmtools.reset_settings"
+    bl_label = "Reset All Settings"
+    bl_options = {'INTERNAL'}
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_confirm(self, event)
+
+    def execute(self, context):
+        prefs = get_prefs()
+        if prefs is None:
+            return {'CANCELLED'}
+        for name in settings_file.collect(prefs):
+            prefs.property_unset(name)
+        theme.migrate(prefs)                    # marks the HUD values as current
+        theme.apply(prefs)
+        update_panel_category(prefs, context)
+        settings_file.schedule_save()
+        return {'FINISHED'}
+
 
 DNMTools_prefs.__annotations__.update(theme.annotations())
+settings_file.watch(DNMTools_prefs.__annotations__)
 
 classes_to_register = [
-    DNMTools_prefs
+    DNMTools_prefs,
+    DNMTOOLS_OT_reset_settings,
 ]
 
 def register():
     for cls in classes_to_register:
         bpy.utils.register_class(cls)
     theme.register()
+    settings_file.restore(get_prefs())
     theme.migrate(get_prefs())
     theme.apply(get_prefs())
 
 def unregister():
+    settings_file.cancel_save()
+    settings_file.save(get_prefs())             # Blender drops the preferences right after this
     theme.unregister()
     for cls in reversed(classes_to_register):
         bpy.utils.unregister_class(cls)

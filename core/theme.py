@@ -9,6 +9,7 @@ so the next redraw uses it. "Reset Theme" puts every value back.
 import bpy
 
 from ..modules.naming import bake_groups
+from . import settings_file
 from .config_visual import OverlayConfig
 from ..libs.dnmt_draw import style
 
@@ -182,6 +183,7 @@ class DNMTOOLS_OT_reset_theme(bpy.types.Operator):
         for name, *_rest in ENTRIES:
             prefs.property_unset(name)
         apply(prefs)
+        settings_file.schedule_save()
         return {'FINISHED'}
 
 

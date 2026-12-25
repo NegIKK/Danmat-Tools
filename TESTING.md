@@ -165,3 +165,10 @@ Tests: `tests/nodes_smoke.py`.
 - [ ] Esc: the selection is as before the modal; LMB selects the utility.
 - [ ] Bevel modal: HUD in the same look as Manage Utils (header, keys grid, Width / Segments /
       Profile list); typed digits show in the list; nothing cut off at the viewport edge.
+
+## Settings, proxy D, Instance of one object (0.9.28)
+- [ ] Select one object, Instance (N-panel, pie, Add Modifier > DNMT Nodes): the new object moves with the
+      mouse at once; LMB places it, Esc leaves it on the original.
+- [ ] Manage Utilities, D on a proxy: its modifiers can be edited, the cut looks the same; X removes the
+      proxy with its copied cutters.
+- [ ] Change some settings and the theme, disable the add-on, enable it: all back. Reset All Settings asks first.

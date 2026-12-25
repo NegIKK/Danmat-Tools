@@ -41,7 +41,7 @@ KINDS = [
     ('ATTACH', "Attach", "Join the selected objects to the active one without a boolean. "
                          "An existing Attach modifier gets them in its free slots", 'AUTOMERGE_ON', 0),
     ('INSTANCE', "Instance", "Every selected object shows the active object's final geometry instead of its own, "
-                             "in its own place", 'DUPLICATE', 1),
+                             "in its own place. One object: a new instance of it, moved at once (like Alt+D)", 'DUPLICATE', 1),
     ('RADIAL', "Radial Array", "One object: copies of it around its origin. More objects: every selected one is "
                               "copied around the active one; one the active already cuts / attaches: Radial Cutter on "
                               "the active (F9: Radial Cutter Join for all)", 'MOD_ARRAY', 2),
@@ -210,6 +210,38 @@ def _closure(obj):
     return seen
 
 
+def make_instance(source):
+    """New object showing the final geometry of ``source`` (DNMT Instance), with its place, parent,
+    collections and display."""
+    from . import bools
+
+    obj = bpy.data.objects.new(source.name, bools.proxy_point_mesh())
+    bools.link_like(obj, source)
+    obj.parent = source.parent
+    obj.parent_type = source.parent_type
+    obj.parent_bone = source.parent_bone
+    if source.parent_type in {'VERTEX', 'VERTEX_3'}:
+        obj.parent_vertices = source.parent_vertices
+    obj.matrix_parent_inverse = source.matrix_parent_inverse
+    for name in ("rotation_mode", "location", "rotation_euler", "rotation_quaternion", "rotation_axis_angle", "scale",
+                 "delta_location", "delta_rotation_euler", "delta_rotation_quaternion", "delta_scale",
+                 "display_type", "color", "hide_render", "visible_shadow"):
+        setattr(obj, name, getattr(source, name))
+    set_input(add_modifier(obj, INSTANCE), "Object", source)
+    return obj
+
+
+def _start_move(context):
+    """Start Blender's Move (G) in the viewport, also when called from the N-panel."""
+    area = context.area
+    if bpy.app.background or area is None or area.type != 'VIEW_3D':
+        return
+    region = next((r for r in area.regions if r.type == 'WINDOW'), None)
+    if region is not None:
+        with context.temp_override(area=area, region=region):
+            bpy.ops.transform.translate('INVOKE_DEFAULT')
+
+
 class OBJECT_OT_dnmt_add_nodes(bpy.types.Operator):
     bl_idname = "object.dnmt_add_nodes"
     bl_label = "DNMT Nodes"
@@ -256,6 +288,13 @@ class OBJECT_OT_dnmt_add_nodes(bpy.types.Operator):
             else:
                 layout.prop(self, "bisect")
 
+    def invoke(self, context, event):
+        self.created = None
+        result = self.execute(context)
+        if self.created is not None:
+            _start_move(context)                        # not in execute: F9 must not move again
+        return result
+
     def execute(self, context):
         active = context.active_object
         others = sorted((o for o in context.selected_objects if o is not active and o.type in HOST_TYPES),
@@ -265,6 +304,8 @@ class OBJECT_OT_dnmt_add_nodes(bpy.types.Operator):
         if self.kind in ('INSERT', 'SUPPORT'):
             return self.slotted(active, others, GROUPS[self.kind])
         if self.kind == 'INSTANCE':
+            if context.selected_objects == [active]:
+                return self.instance_of(context, active)
             return self.instance(active, others)
         if self.kind == 'DISTRIBUTE':
             return self.distribute(active, others)
@@ -361,6 +402,20 @@ class OBJECT_OT_dnmt_add_nodes(bpy.types.Operator):
             note += "; skipped (made with " + host.name + "): " + ", ".join(o.name for o in loops)
         self.report({'WARNING'} if loops else {'INFO'}, note)
         return {'FINISHED'} if used or known else {'CANCELLED'}
+
+    def instance_of(self, context, source):
+        """One object selected: a new object showing it, in its place, selected and active."""
+        from . import bools
+
+        if source.type not in bools.PROXY_TYPES:
+            self.report({'WARNING'}, f"{source.name} has no geometry to instance")
+            return {'CANCELLED'}
+        self.created = make_instance(source)
+        source.select_set(False)
+        self.created.select_set(True)
+        context.view_layer.objects.active = self.created
+        self.report({'INFO'}, f"Instance of {source.name}: {self.created.name}")
+        return {'FINISHED'}
 
     def instance(self, source, targets):
         if not targets:
@@ -538,6 +593,10 @@ def instance_to_original(obj, linked=False):
         if util.data is not None:
             copy.data = util.data.copy()
         bools.link_like(copy, util)
+        try:
+            copy.hide_set(util.hide_get())                      # the eye is not copied with the object
+        except RuntimeError:                                    # not in the view layer
+            pass
         mapping[util] = copy
     for util in utilities:
         copy = mapping[util]
@@ -580,7 +639,7 @@ class OBJECT_MT_dnmt_nodes(bpy.types.Menu):
 
     def draw(self, context):
         layout = self.layout
-        layout.operator_context = 'EXEC_REGION_WIN'
+        layout.operator_context = 'INVOKE_REGION_WIN'     # Instance starts moving
         for ident, label, _desc, icon, _n in KINDS:
             layout.operator(OBJECT_OT_dnmt_add_nodes.bl_idname, text=label, icon=icon).kind = ident
         layout.operator(OBJECT_OT_dnmt_instance_to_original.bl_idname, icon='MESH_DATA')
