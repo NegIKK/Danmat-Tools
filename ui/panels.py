@@ -1,11 +1,10 @@
 import bpy
 
 from ..core import ADDON_ID
-from ..dev import dev_operators
-from ..modules.mesh import operators as mesh_ops
 from ..modules.mods import stack_edit
-from ..modules.naming import operators as naming_ops
+from ..modules.utilities import mirror
 from ..modules.utilities import operators as utility_ops
+from .. import parts
 from . import pie, sections
 
 DEFAULT_CATEGORY = "DNMT"
@@ -117,48 +116,6 @@ class VIEW3D_PT_Nodes(VIEW3D_PT_DanmatPanel, bpy.types.Panel):
         sections.draw_nodes(self.layout, context)
 
 
-class VIEW3D_PT_Naming(VIEW3D_PT_DanmatPanel, bpy.types.Panel):
-    bl_parent_id = "VIEW3D_PT_Main"
-    bl_label = "Naming"
-
-    def draw(self, context):
-        layout = self.layout
-        scene = context.scene
-
-        col = layout.column()
-        row = col.row(align=True)
-        row.operator(naming_ops.OBJECT_OT_RenameSimple.bl_idname)
-        # row.operator(operators.OBJECT_OT_RenameIsolate.bl_idname)
-
-        row.operator(naming_ops.OBJECT_OT_BakeGroupSelect.bl_idname)
-        col.operator("object.bake_groups_browse", icon="RESTRICT_VIEW_OFF")
-        
-        row = col.row(align=True)
-        # row.prop(scene.danmat_tools_props, "use_alt_separator")
-        col.separator()
-        col.label(text="Settings")
-        col.prop(scene.danmat_tools_props, "wire_after_rename")
-        col.prop(scene.danmat_tools_props, "hide_after_rename")
-        col.prop(scene.danmat_tools_props, "digits_separator")
-
-
-class VIEW3D_PT_MeshEdit(VIEW3D_PT_DanmatPanel, bpy.types.Panel):
-    bl_parent_id = "VIEW3D_PT_Main"
-    bl_label = "Mesh"
-
-    def draw(self, context):
-        layout = self.layout
-        scene = context.scene
-
-        col = layout.column()
-        row = col.row(align=True)
-
-        col.operator(mesh_ops.MESH_OT_SmartEdge.bl_idname)
-        col.operator(mesh_ops.MESH_OT_AlignGeo.bl_idname)
-        col.operator(mesh_ops.MESH_OT_Symmetrize.bl_idname)
-
-
-
 class VIEW3D_PT_Develop(VIEW3D_PT_DanmatPanel, bpy.types.Panel):
     """Everything unfinished, away from the working tools."""
     bl_label = "Develop"
@@ -173,13 +130,7 @@ class VIEW3D_PT_Develop(VIEW3D_PT_DanmatPanel, bpy.types.Panel):
         box = layout.box()
         box.label(text="Nodes")
         sections.draw_nodes_develop(box, context)
-        box = layout.box()
-        box.label(text="Testing")
-        col = box.column(align=True)
-        col.operator(dev_operators.OBJECT_OT_testOperator1.bl_idname)
-        col.operator(dev_operators.VIEW3D_OT_SymmetryByAxisModal.bl_idname)
-        col.operator(dev_operators.MESH_OT_SetLength.bl_idname)
-        col.prop(context.scene.danmat_tools_props, "set_length_ignore_wire_bbox")
+        layout.operator(mirror.VIEW3D_OT_SymmetryByAxisModal.bl_idname, icon='MOD_MIRROR')
 
 
 # Pie Menu
@@ -202,8 +153,6 @@ classes_to_register = [
     VIEW3D_PT_Nodes,
     # VIEW3D_PT_Bool,
     # PT_Remesh,
-    VIEW3D_PT_MeshEdit,
-    VIEW3D_PT_Naming,
     VIEW3D_PT_Develop,
 ]
 
@@ -227,6 +176,7 @@ def apply_category(category=None):
         cls.bl_category = category
         bpy.utils.register_class(cls)
     _move_mods_panels(category)
+    _move(parts.panels(), category)
 
 
 def _move_mods_panels(category):
@@ -235,13 +185,18 @@ def _move_mods_panels(category):
         from ..modules.mods import panels as mods_panels
     except Exception:
         return
-    for cls in reversed(mods_panels.CLASSES):
-        if getattr(cls, "is_registered", False):
-            bpy.utils.unregister_class(cls)
-            cls.bl_category = category
-            bpy.utils.register_class(cls)
-        else:
-            cls.bl_category = category
+    _move(mods_panels.CLASSES, category)
+
+
+def _move(classes, category):
+    """Panels of another package to the tab, parents before children; not registered yet: only noted."""
+    shown = [cls for cls in classes if getattr(cls, "is_registered", False)]
+    for cls in reversed(shown):
+        bpy.utils.unregister_class(cls)
+    for cls in classes:
+        cls.bl_category = category
+    for cls in shown:
+        bpy.utils.register_class(cls)
 
 
 def register():

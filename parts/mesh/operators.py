@@ -5,8 +5,8 @@ import bpy
 from bpy.props import BoolProperty, EnumProperty
 from mathutils import Vector
 
-from ...libs import bridge, mesh_tools
 from ...libs.hud import axis_pick, flash
+from . import bridge, mesh_tools
 
 
 def flash_mirrored_edit(obj, axis, positive):

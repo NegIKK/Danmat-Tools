@@ -53,7 +53,7 @@ Headless tests (`tools/verify.sh`) cover the logic; these need a real viewport.
 - [ ] Theme (collapsed box): every colour / size changes the drawing live; Reset Theme works.
 - [ ] "Use Blender Axis Colours" off → custom X/Y/Z colours in the gizmo.
 
-## Browse Bake Groups (Naming panel)
+## Browse Bake Groups (Bake panel)
 - [ ] Starts on the active object's group, only that group visible, camera framed.
 - [ ] (0.7.13) Real project: HP and LP in different collections - groups are found; the wheel goes
       through groups whose LP is in the same collection as the start group's LP (header shows it);
@@ -173,10 +173,15 @@ Tests: `tests/nodes_smoke.py`.
 - [ ] Change some settings and the theme, disable the add-on, enable it: all back. Reset All Settings asks first.
 
 ## Tools in the middle of the stack (0.9.32, menus in 0.9.36)
-- [ ] N-panel > Develop: Pick Edges, Seam, Support Boolean, the old Testing tools.
+- [ ] N-panel > Develop: Pick Edges, Seam, Support Boolean, Mirror Object.
 - [ ] Pick Edges on a Boolean: loop select (Alt+click) works, Bevel / Support Loops starts the width modal at once.
 - [ ] The normal DNMT Bevel key while picking does the same.
 - [ ] Move / rotate / scale the cutter: the bevel follows. Marks > Change Edges: the edges come selected.
 - [ ] Seam Bevel on a Boolean, then change the cutter's depth and mesh: the bevel stays on the seam.
 - [ ] Pick Edges on objects with node modifiers (Circle/Slot, Distribute): no crash (0.9.33).
 - [ ] One Ctrl+Z after each of them.
+
+## Bake and Mesh as parts (0.9.39)
+- [ ] N-panel: Bake and Mesh are panels of their own; Set Length is in Mesh > Develop, Mirror Object in Develop.
+- [ ] Own shortcuts of Rename, Select Bake Group, Smart Edge and the others still work.
+- [ ] A file from before: Set LP to Wire, Hide After Rename and Digits Separator are as they were.

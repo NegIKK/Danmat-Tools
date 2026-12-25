@@ -3,15 +3,17 @@ DNMT Boolean (bools), node modifiers (nodes), toggle / parenting operators (oper
 
 
 def register():
-    from . import bools, detach, nodes, operators
+    from . import bools, detach, mirror, nodes, operators
     operators.register()
     bools.register()
     nodes.register()
     detach.register()
+    mirror.register()
 
 
 def unregister():
-    from . import bools, detach, nodes, operators
+    from . import bools, detach, mirror, nodes, operators
+    mirror.unregister()
     detach.unregister()
     nodes.unregister()
     bools.unregister()

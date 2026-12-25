@@ -29,26 +29,6 @@ class DanmatToolsProps(bpy.types.PropertyGroup):
         default= False
     )
 
-    use_alt_separator: props.BoolProperty( # type: ignore
-        name= "Alternative Separator",
-        description="Using '_' instead of '.'",
-        default= False
-    )
-    wire_after_rename: props.BoolProperty( # type: ignore
-        name= "Set LP to Wire",
-        description="Set LowPoly Object to Wireframe after renaming",
-        default= False
-    )
-    hide_after_rename: props.BoolProperty( # type: ignore
-        name= "Hide After Rename",
-        description="Hide Bake Group after renaming",
-        default= False
-    )
-    digits_separator: props.StringProperty( # type: ignore
-        name="Digits Separator",
-        description="Separator for digits",
-        default="."
-    )
     # Флаг выключения модификаторов Mirror и Array при входе в изоляцию
     exclude_modifiers: props.BoolProperty(
         name="Exclude Mirror & Array",
@@ -58,14 +38,6 @@ class DanmatToolsProps(bpy.types.PropertyGroup):
 
     focus_history: props.CollectionProperty(type=FocusEpoch) # type: ignore
 
-    set_length_ignore_wire_bbox: props.BoolProperty(
-        name="Ignore Wire/Bounds Objects",
-        description=(
-            "Set Length: do not snap to objects displayed as Wire or Bounds "
-            "and do not let them block snapped points"
-        ),
-        default=False
-    ) # type: ignore
 
 classes = (
     FocusObjectEntry,

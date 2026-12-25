@@ -2,7 +2,7 @@ bl_info = {
     "name": "DNMTools",
     "description": "Handy naming for bake and better modifier utilities control",
     "author": "Daniel Matus",
-    "version": (0, 9, 38),
+    "version": (0, 9, 39),
     "blender": (5, 0, 1),
     "location": "View3D > N-Panel",
     "category": "Tool (by Default)",
@@ -12,27 +12,27 @@ bl_info = {
 
     core/     preferences, scene properties, theme, visual defaults
     libs/     shared code (dnmt_draw, hud, main_tools, mesh_tools, bridge)
-    modules/  features: utilities, naming, mesh, view, mods
+    modules/  features, Object Mode: utilities, view, mods
+    parts/    future separate add-ons: bake, mesh
     ui/       N-panel and pie menu
-    dev/      testing operators and legacy drawing
     assets/   bundled icons and fonts (tools/build_hud_assets.py)
 """
 
 from .core import preferences, properties
-from . import dev, libs, modules, ui
+from . import libs, modules, parts, ui
 
 
 def register():
     properties.register()
     preferences.register()
     modules.register()
-    dev.register()
     ui.register()
+    parts.register(ui.category())
 
 
 def unregister():  # reverse order
+    parts.unregister()
     ui.unregister()
-    dev.unregister()
     modules.unregister()
     preferences.unregister()
     properties.unregister()

@@ -32,11 +32,11 @@ os.symlink(ROOT, tmp / "dnmtools")
 sys.path.insert(0, str(tmp))
 import dnmtools as addon  # noqa: E402
 from dnmtools.libs.hud import axis_pick  # noqa: E402
-from dnmtools.modules.naming import bake_groups  # noqa: E402
-from dnmtools.dev import dev_operators  # noqa: E402
+from dnmtools.parts.bake import bake_groups  # noqa: E402
+from dnmtools.modules.utilities import mirror as mirror_ops  # noqa: E402
 from dnmtools.modules.view import focus_frame  # noqa: E402
 from dnmtools.libs import main_tools  # noqa: E402
-from dnmtools.modules.mesh import operators as mesh_ops  # noqa: E402
+from dnmtools.parts.mesh import operators as mesh_ops  # noqa: E402
 from dnmtools.modules.utilities import operators as utility_ops  # noqa: E402
 from dnmtools.ui import panels  # noqa: E402
 from dnmtools.core import preferences  # noqa: E402
@@ -446,7 +446,7 @@ op.modal(bctx, event("WHEELDOWNMOUSE", 300, 300, "PRESS"))
 visible = sorted(o.name for o in bpy.context.view_layer.objects if not o.hide_get())
 check(visible == ["Grip_low"], f"bake: wheel isolates the next group {visible}")
 op.modal(bctx, event("V", 300, 300, "PRESS"))
-check(abs(grip_low.color[3] - bake_groups.TRANSLUCENT_ALPHA) < 1e-6 and shading.color_type == "OBJECT", "bake: V -> translucent LP, shading colour Object")
+check(abs(grip_low.color[3] - scene.dnmt_bake.translucent_alpha) < 1e-6 and shading.color_type == "OBJECT", "bake: V -> translucent LP, shading colour Object")
 op.modal(bctx, event("V", 300, 300, "PRESS"))
 check(grip_low.display_type == "WIRE" and abs(grip_low.color[3] - 1.0) < 1e-6 and shading.color_type == "MATERIAL", "bake: V -> wire, colour and shading back")
 op.modal(bctx, event("V", 300, 300, "PRESS"))
@@ -505,7 +505,7 @@ def mirror_run(obj, key, shift=False, cancel=False):
     ctx = fake_view()
     ctx.active_object = obj
     ctx.selected_objects = [obj]
-    op = fake_operator(dev_operators.VIEW3D_OT_SymmetryByAxisModal)
+    op = fake_operator(mirror_ops.VIEW3D_OT_SymmetryByAxisModal)
     op.invoke(ctx, event("MOUSEMOVE", 800, 450, shift=shift))
     offset = op.pick.flick.axes_2d[key].normalized()
     if cancel:
@@ -564,10 +564,10 @@ check(r == {"CANCELLED"} and not len(plain.modifiers), "mirror: RMB removes a Mi
 check(set(theme.annotations()) <= set(preferences.DNMTools_prefs.__annotations__), "theme: every entry is a preference")
 values = dict(theme._DEFAULTS)
 values.update(theme_preview_wire=(1.0, 0.0, 0.0, 1.0), theme_hud_header=(0.0, 0.0, 1.0, 1.0), theme_gizmo_radius=120.0,
-              theme_axis_use_blender=False, theme_axis_x=(0.1, 0.2, 0.3, 1.0), theme_bake_translucent=0.5)
+              theme_axis_use_blender=False, theme_axis_x=(0.1, 0.2, 0.3, 1.0))
 theme.apply(types.SimpleNamespace(**values))
 check(draw_style.COLOR_PREVIEW_WIRE == (1.0, 0.0, 0.0, 1.0) and OverlayConfig.COLOR_HEADER == (0.0, 0.0, 1.0, 1.0), "theme: colours reach dnmt_draw and the HUD")
-check(draw_style.FLICK_RADIUS == 120.0 and bake_groups.TRANSLUCENT_ALPHA == 0.5, "theme: sizes and bake opacity applied")
+check(draw_style.FLICK_RADIUS == 120.0, "theme: sizes applied")
 check(draw_style.axis_color("X") == (0.1, 0.2, 0.3, 1.0), "theme: custom axis colours override Blender's")
 theme.apply(types.SimpleNamespace(**theme._DEFAULTS))
 check(draw_style.AXIS_COLOR_OVERRIDE is None and draw_style.FLICK_RADIUS == theme._DEFAULTS["theme_gizmo_radius"], "theme: defaults restore everything")

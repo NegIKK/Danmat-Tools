@@ -1,5 +1,4 @@
-"""Development / testing: operators of the Testing panel (incl. Mirror by Axis, Set Length) and
-the legacy drawing modules they still use (draw_3d, overlay_3d, viewport_helpers)."""
+"""Test operators of the mesh tools (Set Length and debug) and the drawing they use."""
 
 
 def register():

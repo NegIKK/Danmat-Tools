@@ -1,7 +1,7 @@
 """Bake group browser: scroll through _low/_high groups one at a time.
 
 Group = objects of the whole view layer whose names end in _low / _high
-        (Blender's .001 duplicates allowed), grouped by main_tools.get_base_name;
+        (Blender's .001 duplicates allowed), grouped by naming.get_base_name;
         high and low poly may live in completely different collections.
 Set   = the collection holding the low poly of the active (or last selected)
         object's group: only groups with a low poly in it are browsed (their high
@@ -23,12 +23,11 @@ and are undone with Ctrl+Z.
 import bpy
 from mathutils import Vector
 
-from ...libs import main_tools
 from ...libs.hud import screen_overlay
+from . import naming
 
 LP_MODES = ("NORMAL", "TRANSLUCENT", "WIRE", "HIDDEN")
 LP_LABELS = {"NORMAL": "Normal", "TRANSLUCENT": "Translucent", "WIRE": "Wire", "HIDDEN": "Hidden"}
-TRANSLUCENT_ALPHA = 0.3
 LIST_WINDOW = 7   # groups shown above / below the current one in the HUD
 
 
@@ -80,7 +79,7 @@ def collect_groups(objects):
         role = name_role(obj.name)
         if role is None:
             continue
-        key = main_tools.get_base_name(obj.name)
+        key = naming.get_base_name(obj.name)
         group = groups.get(key)
         if group is None:
             group = groups[key] = Group(key)
@@ -324,7 +323,7 @@ V - LP display, A - add high poly to the group"""
                 obj.display_type = 'WIRE'
             elif self.lp_mode == "TRANSLUCENT":
                 color = list(obj.color)
-                color[3] = TRANSLUCENT_ALPHA
+                color[3] = context.scene.dnmt_bake.translucent_alpha
                 obj.color = color
         shading = self.state.shading
         if shading is not None and self.state.color_type is not None:
@@ -422,7 +421,7 @@ V - LP display, A - add high poly to the group"""
     def modal_add(self, context, event):
         if event.type in {'RET', 'NUMPAD_ENTER', 'SPACE'} and event.value == 'PRESS':
             picked = [obj for obj in context.view_layer.objects if obj.select_get() and obj not in self.group.objects]
-            separator = getattr(context.scene.danmat_tools_props, "digits_separator", ".")
+            separator = context.scene.dnmt_bake.digits_separator
             added = add_highs(self.group, picked, self.set_collection, separator)
             name = self.group.name
             self.groups = groups_of_set(list(context.view_layer.objects), self.set_collection)

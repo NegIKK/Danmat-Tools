@@ -195,10 +195,10 @@ Blender → Edit → Preferences → Add-ons → Danmat Tools
 | Папка | Что внутри |
 |------|------------|
 | `core/` | настройки аддона: preferences, свойства сцены, тема, визуальные константы |
-| `libs/` | общий код без операторов: `dnmt_draw/` (отрисовка, общая с DaSerbia), `hud/` (экранный HUD, иконки и шрифты), `main_tools`, `mesh_tools`, `bridge` |
-| `modules/` | функции: `utilities/` (Manage Utilities, Boolean, Toggle), `naming/`, `mesh/`, `view/` (Focus), `mods/` (Bevels, Print Offset) |
+| `libs/` | общий код без операторов: `dnmt_draw/` (отрисовка, общая с DaSerbia), `hud/` (экранный HUD, иконки и шрифты), `main_tools`, `orientation` |
+| `modules/` | функции: `utilities/` (Manage Utilities, Boolean, Toggle, Mirror Object), `view/` (Focus), `mods/` (Bevels, Print Offset) |
 | `ui/` | N-панель и пай-меню |
-| `dev/` | тестовые операторы (панель Develop) и старые модули отрисовки |
+| `parts/` | будущие отдельные аддоны: `bake/` (имена _low / _high, bake-группы) и `mesh/` (Smart Edge, Align, Symmetrize, Set Length). Основной аддон работает и без них; правила — в `parts/__init__.py`, сборка в отдельный аддон — `tools/build_part.py` |
 | `assets/` | иконки модификаторов, шрифты (собираются `tools/build_hud_assets.py`) |
 | `tests/`, `tools/` | проверки (`tools/verify.sh`), сборка ассетов, синхронизация `dnmt_draw` |
 

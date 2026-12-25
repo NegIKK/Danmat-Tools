@@ -2,19 +2,18 @@
 
 Each entry becomes a property of the add-on preferences (``theme_*``) whose
 default is the current built-in value; changing it writes the value into the
-drawing modules (dnmt_draw.style, screen_overlay's OverlayConfig, bake groups)
+drawing modules (dnmt_draw.style, screen_overlay's OverlayConfig)
 so the next redraw uses it. "Reset Theme" puts every value back.
 """
 
 import bpy
 
-from ..modules.naming import bake_groups
 from . import settings_file
 from .config_visual import OverlayConfig
 from ..libs.dnmt_draw import style
 
 # (property, section, label, target module, target attribute)
-_TARGETS = {"style": style, "overlay": OverlayConfig, "bake": bake_groups}
+_TARGETS = {"style": style, "overlay": OverlayConfig}
 ENTRIES = [
     ("theme_axis_use_blender", "Axis Gizmo", "Use Blender Axis Colours", None, None),
     ("theme_axis_x", "Axis Gizmo", "X", None, None),
@@ -44,7 +43,6 @@ ENTRIES = [
     ("theme_hud_header_size", "HUD Text", "Header Size", "overlay", "FONT_SIZE_HEADER"),
     ("theme_hud_text_size", "HUD Text", "List Size", "overlay", "FONT_SIZE_MAIN"),
     ("theme_hud_description_size", "HUD Text", "Description Size", "overlay", "FONT_SIZE_DESCRIPTION"),
-    ("theme_bake_translucent", "Bake Groups", "Translucent LP Opacity", "bake", "TRANSLUCENT_ALPHA"),
 ]
 
 _DEFAULTS = {
@@ -78,7 +76,7 @@ def annotations():
         elif isinstance(default, int):
             prop = bpy.props.IntProperty(name=label, default=default, min=6, max=72, update=_update)
         elif isinstance(default, float):
-            soft_max = 1.0 if "alpha" in name or "opacity" in label.lower() or "occluded" in name or "translucent" in name \
+            soft_max = 1.0 if "alpha" in name or "opacity" in label.lower() or "occluded" in name \
                 or "fade" in name else 400.0
             prop = bpy.props.FloatProperty(name=label, default=default, min=0.0, soft_max=soft_max, update=_update)
         else:

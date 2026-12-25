@@ -515,3 +515,12 @@ with support loops. Decisions:
 ## 0.9.38 (2026-12-25): Edit Mesh is gone from here
 - Edit Mesh / Restore Modifiers live only in the separate DNMT Edit Mesh add-on (same data, it restores objects
   frozen here since 0.9.33). DNMTools only recognises the marker: no bevel goes among baked modifiers.
+
+## 0.9.39 (2026-12-25): bake and mesh tools separated
+- `parts/bake` and `parts/mesh`: future add-ons with their own panels and scene settings (`scene.dnmt_bake`,
+  `scene.dnmt_mesh`; values of older files are taken over). Operator names are unchanged, so shortcuts stay.
+- DNMTools = Object Mode work: utilities, booleans, nodes, bevels, print offset, focus. It imports nothing from the
+  parts and runs without them; `tests/parts_smoke.py` checks that and builds both as stand-alone add-ons.
+- `dev/` is gone: Mirror Object -> `modules/utilities/mirror.py`, the mesh test operators -> `parts/mesh/dev`.
+- The theme entry Translucent LP Opacity is now a setting in the Bake panel.
+- Moving a part to its own repository: `tools/build_part.py <part> <folder>`, then delete `parts/<part>`.

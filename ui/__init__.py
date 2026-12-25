@@ -11,3 +11,9 @@ def unregister():
     from . import panels, pie
     panels.unregister()
     pie.unregister()
+
+
+def category():
+    """N-panel tab from the preferences."""
+    from . import panels
+    return panels.get_panel_category()

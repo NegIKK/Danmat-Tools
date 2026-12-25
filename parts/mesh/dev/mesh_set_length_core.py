@@ -3,7 +3,7 @@ import bmesh
 from mathutils import Vector
 
 from . import viewport_helpers as vh
-from ..libs.hud import screen_overlay
+from ....libs.hud import screen_overlay
 
 
 UNIT_CONFIG = {
@@ -51,7 +51,7 @@ WHEEL_STEP_FINE_METERS = 0.01
 
 def _live_preview(op, context):
     try:
-        props = getattr(context.scene, "danmat_tools_props", None)
+        props = getattr(context.scene, "dnmt_mesh", None)
         if props is not None:
             value = getattr(props, "set_length_live_preview", None)
             if value is not None:

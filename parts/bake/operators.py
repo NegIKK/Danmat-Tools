@@ -2,7 +2,7 @@
 
 import bpy
 
-from ...libs import main_tools
+from . import naming
 
 class OBJECT_OT_RenameSimple(bpy.types.Operator):
     """Set suffixes. Active object - Lowpoly, Other Selected objects - Highpoly
@@ -18,17 +18,17 @@ class OBJECT_OT_RenameSimple(bpy.types.Operator):
 
         scene = bpy.context.scene
 
-        separator = getattr(scene.danmat_tools_props, 'digits_separator')
-        wire_after_rename = getattr(scene.danmat_tools_props, 'wire_after_rename')
-        hide_after_rename = getattr(scene.danmat_tools_props, 'hide_after_rename')
+        separator = scene.dnmt_bake.digits_separator
+        wire_after_rename = scene.dnmt_bake.wire_after_rename
+        hide_after_rename = scene.dnmt_bake.hide_after_rename
         
         if len(objects) <= 1:
             self.report({'WARNING'}, "Nothing to rename")
             
             return {'CANCELLED'}
         
-        main_tools.rename()
-        main_tools.swap_num_separator(objects, separator)
+        naming.rename()
+        naming.swap_num_separator(objects, separator)
 
         if wire_after_rename:
             active_object.display_type = 'WIRE'
@@ -37,11 +37,8 @@ class OBJECT_OT_RenameSimple(bpy.types.Operator):
             for obj in objects:
                 obj.hide_set(True)
 
-        # if getattr(scene.danmat_tools_props, 'use_alt_separator') == True:
-            
-
         if event.alt:
-            main_tools.set_wire_mode()
+            naming.set_wire_mode()
             bpy.ops.view3d.localview()
 
         # if event.alt:
@@ -67,7 +64,7 @@ class OBJECT_OT_BakeGroupSelect(bpy.types.Operator):
         scene = bpy.context.scene
 
         for obj in objects:
-            main_tools.select_bake_group(obj)
+            naming.select_bake_group(obj)
 
         if event.alt:
             bpy.ops.view3d.localview()
