@@ -173,14 +173,10 @@ Tests: `tests/nodes_smoke.py`.
 - [ ] Change some settings and the theme, disable the add-on, enable it: all back. Reset All Settings asks first.
 
 ## Tools in the middle of the stack (0.9.32, menus in 0.9.36)
-- [ ] Right click on a modifier's name or icons: Edit Mesh after <name>; on Edit Mesh also Restore Modifiers. Same in Add Modifier.
-- [ ] The same on a row of the Modifier List add-on; Preferences > Edit Mesh in Modifier List off: gone there, kept in Blender's stack.
 - [ ] N-panel > Develop: Pick Edges, Seam, Support Boolean, the old Testing tools.
 - [ ] Pick Edges on a Boolean: loop select (Alt+click) works, Bevel / Support Loops starts the width modal at once.
 - [ ] The normal DNMT Bevel key while picking does the same.
 - [ ] Move / rotate / scale the cutter: the bevel follows. Marks > Change Edges: the edges come selected.
 - [ ] Seam Bevel on a Boolean, then change the cutter's depth and mesh: the bevel stays on the seam.
-- [ ] Edit Mesh in the middle of a real stack: baked modifiers stay in the list switched off, Edit Mesh below them; Tab edits; Restore Modifiers asks, then brings all back.
-- [ ] The same with the Modifier List add-on: baked rows are greyed with a snowflake.
 - [ ] Pick Edges on objects with node modifiers (Circle/Slot, Distribute): no crash (0.9.33).
-- [ ] One Ctrl+Z after each of them; save, reopen: Restore still works.
+- [ ] One Ctrl+Z after each of them.

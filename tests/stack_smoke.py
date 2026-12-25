@@ -1,4 +1,4 @@
-"""Headless checks of mods/stack_edit.py: Edit Mesh / Restore, picked edges, seam bevels.
+"""Headless checks of mods/stack_edit.py: picked edges, seam bevels.
 
     blender -b --factory-startup --python tests/stack_smoke.py
 """
@@ -7,7 +7,6 @@ import os
 import pathlib
 import sys
 import tempfile
-import types
 import time
 
 import bmesh
@@ -28,7 +27,6 @@ tmp = pathlib.Path(tempfile.mkdtemp())
 os.symlink(ROOT, tmp / "dnmtools")
 sys.path.insert(0, str(tmp))
 import dnmtools as addon  # noqa: E402
-from dnmtools.core import preferences  # noqa: E402
 from dnmtools.modules.mods import bevel_data, stack_edit  # noqa: E402
 from dnmtools.modules.utilities import nodes, utility_tree  # noqa: E402
 
@@ -110,76 +108,39 @@ def rim(co):
     return abs(co.z - 1) < 1e-4 and abs(co.x - 0.33) < 0.401 and abs(co.y - 0.21) < 0.251
 
 
-# --- Edit Mesh / Restore ----------------------------------------------------------------------------
-host, cutter, _mod = scene(rot=(0.3, 0.2, 0.1))
-host.modifiers.new("Taper", 'SIMPLE_DEFORM').angle = 0.0
-off = host.modifiers.new("Off", 'DISPLACE')
-off.show_viewport = False
-tail = host.modifiers.new("Tri", 'TRIANGULATE')
-host.modifiers.move(host.modifiers.find("Off"), 0)
-ALL = ['DISPLACE', 'BOOLEAN', 'SIMPLE_DEFORM', 'TRIANGULATE']
-start, original = info(host), host.data
-host.modifiers.active = host.modifiers["Slot"]
+# --- a stack with the marker of the DNMT Edit Mesh add-on ----------------------------------------------
+def bake(obj, index):
+    """What that add-on leaves: modifiers 0..index off, their result in the mesh, the marker after them."""
+    obj.data = stack_edit.stage_mesh(obj, index)
+    for m in list(obj.modifiers)[:index + 1]:
+        m.show_viewport = False
+    marker = obj.modifiers.new("Edit Mesh", 'NODES')
+    group = marker.node_group = bpy.data.node_groups.get("Edit Mesh") or bpy.data.node_groups.new("Edit Mesh", 'GeometryNodeTree')
+    if not group.nodes:
+        for way in ('OUTPUT', 'INPUT'):
+            group.interface.new_socket("Geometry", in_out=way, socket_type='NodeSocketGeometry')
+        group.links.new(group.nodes.new('NodeGroupInput').outputs[0], group.nodes.new('NodeGroupOutput').inputs[0])
+    obj.modifiers.move(len(obj.modifiers) - 1, index + 1)
 
 
-def shown(obj):
-    return "".join("1" if m.show_viewport else "0" for m in obj.modifiers)
-
-
-check(ops.edit_mesh_here() == {'FINISHED'} and host.mode == 'EDIT', "edit mesh: straight into Edit Mode")
-bpy.ops.object.mode_set(mode='OBJECT')
-check(names(host) == ['DISPLACE', 'BOOLEAN', 'Edit Mesh', 'SIMPLE_DEFORM', 'TRIANGULATE'] and shown(host) == "00111",
-      f"edit mesh: baked ones stay in the list switched off, Edit Mesh after them ({names(host)} {shown(host)})")
-check(host.modifiers.active.name == "Edit Mesh", "edit mesh: it is the active modifier")
-check(info(host) == start and len(host.data.vertices) == 16, f"edit mesh: the same result ({info(host)})")
-cutter.location.x -= 0.2
-check(info(host) == start, "edit mesh: the cutter no longer changes it")
-cutter.location.x += 0.2
-host.data.vertices[0].co.x -= 0.5
-host.data.update()
-edited = info(host)
-check(edited != start, "edit mesh: hand edits go through the live modifiers")
-host.modifiers.active = host.modifiers["Slot"]
-check(ops.edit_mesh_here() == {'CANCELLED'} and not ops.marks_start.poll() and len(host.modifiers) == 5, "edit mesh: no tools on a baked modifier")
-host.modifiers.active = host.modifiers["Edit Mesh"]
-check(ops.marks_start(modifier="Slot") == {'CANCELLED'} and ops.edit_mesh_here(modifier="Slot") == {'CANCELLED'}
-      and bpy.context.mode == 'OBJECT' and len(host.modifiers) == 5, "edit mesh: nor on a baked modifier given by name")
-ops.edit_mesh_here()
-check(host.mode == 'EDIT' and len(host.modifiers) == 5, "edit mesh: on Edit Mesh itself - only Edit Mode")
-bpy.ops.object.mode_set(mode='OBJECT')
-host.modifiers.active = host.modifiers["Taper"]
-ops.edit_mesh_here()
-bpy.ops.object.mode_set(mode='OBJECT')
-check(names(host).count('Edit Mesh') == 2 and shown(host) == "000011" and info(host) == edited, f"edit mesh: a second level ({shown(host)})")
-name = bevel_data.new_attr_name()
-bevel_data.assign([(host, [0])], name, bevel_data.DEFAULT_PARAMS, smoothing=False)
-check(names(host)[-2:] == ['TRIANGULATE', 'BEVEL'] or names(host)[4:6] == ['Edit Mesh', 'BEVEL'], "edit mesh: a new bevel goes after it")
-bevel_data.remove_bevel(bpy.context.scene, name)
-copy = host.copy()
-copy.data = host.data.copy()
-bpy.context.scene.collection.objects.link(copy)
-check(ops.stack_restore('EXEC_DEFAULT') == {'FINISHED'} and shown(host) == "00111" and info(host) == edited, "restore: one level back, with the edits of the level below")
-check(ops.stack_restore('EXEC_DEFAULT') == {'FINISHED'} and names(host) == ALL and shown(host) == "0111", "restore: all modifiers, the one that was off stays off")
-check(info(host) == start, "restore: the first result")
-check(not ops.stack_restore.poll() and not [k for k in host.keys() if "edit_mesh" in k], "restore: nothing left")
-activate(copy)
-copy.modifiers.remove(copy.modifiers[4])                # the marker deleted by hand: still a way back
-ops.stack_restore('EXEC_DEFAULT')
-ops.stack_restore('EXEC_DEFAULT')
-check(names(copy) == ALL and info(copy) == start and copy.data is not host.data, "restore: a duplicate, its marker deleted, has its own way back")
-host.modifiers["Slot"].show_viewport = False
-check(stack_edit.freeze(host, 1) == ["Off", "Slot"], "edit mesh: modifiers that are off are reported")
-
-# a bevel among the baked ones: Clean Up leaves it, its used-up weights are not in the new mesh
 host, cutter, mod = scene()
 name = bevel_data.new_attr_name()
 bevel_data.assign([(host, [0, 1])], name, bevel_data.DEFAULT_PARAMS, smoothing=False)
+host.modifiers.new("Tri", 'TRIANGULATE')
 start = info(host)
-stack_edit.freeze(host, 1)
-check(name not in host.data.attributes and info(host) == start, "edit mesh: used-up bevel weights are gone")
+bake(host, 1)
+ORDER = ['BOOLEAN', 'BEVEL', 'Edit Mesh', 'TRIANGULATE']
+check(names(host) == ORDER and info(host)[0] == start[0], f"baked stack: ready ({names(host)})")
+host.modifiers.active = host.modifiers["Slot"]
+check(not ops.marks_start.poll() and not ops.seam_bevel.poll(), "baked stack: no tools on a baked modifier")
+host.modifiers.active = host.modifiers["Tri"]
+check(ops.marks_start(modifier="Slot") == {'CANCELLED'} and bpy.context.mode == 'OBJECT', "baked stack: nor on one given by name")
+second = bevel_data.new_attr_name()
+bevel_data.assign([(host, [0])], second, bevel_data.DEFAULT_PARAMS, smoothing=False)
+check(names(host).index('Edit Mesh') < list(host.modifiers).index(bevel_data.bevel_mods(host)[second]), f"baked stack: a new bevel goes after the marker ({names(host)})")
+bevel_data.remove_bevel(bpy.context.scene, second)
 bevel_data.cleanup(bpy.context.scene)
-stack_edit.restore(host)
-check(names(host) == ['BOOLEAN', 'BEVEL'] and info(host) == start, "edit mesh: Clean Up keeps a baked bevel, Restore brings it back")
+check(names(host) == ORDER, "baked stack: Clean Up keeps a baked bevel")
 
 # a node result can have the edge selection stored on points: writing it crashed Blender (Pick Edges, 0.9.32)
 reset()
@@ -324,30 +285,9 @@ def menu(function):
 
 host, cutter, mod = scene()
 check(panel() == ["After Slot", "Pick Edges", "Seam Bevel", "Seam Support Loops"], f"panel: tools for the active modifier ({panel()})")
-check(menu(stack_edit.add_menu) == ["Edit Mesh after Slot"], f"menu: Add Modifier ({menu(stack_edit.add_menu)})")
-
-
-def right_click(area='PROPERTIES', **button):
-    """The menu Blender would show for that button."""
-    data = {"active_object": bpy.context.active_object, "area": types.SimpleNamespace(type=area)}
-    texts = []
-    stack_edit.modifier_menu(types.SimpleNamespace(layout=Layout(texts)), types.SimpleNamespace(**data, **button))
-    return texts
-
-
-ROW = {"button_pointer": host, "button_prop": types.SimpleNamespace(identifier="ml_modifier_active_index")}
-prefs = types.SimpleNamespace(modifier_list_menu=True)
-get_prefs, preferences.get_prefs = preferences.get_prefs, lambda: prefs
-check(right_click(button_pointer=mod) == ["Edit Mesh after Slot"], "right click: a modifier")
-check(right_click(button_pointer=cutter) == right_click() == right_click(button_pointer=host.data) == [], "right click: other buttons are untouched")
-check(right_click(**ROW) == right_click('VIEW_3D', button_pointer=mod) == ["Edit Mesh after Slot"], "right click: Modifier List")
-prefs.modifier_list_menu = False
-check(right_click(**ROW) == right_click('VIEW_3D', button_pointer=mod) == [] and right_click(button_pointer=mod) != [],
-      "right click: switched off for Modifier List only")
-preferences.get_prefs = get_prefs
 check(menu(stack_edit.edges_menu) == [], "menu: right click is untouched outside picking")
 ops.marks_start()
-check(menu(stack_edit.edges_menu)[-1] == "Cancel Picking" and menu(stack_edit.add_menu) == [], "menu: right click while picking")
+check(menu(stack_edit.edges_menu)[-1] == "Cancel Picking", "menu: right click while picking")
 check(panel() == ["Bevel", "Support Loops", ""], f"panel: while picking ({panel()})")
 pick(bpy.context.active_object, lambda co: False)
 try:
@@ -356,9 +296,6 @@ except RuntimeError:                                    # a warning report raise
     result = {'CANCELLED'}
 check(result == {'CANCELLED'} and bpy.context.mode == 'EDIT_MESH', "pick: nothing selected - picking goes on")
 ops.marks_cancel()
-ops.edit_mesh_here()
-bpy.ops.object.mode_set(mode='OBJECT')
-check(menu(stack_edit.add_menu) == ["Edit Mesh", "Restore Modifiers"], f"panel: after Edit Mesh ({panel()})")
 
 # --- a heavy object ---------------------------------------------------------------------------------------
 host, cutter, mod = scene('MANIFOLD', cuts=127)

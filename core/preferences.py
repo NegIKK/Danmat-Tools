@@ -233,13 +233,6 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
         max=1.0,
     ) # type: ignore
 
-    modifier_list_menu: bpy.props.BoolProperty(
-        name="Edit Mesh in Modifier List",
-        description=("Show Edit Mesh in the right-click menu inside the Modifier List add-on too. "
-                     "Turn it off if an update of that add-on breaks it"),
-        default=True,
-    ) # type: ignore
-
     settings_restored: bpy.props.BoolProperty(default=False, options={'HIDDEN'}) # type: ignore
 
     show_theme: bpy.props.BoolProperty(name="Theme", default=False) # type: ignore
@@ -299,10 +292,6 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
         row = sub.row(align=True)
         for name in ("bevel_harden_normals", "bevel_clamp_overlap", "bevel_loop_slide"):
             row.prop(self, name, toggle=True)
-
-        box = layout.box()
-        box.label(text="Modifiers")
-        box.prop(self, "modifier_list_menu")
 
         box = layout.box()
         box.label(text="HUD")

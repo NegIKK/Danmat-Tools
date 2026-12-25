@@ -511,3 +511,7 @@ with support loops. Decisions:
 ## 0.9.37 (2026-12-25): standalone Edit Mesh
 - Edit Mesh is also a separate add-on now (`../DNMT Edit Mesh`, same format). While it is on, DNMTools hides its
   own Edit Mesh menu items. A fix in one of them belongs in the other too.
+
+## 0.9.38 (2026-12-25): Edit Mesh is gone from here
+- Edit Mesh / Restore Modifiers live only in the separate DNMT Edit Mesh add-on (same data, it restores objects
+  frozen here since 0.9.33). DNMTools only recognises the marker: no bevel goes among baked modifiers.
