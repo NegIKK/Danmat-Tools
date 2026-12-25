@@ -1,7 +1,8 @@
 """Work on the mesh in the middle of the modifier stack.
 
 No list of its own: every tool works after the active modifier of Blender's list (or Modifier
-List's). The buttons are a row above the modifiers in the Properties editor and the Add Modifier menu.
+List's). Edit Mesh is in the right-click menu of a modifier and in Add Modifier; the unfinished tools
+(picked edges, seam bevels) are in the Develop panel of the N-panel.
 
 - Edit Mesh: the modifiers up to the chosen one are baked into the object's mesh and stay in the
   list switched off ("frozen"), an "Edit Mesh" modifier (a node group that passes the mesh through)
@@ -423,7 +424,6 @@ class _StackOperator:
             return False
         return True
 
-
     def baked(self, obj, mod):
         """The modifier named by the call (not only the active one) is above an Edit Mesh."""
         if _index(obj, mod) >= frozen_count(obj) - 1:
@@ -438,6 +438,12 @@ class DNMTMODS_OT_edit_mesh(_StackOperator, bpy.types.Operator):
     bl_description = ("Bake the modifiers up to and including the active one into the mesh and edit it by hand; the modifiers "
                       "after it stay live. An Edit Mesh modifier marks the place. Restore Modifiers brings the baked ones "
                       "back (the mesh edits are lost then)")
+
+    @classmethod
+    def poll(cls, context):                 # not about the active modifier: a menu names another one, see baked()
+        obj = context.active_object
+        return (context.mode == 'OBJECT' and obj is not None and obj.type == 'MESH' and len(obj.modifiers) > 0
+                and session_host(obj) is None and obj.visible_get())
 
     def execute(self, context):
         obj = context.active_object
@@ -576,71 +582,101 @@ class DNMTMODS_OT_seam(_StackOperator, bpy.types.Operator):
         return {'FINISHED'}
 
 
-def _draw_picking(layout):
+def draw_picking(layout):
     row = layout.row(align=True)
     for kind, label, _desc in KINDS:
         row.operator(DNMTMODS_OT_marks_finish.bl_idname, text=label).kind = kind
     row.operator(DNMTMODS_OT_marks_cancel.bl_idname, text="", icon='X')
 
 
-def draw(layout, context):
-    """The row above the modifier list: tools for the active modifier."""
+def draw_develop(layout, context):
+    """Unfinished tools for the active modifier (the Develop panel)."""
     obj = context.active_object
     if session_host(obj) is not None:
-        _draw_picking(layout)
+        draw_picking(layout)
         return
     active = chosen(obj)
-    if active is not None:
-        row = layout.row(align=True)
-        row.operator(DNMTMODS_OT_edit_mesh.bl_idname, icon='EDITMODE_HLT')
-        marks = nodes.is_group(active, nodes.EDGE_MARKS)
-        row.operator(DNMTMODS_OT_marks_start.bl_idname, text="Change Edges" if marks else "Pick Edges", icon='EDGESEL')
-        if active.type == 'BOOLEAN':
-            row = layout.row(align=True)
-            for kind, label, _desc in KINDS:
-                row.operator(DNMTMODS_OT_seam.bl_idname, text="Seam " + label).kind = kind
+    if active is None:
+        layout.label(text="Select a mesh with modifiers", icon='INFO')
+        return
+    layout.label(text=f"After {active.name}", icon='MODIFIER')
+    col = layout.column(align=True)
+    marks = nodes.is_group(active, nodes.EDGE_MARKS)
+    col.operator(DNMTMODS_OT_marks_start.bl_idname, text="Change Edges" if marks else "Pick Edges", icon='EDGESEL')
+    row = col.row(align=True)
+    for kind, label, _desc in KINDS:
+        row.operator(DNMTMODS_OT_seam.bl_idname, text="Seam " + label).kind = kind
+
+
+CLASSES = (DNMTMODS_OT_edit_mesh, DNMTMODS_OT_stack_restore, DNMTMODS_OT_marks_start,
+           DNMTMODS_OT_marks_finish, DNMTMODS_OT_marks_cancel, DNMTMODS_OT_seam)
+
+ML_INDEX = "ml_modifier_active_index"       # the row property of the Modifier List add-on
+
+
+def _in_modifier_list(context, prop):
+    """The menu was opened in the Modifier List add-on: on a row, in its sidebar or popup, or in the
+    Modifiers tab it has taken over."""
+    if getattr(prop, "identifier", "") == ML_INDEX or context.area is None or context.area.type != 'PROPERTIES':
+        return True
+    panel = getattr(bpy.types, "DATA_PT_modifiers", None)
+    return panel is None or not panel.__module__.startswith("bl_ui")
+
+
+def _modifier_list_allowed():
+    from ...core.preferences import get_prefs
+
+    prefs = get_prefs()
+    return prefs is None or prefs.modifier_list_menu
+
+
+def clicked_modifier(context):
+    """The modifier of the active object under the right click, or None."""
+    obj = context.active_object
+    if obj is None or obj.type != 'MESH' or session_host(obj) is not None:
+        return None
+    pointer, prop = getattr(context, "button_pointer", None), getattr(context, "button_prop", None)
+    operator = getattr(context, "button_operator", None)
+    mod = None
+    if isinstance(pointer, bpy.types.Modifier):
+        if pointer.id_data == obj:
+            mod = obj.modifiers.get(pointer.name)
+    elif isinstance(pointer, bpy.types.Object):
+        if pointer == obj and getattr(prop, "identifier", "") == ML_INDEX:      # a row: Blender does not say which
+            mod = obj.modifiers.active
+    elif operator is not None and operator.bl_rna.identifier.startswith("OBJECT_OT_modifier_"):
+        mod = obj.modifiers.get(getattr(operator, "modifier", ""))              # the icon, X
+    if mod is not None and _in_modifier_list(context, prop) and not _modifier_list_allowed():
+        return None
+    return mod
+
+
+def _draw_edit_mesh(layout, obj, mod):
+    layout.operator_context = 'INVOKE_DEFAULT'
+    if mod is not None:
+        row = layout.row()
+        row.enabled = _index(obj, mod) >= frozen_count(obj) - 1                 # not a baked one
+        text = "Edit Mesh" if is_edit_mesh(mod) else f"Edit Mesh after {mod.name}"
+        row.operator(DNMTMODS_OT_edit_mesh.bl_idname, text=text, icon='EDITMODE_HLT').modifier = mod.name
     if can_restore(obj):
         layout.operator(DNMTMODS_OT_stack_restore.bl_idname, icon='LOOP_BACK')
 
 
-class DNMTMODS_PT_modifier_tools(bpy.types.Panel):
-    """A panel of its own, not a part of DATA_PT_modifiers: Modifier List replaces that one."""
-    bl_idname = "DNMTMODS_PT_modifier_tools"
-    bl_label = "DNMT Modifier Tools"
-    bl_space_type = 'PROPERTIES'
-    bl_region_type = 'WINDOW'
-    bl_context = "modifier"
-    bl_options = {'HIDE_HEADER'}
-    bl_order = -1                       # above the modifiers
-
-    @classmethod
-    def poll(cls, context):
-        obj = context.active_object
-        if obj is None or context.object is not None and context.object != obj:       # a pinned object
-            return False
-        return session_host(obj) is not None or chosen(obj) is not None or can_restore(obj)
-
-    def draw(self, context):
-        draw(self.layout, context)
-
-
-CLASSES = (DNMTMODS_OT_edit_mesh, DNMTMODS_OT_stack_restore, DNMTMODS_OT_marks_start,
-           DNMTMODS_OT_marks_finish, DNMTMODS_OT_marks_cancel, DNMTMODS_OT_seam, DNMTMODS_PT_modifier_tools)
+def modifier_menu(self, context):
+    """Right click on a modifier, in Blender's stack or in the Modifier List add-on."""
+    mod = clicked_modifier(context)
+    if mod is not None:
+        self.layout.separator()
+        _draw_edit_mesh(self.layout, context.active_object, mod)
 
 
 def add_menu(self, context):
-    """Add Modifier: the same tools, after the active modifier."""
-    active = chosen(context.active_object)
-    if active is None:
+    """Add Modifier. Restore is here too: with no modifier left there is nothing to right-click."""
+    obj = context.active_object
+    if session_host(obj) is not None or chosen(obj) is None and not can_restore(obj):
         return
-    layout = self.layout
-    layout.separator()
-    layout.label(text=f"After {active.name}")
-    layout.operator(DNMTMODS_OT_edit_mesh.bl_idname, icon='EDITMODE_HLT')
-    layout.operator(DNMTMODS_OT_marks_start.bl_idname, icon='EDGESEL')
-    if active.type == 'BOOLEAN':
-        for kind, label, _desc in KINDS:
-            layout.operator(DNMTMODS_OT_seam.bl_idname, text="Seam " + label, icon='MOD_BEVEL').kind = kind
+    self.layout.separator()
+    _draw_edit_mesh(self.layout, obj, chosen(obj))
 
 
 def edges_menu(self, context):
@@ -659,9 +695,11 @@ def register():
         bpy.utils.register_class(cls)
     bpy.types.OBJECT_MT_modifier_add.append(add_menu)
     bpy.types.VIEW3D_MT_edit_mesh_context_menu.prepend(edges_menu)
+    bpy.types.UI_MT_button_context_menu.append(modifier_menu)
 
 
 def unregister():
+    bpy.types.UI_MT_button_context_menu.remove(modifier_menu)
     bpy.types.VIEW3D_MT_edit_mesh_context_menu.remove(edges_menu)
     bpy.types.OBJECT_MT_modifier_add.remove(add_menu)
     for cls in reversed(CLASSES):

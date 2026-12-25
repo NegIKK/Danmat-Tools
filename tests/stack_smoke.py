@@ -7,6 +7,7 @@ import os
 import pathlib
 import sys
 import tempfile
+import types
 import time
 
 import bmesh
@@ -27,6 +28,7 @@ tmp = pathlib.Path(tempfile.mkdtemp())
 os.symlink(ROOT, tmp / "dnmtools")
 sys.path.insert(0, str(tmp))
 import dnmtools as addon  # noqa: E402
+from dnmtools.core import preferences  # noqa: E402
 from dnmtools.modules.mods import bevel_data, stack_edit  # noqa: E402
 from dnmtools.modules.utilities import nodes, utility_tree  # noqa: E402
 
@@ -138,7 +140,7 @@ host.data.update()
 edited = info(host)
 check(edited != start, "edit mesh: hand edits go through the live modifiers")
 host.modifiers.active = host.modifiers["Slot"]
-check(not ops.edit_mesh_here.poll() and not ops.marks_start.poll(), "edit mesh: no tools on a baked modifier")
+check(ops.edit_mesh_here() == {'CANCELLED'} and not ops.marks_start.poll() and len(host.modifiers) == 5, "edit mesh: no tools on a baked modifier")
 host.modifiers.active = host.modifiers["Edit Mesh"]
 check(ops.marks_start(modifier="Slot") == {'CANCELLED'} and ops.edit_mesh_here(modifier="Slot") == {'CANCELLED'}
       and bpy.context.mode == 'OBJECT' and len(host.modifiers) == 5, "edit mesh: nor on a baked modifier given by name")
@@ -310,7 +312,7 @@ class Layout:
 
 def panel():
     texts = []
-    stack_edit.draw(Layout(texts), bpy.context)
+    stack_edit.draw_develop(Layout(texts), bpy.context)
     return texts
 
 
@@ -321,8 +323,28 @@ def menu(function):
 
 
 host, cutter, mod = scene()
-check(panel() == ["Edit Mesh", "Pick Edges", "Seam Bevel", "Seam Support Loops"], f"panel: tools for the active modifier ({panel()})")
-check(menu(stack_edit.add_menu) == ["After Slot", "Edit Mesh", "Pick Edges", "Seam Bevel", "Seam Support Loops"], f"menu: Add Modifier ({menu(stack_edit.add_menu)})")
+check(panel() == ["After Slot", "Pick Edges", "Seam Bevel", "Seam Support Loops"], f"panel: tools for the active modifier ({panel()})")
+check(menu(stack_edit.add_menu) == ["Edit Mesh after Slot"], f"menu: Add Modifier ({menu(stack_edit.add_menu)})")
+
+
+def right_click(area='PROPERTIES', **button):
+    """The menu Blender would show for that button."""
+    data = {"active_object": bpy.context.active_object, "area": types.SimpleNamespace(type=area)}
+    texts = []
+    stack_edit.modifier_menu(types.SimpleNamespace(layout=Layout(texts)), types.SimpleNamespace(**data, **button))
+    return texts
+
+
+ROW = {"button_pointer": host, "button_prop": types.SimpleNamespace(identifier="ml_modifier_active_index")}
+prefs = types.SimpleNamespace(modifier_list_menu=True)
+get_prefs, preferences.get_prefs = preferences.get_prefs, lambda: prefs
+check(right_click(button_pointer=mod) == ["Edit Mesh after Slot"], "right click: a modifier")
+check(right_click(button_pointer=cutter) == right_click() == right_click(button_pointer=host.data) == [], "right click: other buttons are untouched")
+check(right_click(**ROW) == right_click('VIEW_3D', button_pointer=mod) == ["Edit Mesh after Slot"], "right click: Modifier List")
+prefs.modifier_list_menu = False
+check(right_click(**ROW) == right_click('VIEW_3D', button_pointer=mod) == [] and right_click(button_pointer=mod) != [],
+      "right click: switched off for Modifier List only")
+preferences.get_prefs = get_prefs
 check(menu(stack_edit.edges_menu) == [], "menu: right click is untouched outside picking")
 ops.marks_start()
 check(menu(stack_edit.edges_menu)[-1] == "Cancel Picking" and menu(stack_edit.add_menu) == [], "menu: right click while picking")
@@ -336,7 +358,7 @@ check(result == {'CANCELLED'} and bpy.context.mode == 'EDIT_MESH', "pick: nothin
 ops.marks_cancel()
 ops.edit_mesh_here()
 bpy.ops.object.mode_set(mode='OBJECT')
-check(panel() == ["Edit Mesh", "Pick Edges", "Restore Modifiers"], f"panel: after Edit Mesh ({panel()})")
+check(menu(stack_edit.add_menu) == ["Edit Mesh", "Restore Modifiers"], f"panel: after Edit Mesh ({panel()})")
 
 # --- a heavy object ---------------------------------------------------------------------------------------
 host, cutter, mod = scene('MANIFOLD', cuts=127)

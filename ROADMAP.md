@@ -501,3 +501,9 @@ with support loops. Decisions:
 - The Edit Stack panel with its own modifier list is gone: the tools follow the active modifier of the normal
   list. A header-less panel above it (Properties > Modifiers, also over Modifier List), Add Modifier, and
   while picking edges the N-panel and the right-click menu.
+
+## 0.9.36 (2026-12-25): Edit Mesh in the right-click menu, Develop panel
+- Edit Mesh / Restore Modifiers: right click on a modifier (`UI_MT_button_context_menu`), in Blender's stack and
+  in the Modifier List add-on (preference `modifier_list_menu` turns the latter off), and Add Modifier.
+- The button row above the modifiers (0.9.35) is gone.
+- N-panel > Develop: Pick Edges, Seam Bevel, Support Boolean (out of Nodes and the pie) and the old Testing panel.

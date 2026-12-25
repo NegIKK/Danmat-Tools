@@ -147,7 +147,7 @@ class DNMTMODS_PT_picking(_Panel, bpy.types.Panel):
         return stack_edit.session_host(context.active_object) is not None
 
     def draw(self, context):
-        stack_edit.draw(self.layout, context)
+        stack_edit.draw_picking(self.layout)
 
 
 CLASSES = (DNMTMODS_PT_bevels, DNMTMODS_PT_picking, DNMTMODS_PT_print_offset)

@@ -172,9 +172,10 @@ Tests: `tests/nodes_smoke.py`.
       proxy with its copied cutters.
 - [ ] Change some settings and the theme, disable the add-on, enable it: all back. Reset All Settings asks first.
 
-## Tools in the middle of the stack (0.9.32, buttons moved in 0.9.35)
-- [ ] Properties > Modifiers: a row of buttons above the list follows the active modifier; also in Add Modifier and with Modifier List.
-- [ ] Seam Bevel pressed in the Properties editor: the width modal starts in the viewport.
+## Tools in the middle of the stack (0.9.32, menus in 0.9.36)
+- [ ] Right click on a modifier's name or icons: Edit Mesh after <name>; on Edit Mesh also Restore Modifiers. Same in Add Modifier.
+- [ ] The same on a row of the Modifier List add-on; Preferences > Edit Mesh in Modifier List off: gone there, kept in Blender's stack.
+- [ ] N-panel > Develop: Pick Edges, Seam, Support Boolean, the old Testing tools.
 - [ ] Pick Edges on a Boolean: loop select (Alt+click) works, Bevel / Support Loops starts the width modal at once.
 - [ ] The normal DNMT Bevel key while picking does the same.
 - [ ] Move / rotate / scale the cutter: the bevel follows. Marks > Change Edges: the edges come selected.

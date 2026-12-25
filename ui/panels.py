@@ -3,6 +3,7 @@ import bpy
 from ..core import ADDON_ID
 from ..dev import dev_operators
 from ..modules.mesh import operators as mesh_ops
+from ..modules.mods import stack_edit
 from ..modules.naming import operators as naming_ops
 from ..modules.utilities import operators as utility_ops
 from . import pie, sections
@@ -158,35 +159,27 @@ class VIEW3D_PT_MeshEdit(VIEW3D_PT_DanmatPanel, bpy.types.Panel):
 
 
 
-class VIEW3D_PT_Testing(VIEW3D_PT_DanmatPanel, bpy.types.Panel):
-    bl_parent_id = "VIEW3D_PT_Main"
-    bl_label = "Testing"
+class VIEW3D_PT_Develop(VIEW3D_PT_DanmatPanel, bpy.types.Panel):
+    """Everything unfinished, away from the working tools."""
+    bl_label = "Develop"
+    bl_options = {'DEFAULT_CLOSED'}
 
     def draw(self, context):
         layout = self.layout
-        scene = context.scene
-
-        col = layout.column(align=True)
-        row = col.row(align=True)
+        layout.label(text="Unfinished: may change or break", icon='ERROR')
+        box = layout.box()
+        box.label(text="Bevels inside the stack")
+        stack_edit.draw_develop(box, context)
+        box = layout.box()
+        box.label(text="Nodes")
+        sections.draw_nodes_develop(box, context)
+        box = layout.box()
+        box.label(text="Testing")
+        col = box.column(align=True)
         col.operator(dev_operators.OBJECT_OT_testOperator1.bl_idname)
-        # col.operator(dev_operators.VIEW3D_OT_3DOverlay.bl_idname)
-        # col.operator(operators.VIEW3D_OT_overlay_example.bl_idname)
-        # col.separator()
-        # col.operator(operators.VIEW3D_OT_overlay_select_object.bl_idname)
-        col.separator()
-        
-        # col.operator(dev_operators.MESH_OT_SmartEdge.bl_idname)
-        # col.operator(dev_operators.VIEW3D_OT_Focus.bl_idname)
-        # col.operator(dev_operators.MESH_OT_align_geo.bl_idname)
         col.operator(dev_operators.VIEW3D_OT_SymmetryByAxisModal.bl_idname)
         col.operator(dev_operators.MESH_OT_SetLength.bl_idname)
-        col.operator(dev_operators.MESH_OT_SetLength.bl_idname)
-        col.separator()
-        col.prop(scene.danmat_tools_props, "set_length_ignore_wire_bbox")
-        # col.operator(dev_operators.MESH_OT_Symmetrize.bl_idname)
-
-        # col.operator(operators.OBJECT_OT_GetModifiersObjects.bl_idname)
-
+        col.prop(context.scene.danmat_tools_props, "set_length_ignore_wire_bbox")
 
 
 # Pie Menu
@@ -211,7 +204,7 @@ classes_to_register = [
     # PT_Remesh,
     VIEW3D_PT_MeshEdit,
     VIEW3D_PT_Naming,
-    VIEW3D_PT_Testing,
+    VIEW3D_PT_Develop,
 ]
 
 def _panels():
