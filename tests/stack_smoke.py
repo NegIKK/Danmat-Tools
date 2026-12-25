@@ -1,4 +1,4 @@
-"""Headless checks of Edit Stack: Edit Mesh / Restore, picked edges, seam bevels.
+"""Headless checks of mods/stack_edit.py: Edit Mesh / Restore, picked edges, seam bevels.
 
     blender -b --factory-startup --python tests/stack_smoke.py
 """
@@ -299,6 +299,9 @@ class Layout:
         self.texts.append(text if text is not None else rna.name)
         return type("Props", (), {})()
 
+    def separator(self):
+        pass
+
     def column(self, **_kw):
         return Layout(self.texts)
 
@@ -311,10 +314,19 @@ def panel():
     return texts
 
 
+def menu(function):
+    texts = []
+    function(type("Menu", (), {"layout": Layout(texts)})(), bpy.context)
+    return texts
+
+
 host, cutter, mod = scene()
-check("Slot" in panel() and "Pick Edges" in panel() and "Restore Modifiers" not in panel(), f"panel: tools ({panel()})")
+check(panel() == ["Edit Mesh", "Pick Edges", "Seam Bevel", "Seam Support Loops"], f"panel: tools for the active modifier ({panel()})")
+check(menu(stack_edit.add_menu) == ["After Slot", "Edit Mesh", "Pick Edges", "Seam Bevel", "Seam Support Loops"], f"menu: Add Modifier ({menu(stack_edit.add_menu)})")
+check(menu(stack_edit.edges_menu) == [], "menu: right click is untouched outside picking")
 ops.marks_start()
-check(panel()[1:] == ["Bevel", "Support Loops", "Cancel"], f"panel: while picking ({panel()})")
+check(menu(stack_edit.edges_menu)[-1] == "Cancel Picking" and menu(stack_edit.add_menu) == [], "menu: right click while picking")
+check(panel() == ["Bevel", "Support Loops", ""], f"panel: while picking ({panel()})")
 pick(bpy.context.active_object, lambda co: False)
 try:
     result = ops.marks_finish()
@@ -324,7 +336,7 @@ check(result == {'CANCELLED'} and bpy.context.mode == 'EDIT_MESH', "pick: nothin
 ops.marks_cancel()
 ops.edit_mesh_here()
 bpy.ops.object.mode_set(mode='OBJECT')
-check("Edit Mesh" in panel() and "Restore Modifiers" in panel(), f"panel: after Edit Mesh ({panel()})")
+check(panel() == ["Edit Mesh", "Pick Edges", "Restore Modifiers"], f"panel: after Edit Mesh ({panel()})")
 
 # --- a heavy object ---------------------------------------------------------------------------------------
 host, cutter, mod = scene('MANIFOLD', cuts=127)

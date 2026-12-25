@@ -496,3 +496,8 @@ with support loops. Decisions:
 - Edit Mesh keeps the baked modifiers in the list, switched off, with an "Edit Mesh" pass-through node after
   them: the data format of the Modifier List add-on (`edit_mesh_data_<n>`, input Index). Objects edited with
   0.9.32 can still be restored.
+
+## 0.9.35 (2026-12-25): no separate Edit Stack
+- The Edit Stack panel with its own modifier list is gone: the tools follow the active modifier of the normal
+  list. A header-less panel above it (Properties > Modifiers, also over Modifier List), Add Modifier, and
+  while picking edges the N-panel and the right-click menu.

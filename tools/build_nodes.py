@@ -1717,7 +1717,7 @@ MARK_SPACE = "dnmt_space"                           # point attribute of the mar
 
 def build_edge_marks(name):
     t = Tree(name, "Writes an edge attribute for a Bevel modifier in the middle of the stack: edges lying on the marks "
-                   "(each mark follows its cutter), or the whole seam with one cutter. Made by Edit Stack")
+                   "(each mark follows its cutter), or the whole seam with one cutter. Made by Pick Edges / Seam Bevel")
     t.socket("Attribute", 'String', default_value="bevel_weight_edge", description="Edge attribute the Bevel modifier reads")
     t.socket("Marks", 'Object', description="Mesh whose edges say where the marked edges are")
     t.socket("Whole Seam", 'Bool', default_value=False, description="Every edge between Seam Cutter's faces and the rest")

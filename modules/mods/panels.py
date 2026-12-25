@@ -135,15 +135,22 @@ class DNMTMODS_PT_print_offset(_Panel, bpy.types.Panel):
                 col.separator()
 
 
-class DNMTMODS_PT_stack(_Panel, bpy.types.Panel):
-    bl_idname = "DNMTMODS_PT_stack"
-    bl_label = "Edit Stack"
+class DNMTMODS_PT_picking(_Panel, bpy.types.Panel):
+    """Only while edges are being picked (stack_edit.py)."""
+    bl_idname = "DNMTMODS_PT_picking"
+    bl_label = "Pick Edges"
+    bl_options = set()
+    bl_order = -1
+
+    @classmethod
+    def poll(cls, context):
+        return stack_edit.session_host(context.active_object) is not None
 
     def draw(self, context):
         stack_edit.draw(self.layout, context)
 
 
-CLASSES = (DNMTMODS_PT_bevels, DNMTMODS_PT_stack, DNMTMODS_PT_print_offset)
+CLASSES = (DNMTMODS_PT_bevels, DNMTMODS_PT_picking, DNMTMODS_PT_print_offset)
 
 
 def register():

@@ -172,11 +172,12 @@ Tests: `tests/nodes_smoke.py`.
       proxy with its copied cutters.
 - [ ] Change some settings and the theme, disable the add-on, enable it: all back. Reset All Settings asks first.
 
-## Edit Stack (0.9.32)
-- [ ] Panel Edit Stack: the pressed modifier is the active one of the Properties editor too.
+## Tools in the middle of the stack (0.9.32, buttons moved in 0.9.35)
+- [ ] Properties > Modifiers: a row of buttons above the list follows the active modifier; also in Add Modifier and with Modifier List.
+- [ ] Seam Bevel pressed in the Properties editor: the width modal starts in the viewport.
 - [ ] Pick Edges on a Boolean: loop select (Alt+click) works, Bevel / Support Loops starts the width modal at once.
 - [ ] The normal DNMT Bevel key while picking does the same.
-- [ ] Move / rotate / scale the cutter: the bevel follows. Marks > Change Picked Edges: the edges come selected.
+- [ ] Move / rotate / scale the cutter: the bevel follows. Marks > Change Edges: the edges come selected.
 - [ ] Seam Bevel on a Boolean, then change the cutter's depth and mesh: the bevel stays on the seam.
 - [ ] Edit Mesh in the middle of a real stack: baked modifiers stay in the list switched off, Edit Mesh below them; Tab edits; Restore Modifiers asks, then brings all back.
 - [ ] The same with the Modifier List add-on: baked rows are greyed with a snowflake.
