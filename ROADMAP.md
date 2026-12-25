@@ -488,3 +488,11 @@ with support loops. Decisions:
 - Marks are stored per cutter (8 slots) in its space; the seam is found from the faces: the cutter's surface on one side only.
 - Limits: a rim marked by hand is lost when the cutter's depth changes (use the seam); a Boolean with a
   Collection has no seam tool; where a cutter's face lies exactly in the object's face there is no seam edge to find.
+
+## 0.9.33 (2026-12-25): Pick Edges crash, Edit Mesh in the modifier list
+- Crash: Mesh to Curve to Mesh nodes (Circle/Slot, Distribute) leave the built-in `.select_edge` on the POINT
+  domain; writing the edge selection of such a mesh segfaults Blender 5.1 / 5.2. `stage_mesh` drops built-in
+  selection / hide flags (`_clean_flags`).
+- Edit Mesh keeps the baked modifiers in the list, switched off, with an "Edit Mesh" pass-through node after
+  them: the data format of the Modifier List add-on (`edit_mesh_data_<n>`, input Index). Objects edited with
+  0.9.32 can still be restored.

@@ -178,5 +178,7 @@ Tests: `tests/nodes_smoke.py`.
 - [ ] The normal DNMT Bevel key while picking does the same.
 - [ ] Move / rotate / scale the cutter: the bevel follows. Marks > Change Picked Edges: the edges come selected.
 - [ ] Seam Bevel on a Boolean, then change the cutter's depth and mesh: the bevel stays on the seam.
-- [ ] Edit Mesh Here in the middle of a real stack; edit; Restore Modifiers asks, then brings all back.
+- [ ] Edit Mesh in the middle of a real stack: baked modifiers stay in the list switched off, Edit Mesh below them; Tab edits; Restore Modifiers asks, then brings all back.
+- [ ] The same with the Modifier List add-on: baked rows are greyed with a snowflake.
+- [ ] Pick Edges on objects with node modifiers (Circle/Slot, Distribute): no crash (0.9.33).
 - [ ] One Ctrl+Z after each of them; save, reopen: Restore still works.

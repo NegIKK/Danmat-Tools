@@ -290,8 +290,11 @@ def target_index(obj, mod):
             last_bevel = index
         elif first_tail is None and _is_tail(other):
             first_tail = index
+    from .stack_edit import is_edit_mesh
+
+    frozen = max((k + 1 for k, m in enumerate(mods) if is_edit_mesh(m)), default=0)
     if last_bevel is not None:
-        return last_bevel + 1
+        return max(last_bevel + 1, frozen)              # never among the modifiers an Edit Mesh has baked
     if first_tail is not None:
         return first_tail
     return len(mods)
@@ -554,7 +557,12 @@ def cleanup(scene):
         if obj.type != "MESH":
             continue
         members = membership(obj)
+        from .stack_edit import frozen_count
+
+        frozen = {m.name for m in list(obj.modifiers)[:frozen_count(obj)]}      # their edges come back with Restore
         for name, mod in list(bevel_mods(obj).items()):
+            if mod.name in frozen:
+                continue
             if not members.get(name) and marks_mod(obj, name) is None:
                 obj.modifiers.remove(mod)
                 removed_mods += 1

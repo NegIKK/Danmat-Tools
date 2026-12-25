@@ -1,8 +1,11 @@
 """Edit Stack: work on the mesh in the middle of the modifier stack.
 
-- Edit Mesh Here: the modifiers up to the chosen one are applied to the object's mesh, the ones
-  after it stay live. The state before is kept in a data-only copy of the object (custom property
-  ``dnmt_stack_backup``); Restore Modifiers brings it back and drops the mesh edits. Levels nest.
+- Edit Mesh: the modifiers up to the chosen one are baked into the object's mesh and stay in the
+  list switched off ("frozen"), an "Edit Mesh" modifier (a node group that passes the mesh through)
+  marks the place, the ones after it stay live. Tab edits the baked mesh. The mesh from before is in
+  ``obj["edit_mesh_data_<n>"]``, n = the marker's Index: the format of the Modifier List add-on's
+  Edit Mesh, so its list draws ours (frozen rows) and its X button restores, and Restore here works
+  on theirs. Restore drops the mesh edits. Levels nest.
 - Marked edges: edges picked on the result of a modifier get a bevel right after it while the
   whole stack stays live. The edges are picked in Edit Mode on a temporary mesh; their places are
   kept in a small marks mesh, each in the space of the cutter whose surface it lies on, so the
@@ -11,13 +14,18 @@
 - Seam: the same node takes every edge between a boolean cutter's faces and the rest.
 """
 
+import json
+
 import bpy
 from mathutils.bvhtree import BVHTree
 
 from ..utilities import nodes
 from . import bevel_data, bevel_view, pure
 
-BACKUP = "dnmt_stack_backup"
+BACKUP = "dnmt_stack_backup"    # 0.9.32: a copy of the object instead; only restored now
+EDIT_MESH = "Edit Mesh"         # node group; Modifier List looks for this name
+DATA = "edit_mesh_data_"        # + Index: the mesh from before
+SHOWN = "dnmt_edit_mesh_shown_"  # + Index: which modifiers were on (Modifier List has nothing like it: all on)
 HOST, AFTER, EDITED = "dnmt_marks_host", "dnmt_marks_after", "dnmt_marks_edited"     # on the temporary mesh object
 SLOTS = 8                       # Cutter 1..8 of the node group
 SPACE = "dnmt_space"            # point attribute of the marks mesh: 0 the object, k = Cutter k
@@ -27,6 +35,19 @@ KINDS = [('BEVEL', "Bevel", "Round bevel on the edges"),
 
 # --- the mesh after a modifier ------------------------------------------------------------------
 
+# Built-in flags by the domain they belong to. Geometry Nodes (Mesh to Curve to Mesh and the like) can leave
+# one on another domain: writing the edge selection of such a mesh crashes Blender 5.1 / 5.2.
+FLAGS = (".select_vert", ".select_edge", ".select_poly", ".hide_vert", ".hide_edge", ".hide_poly")
+DOMAINS = {"sharp_edge": 'EDGE', "sharp_face": 'FACE'}
+
+
+def _clean_flags(mesh):
+    """A result for editing: nothing selected or hidden, no built-in flag on a wrong domain."""
+    for name in [a.name for a in mesh.attributes if a.name in FLAGS or DOMAINS.get(a.name, a.domain) != a.domain]:
+        mesh.attributes.remove(mesh.attributes[name])
+    return mesh
+
+
 def stage_mesh(obj, index):
     """New mesh: the result of the modifiers 0..``index`` as the viewport shows them."""
     later = [(m, m.show_viewport) for m in list(obj.modifiers)[index + 1:]]
@@ -35,7 +56,8 @@ def stage_mesh(obj, index):
             mod.show_viewport = False
         depsgraph = bpy.context.evaluated_depsgraph_get()
         depsgraph.update()
-        return bpy.data.meshes.new_from_object(obj.evaluated_get(depsgraph), preserve_all_data_layers=True, depsgraph=depsgraph)
+        return _clean_flags(bpy.data.meshes.new_from_object(
+            obj.evaluated_get(depsgraph), preserve_all_data_layers=True, depsgraph=depsgraph))
     finally:
         for mod, shown in later:
             mod.show_viewport = shown
@@ -57,27 +79,108 @@ def _drop_mesh(mesh):
         bpy.data.meshes.remove(mesh)
 
 
-# --- Edit Mesh Here -------------------------------------------------------------------------------
+# --- Edit Mesh ----------------------------------------------------------------------------------------
+
+def _edit_mesh_group():
+    group = bpy.data.node_groups.get(EDIT_MESH)
+    if group is None:
+        group = bpy.data.node_groups.new(EDIT_MESH, 'GeometryNodeTree')
+        group.is_modifier = True
+        group.description = "The modifiers above are baked into the mesh: Tab edits the result. This node changes nothing"
+        group.interface.new_socket("Geometry", in_out='OUTPUT', socket_type='NodeSocketGeometry')
+        group.interface.new_socket("Geometry", in_out='INPUT', socket_type='NodeSocketGeometry')
+        group.interface.new_socket("Index", in_out='INPUT', socket_type='NodeSocketInt')     # Socket_2 in Modifier List
+        out = group.nodes.new('NodeGroupOutput')
+        out.location = (200, 0)
+        group.links.new(group.nodes.new('NodeGroupInput').outputs[0], out.inputs[0])
+    return group
+
+
+def is_edit_mesh(mod):
+    return nodes.is_group(mod, EDIT_MESH)
+
+
+def frozen_count(obj):
+    """Modifiers from the top of the list down to the last Edit Mesh, it included: not in play."""
+    return max((k + 1 for k, m in enumerate(obj.modifiers) if is_edit_mesh(m)), default=0)
+
 
 def freeze(obj, index):
-    """Apply the modifiers 0..``index``; returns the names of those that were off in the viewport
-    (not in the mesh, they come back with Restore)."""
+    """Bake the modifiers 0..``index`` into the mesh and put Edit Mesh after them; returns the names
+    of those that were off in the viewport (not in the mesh)."""
+    first = frozen_count(obj)
     mods = list(obj.modifiers)
-    hidden = [m.name for m in mods[:index + 1] if not m.show_viewport]
+    baked = mods[max(first - 1, 0):index + 1]           # with the Edit Mesh before, if any
+    hidden = [m.name for m in baked if not m.show_viewport]
     mesh = stage_mesh(obj, index)
-    backup = obj.copy()                                 # shares the old mesh and an older backup
-    backup.name = obj.name + " (stack)"
-    for mod in list(backup.modifiers)[index + 1:]:
-        backup.modifiers.remove(mod)
+    live = {bevel_data.mod_attr(m) for m in mods[index + 1:] if bevel_data.is_bevel_mod(m)}
+    for name in [a.name for a in mesh.attributes if pure.is_bevel_attr(a.name) and a.name not in live]:
+        mesh.attributes.remove(mesh.attributes[name])           # used up: they would join new bevels
+    number = 0
+    while DATA + str(number) in obj:
+        number += 1
+    obj[SHOWN + str(number)] = json.dumps(
+        [obj.data.name, [[m.name, m.show_viewport, m.show_render] for m in baked]])
     for mod in mods[:index + 1]:
-        obj.modifiers.remove(mod)
-    left = set(bevel_data.bevel_mods(obj))              # weights already used up would join new bevels
-    for attribute in [a.name for a in mesh.attributes if pure.is_bevel_attr(a.name) and a.name not in left]:
-        mesh.attributes.remove(mesh.attributes[attribute])
+        mod.show_viewport = mod.show_render = False
     mesh.name = obj.data.name
+    obj[DATA + str(number)] = obj.data
     obj.data = mesh
-    obj[BACKUP] = backup
+    marker = obj.modifiers.new(EDIT_MESH, 'NODES')
+    marker.node_group = _edit_mesh_group()
+    nodes.set_input(marker, "Index", number)
+    marker.show_in_editmode = False                     # nothing to show; the cage goes past it
+    marker.show_expanded = False
+    marker.show_group_selector = False
+    name = marker.name
+    obj.modifiers.move(obj.modifiers.find(name), index + 1)
+    obj.modifiers.active = obj.modifiers[name]
     return hidden
+
+
+def _numbers(obj):
+    return sorted(int(k[len(DATA):]) for k in obj.keys() if k.startswith(DATA) and k[len(DATA):].isdigit()
+                  and isinstance(obj[k], bpy.types.Mesh))
+
+
+def can_restore(obj):
+    return obj is not None and obj.type == 'MESH' and (bool(_numbers(obj)) or backup_of(obj) is not None)
+
+
+def restore(obj):
+    """Undo the last Edit Mesh of the object: the mesh from before, its modifiers on again."""
+    numbers = _numbers(obj)
+    if not numbers:
+        return _restore_old(obj)
+    markers = {nodes.input_value(m, "Index"): m for m in obj.modifiers if is_edit_mesh(m)}      # the last one is the top
+    number = next((n for n in reversed(markers) if n in numbers), -1)
+    orphan = max((n for n in numbers if n not in markers), default=-1)      # its Edit Mesh was deleted by hand
+    number = max(number, orphan)
+    marker = markers.get(number)
+    key = DATA + str(number)
+    data, old = obj[key], obj.data
+    shared = any(o is not obj and any(o[k] is data or o[k] == data for k in o.keys() if k.startswith(DATA)) for o in bpy.data.objects)
+    try:
+        mesh_name, shown = json.loads(obj.get(SHOWN + str(number), ""))
+        if mesh_name != data.name:                      # left from an Edit Mesh that Modifier List removed
+            shown = None
+    except (ValueError, TypeError):
+        shown = None
+    if marker is not None:
+        obj.modifiers.remove(marker)
+    obj.data = data.copy() if shared else data          # shared: with a duplicate of the object
+    del obj[key]
+    if SHOWN + str(number) in obj:
+        del obj[SHOWN + str(number)]
+    if shown is None:                                   # made by Modifier List: on up to the Edit Mesh before
+        shown = [[m.name, True, True] for m in list(obj.modifiers)[frozen_count(obj):]]
+    for name, viewport, render in shown:
+        mod = obj.modifiers.get(name)
+        if mod is not None:
+            mod.show_viewport, mod.show_render = viewport, render
+    _drop_mesh(old)
+    obj.update_tag()
+    return True
 
 
 def backup_of(obj):
@@ -85,8 +188,8 @@ def backup_of(obj):
     return backup if isinstance(backup, bpy.types.Object) else None
 
 
-def restore(obj):
-    """The mesh and modifiers from before the last Edit Mesh Here, under the present ones."""
+def _restore_old(obj):
+    """Objects edited with 0.9.32, where the applied modifiers were taken out of the list."""
     backup = backup_of(obj)
     if backup is None:
         return False
@@ -286,10 +389,16 @@ def end_session(context, temp):
 # --- operators ------------------------------------------------------------------------------------------
 
 def _set_width(context, name):
-    """The bevel modal for the new bevel (a window is needed)."""
+    """The bevel modal for the new bevel, once this operator is over: started from inside it Blender
+    crashes (the operator has just changed the mode and removed an object)."""
     bevel_view.invalidate()
-    if not bpy.app.background and context.area is not None and context.area.type == 'VIEW_3D':
-        bpy.ops.dnmt_mods.bevel('INVOKE_DEFAULT', target=name, edit_only=True)
+    window, area = context.window, context.area
+    if bpy.app.background or area is None or area.type != 'VIEW_3D':
+        return
+    region = next((r for r in area.regions if r.type == 'WINDOW'), None)
+    obj_name, screen = context.active_object.name, context.screen
+    if region is not None:
+        bevel_view._defer(lambda: bevel_view.open_bevel(obj_name, name, window, area, region, screen))
 
 
 class _StackOperator:
@@ -301,7 +410,20 @@ class _StackOperator:
     @classmethod
     def poll(cls, context):
         obj = context.active_object
-        return context.mode == 'OBJECT' and chosen(obj) is not None and session_host(obj) is None and obj.visible_get()
+        if context.mode != 'OBJECT' or chosen(obj) is None or session_host(obj) is not None or not obj.visible_get():
+            return False
+        if _index(obj, chosen(obj)) < frozen_count(obj) - 1:
+            cls.poll_message_set("This modifier is baked into the mesh by the Edit Mesh below it")
+            return False
+        return True
+
+
+    def baked(self, obj, mod):
+        """The modifier named by the call (not only the active one) is above an Edit Mesh."""
+        if _index(obj, mod) >= frozen_count(obj) - 1:
+            return False
+        self.report({'WARNING'}, f"{mod.name} is already baked by the Edit Mesh below it")
+        return True
 
 
 class DNMTMODS_OT_stack_pick(bpy.types.Operator):
@@ -322,9 +444,10 @@ class DNMTMODS_OT_stack_pick(bpy.types.Operator):
 
 class DNMTMODS_OT_edit_mesh(_StackOperator, bpy.types.Operator):
     bl_idname = "dnmt_mods.edit_mesh_here"
-    bl_label = "Edit Mesh Here"
-    bl_description = ("Apply the modifiers up to and including this one and edit the mesh by hand; the modifiers after it "
-                      "stay live. Restore Modifiers brings the applied ones back (the mesh edits are lost then)")
+    bl_label = "Edit Mesh"
+    bl_description = ("Bake the modifiers up to and including the active one into the mesh and edit it by hand; the modifiers "
+                      "after it stay live. An Edit Mesh modifier marks the place. Restore Modifiers brings the baked ones "
+                      "back (the mesh edits are lost then)")
 
     def execute(self, context):
         obj = context.active_object
@@ -332,9 +455,15 @@ class DNMTMODS_OT_edit_mesh(_StackOperator, bpy.types.Operator):
         if mod is None:
             return {'CANCELLED'}
         index = _index(obj, mod)
+        if self.baked(obj, mod):
+            return {'CANCELLED'}
+        if is_edit_mesh(mod):                           # nothing new to bake: just edit
+            bpy.ops.object.mode_set(mode='EDIT')
+            return {'FINISHED'}
+        first = frozen_count(obj)
         hidden = freeze(obj, index)
         bevel_view.invalidate()
-        text = f"{index + 1} modifier(s) applied, {len(obj.modifiers)} still live"
+        text = f"{index + 1 - first} modifier(s) baked, {len(obj.modifiers) - index - 2} live after Edit Mesh"
         self.report({'WARNING' if hidden else 'INFO'},
                     text + (f"; off in the viewport, not in the mesh: {', '.join(hidden)}" if hidden else ""))
         for other in context.selected_objects:
@@ -346,16 +475,16 @@ class DNMTMODS_OT_edit_mesh(_StackOperator, bpy.types.Operator):
 class DNMTMODS_OT_stack_restore(bpy.types.Operator):
     bl_idname = "dnmt_mods.stack_restore"
     bl_label = "Restore Modifiers"
-    bl_description = "Back to the mesh and modifiers from before the last Edit Mesh Here. The mesh edits made since are lost"
+    bl_description = "Back to the mesh and modifiers from before the last Edit Mesh. The mesh edits made since are lost"
     bl_options = {'REGISTER', 'UNDO'}
 
     @classmethod
     def poll(cls, context):
-        return context.mode == 'OBJECT' and backup_of(context.active_object) is not None
+        return context.mode == 'OBJECT' and can_restore(context.active_object)
 
     def invoke(self, context, event):
         return context.window_manager.invoke_confirm(
-            self, event, title="Restore Modifiers", message="The mesh edits made since Edit Mesh Here will be lost",
+            self, event, title="Restore Modifiers", message="The mesh edits made since Edit Mesh will be lost",
             confirm_text="Restore", icon='WARNING')
 
     def execute(self, context):
@@ -374,7 +503,7 @@ class DNMTMODS_OT_marks_start(_StackOperator, bpy.types.Operator):
     def execute(self, context):
         obj = context.active_object
         mod = chosen(obj, self.modifier)
-        if mod is None:
+        if mod is None or self.baked(obj, mod):
             return {'CANCELLED'}
         start_session(context, obj, mod)
         self.report({'INFO'}, "Select edges, then Bevel / Support Loops (N-panel > Edit Stack, or the Bevel key)")
@@ -449,7 +578,7 @@ class DNMTMODS_OT_seam(_StackOperator, bpy.types.Operator):
     def execute(self, context):
         obj = context.active_object
         mod = chosen(obj, self.modifier)
-        if mod is None or mod.type != 'BOOLEAN' or mod.object is None:
+        if mod is None or mod.type != 'BOOLEAN' or mod.object is None or self.baked(obj, mod):
             return {'CANCELLED'}
         name = bevel_seam(obj, mod, self.kind)
         self.report({'INFO'}, f"{pure.display_name(name)}: {marked_count(obj, name)} seam edge(s)")
@@ -475,8 +604,10 @@ def draw(layout, context):
         layout.label(text="Work after the modifier:")
         col = layout.column(align=True)
         active = obj.modifiers.active
-        for mod in obj.modifiers:
-            col.operator(DNMTMODS_OT_stack_pick.bl_idname, text=mod.name, depress=mod == active).modifier = mod.name
+        frozen = frozen_count(obj) - 1
+        for k, mod in enumerate(obj.modifiers):
+            icon = 'EDITMODE_HLT' if is_edit_mesh(mod) else 'FREEZE' if k < frozen else 'NONE'
+            col.operator(DNMTMODS_OT_stack_pick.bl_idname, text=mod.name, icon=icon, depress=mod == active).modifier = mod.name
         col = layout.column(align=True)
         marks = active is not None and nodes.is_group(active, nodes.EDGE_MARKS)
         col.operator(DNMTMODS_OT_marks_start.bl_idname, text="Change Picked Edges" if marks else "Pick Edges", icon='EDGESEL')
@@ -486,7 +617,7 @@ def draw(layout, context):
         layout.operator(DNMTMODS_OT_edit_mesh.bl_idname, icon='EDITMODE_HLT')
     else:
         layout.label(text="No modifiers", icon='INFO')
-    if backup_of(obj) is not None:
+    if can_restore(obj):
         layout.operator(DNMTMODS_OT_stack_restore.bl_idname, icon='LOOP_BACK')
 
 
@@ -494,11 +625,17 @@ CLASSES = (DNMTMODS_OT_stack_pick, DNMTMODS_OT_edit_mesh, DNMTMODS_OT_stack_rest
            DNMTMODS_OT_marks_finish, DNMTMODS_OT_marks_cancel, DNMTMODS_OT_seam)
 
 
+def menu_item(self, context):
+    self.layout.operator(DNMTMODS_OT_edit_mesh.bl_idname, text="Edit Mesh (after the active modifier)", icon='EDITMODE_HLT')
+
+
 def register():
     for cls in CLASSES:
         bpy.utils.register_class(cls)
+    bpy.types.OBJECT_MT_modifier_add.append(menu_item)
 
 
 def unregister():
+    bpy.types.OBJECT_MT_modifier_add.remove(menu_item)
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)
