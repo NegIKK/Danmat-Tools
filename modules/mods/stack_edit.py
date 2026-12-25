@@ -630,10 +630,15 @@ def _modifier_list_allowed():
     return prefs is None or prefs.modifier_list_menu
 
 
+def _standalone():
+    """The separate DNMT Edit Mesh add-on is on: its menu items do the same (same format)."""
+    return hasattr(bpy.types, "DNMT_EDITMESH_OT_edit")
+
+
 def clicked_modifier(context):
     """The modifier of the active object under the right click, or None."""
     obj = context.active_object
-    if obj is None or obj.type != 'MESH' or session_host(obj) is not None:
+    if obj is None or obj.type != 'MESH' or session_host(obj) is not None or _standalone():
         return None
     pointer, prop = getattr(context, "button_pointer", None), getattr(context, "button_prop", None)
     operator = getattr(context, "button_operator", None)
@@ -673,7 +678,7 @@ def modifier_menu(self, context):
 def add_menu(self, context):
     """Add Modifier. Restore is here too: with no modifier left there is nothing to right-click."""
     obj = context.active_object
-    if session_host(obj) is not None or chosen(obj) is None and not can_restore(obj):
+    if _standalone() or session_host(obj) is not None or chosen(obj) is None and not can_restore(obj):
         return
     self.layout.separator()
     _draw_edit_mesh(self.layout, obj, chosen(obj))

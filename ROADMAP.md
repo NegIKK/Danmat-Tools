@@ -507,3 +507,7 @@ with support loops. Decisions:
   in the Modifier List add-on (preference `modifier_list_menu` turns the latter off), and Add Modifier.
 - The button row above the modifiers (0.9.35) is gone.
 - N-panel > Develop: Pick Edges, Seam Bevel, Support Boolean (out of Nodes and the pie) and the old Testing panel.
+
+## 0.9.37 (2026-12-25): standalone Edit Mesh
+- Edit Mesh is also a separate add-on now (`../DNMT Edit Mesh`, same format). While it is on, DNMTools hides its
+  own Edit Mesh menu items. A fix in one of them belongs in the other too.
