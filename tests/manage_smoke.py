@@ -335,10 +335,10 @@ hl = utility_highlight.Highlight(utility_tree.rows(body)[0], dg)
 check(hl.preview is None, "highlight: none for a mirror (silhouette instead)")
 
 op, ctx, r = start(body)
-pat0, h0 = op._pattern, op._highlight
+h0 = op._highlight
 op.modal(ctx, key("F"))
 op.modal(ctx, key("H"))
-check(op._pattern == pat0 and op._highlight == h0 and not {"F", "H"} & {k for k, _v in op.hints()}, "F / H: prefs only, not in the modal")
+check(op._highlight == h0 and not {"F", "H"} & {k for k, _v in op.hints()}, "F / H: not in the modal")
 op.finish(ctx)
 
 # --- several hosts: trees one under the other, the wheel runs on into the next host ---------------

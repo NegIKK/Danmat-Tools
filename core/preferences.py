@@ -163,18 +163,6 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
         ],
         default='FIELD',
     ) # type: ignore
-    utility_fill_pattern: bpy.props.EnumProperty(
-        name="Fill Pattern",
-        description="Fill of the preview faces (Silhouette, Wire + Faces). F cycles in the modal",
-        items=[
-            ('SOLID', "Solid", "Plain translucent fill"),
-            ('HATCH', "Hatch", "Diagonal lines, like a CAD section"),
-            ('CROSS', "Cross Hatch", "Two diagonals"),
-            ('DOTS', "Dots", "Dot screen"),
-            ('GRID', "Grid", "Horizontal and vertical lines"),
-        ],
-        default='SOLID',
-    ) # type: ignore
     utility_highlight: bpy.props.EnumProperty(
         name="Highlight",
         description="Booleans / panels: show the host faces made by the cut instead of the cutter. H toggles in the modal",
@@ -286,8 +274,7 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
 
         box = layout.box()
         box.label(text="Preview")
-        pairs(box, ("utility_preview_mode", "utility_fill_pattern", "utility_highlight", "utility_fade_method",
-                    "highlight_offset"))
+        pairs(box, ("utility_preview_mode", "utility_highlight", "utility_fade_method", "highlight_offset"))
         row = box.row(align=True)
         row.prop(self, "utility_fade")
         sub = row.row(align=True)

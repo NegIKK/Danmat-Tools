@@ -191,7 +191,7 @@ class Highlight:
         self.preview = preview
         self.count = len(tris)
 
-    def draw(self, context, alpha=1.0, pattern="SOLID"):
-        """Theme colours of the utility preview (Wire / Faces), fill pattern of the modal (F)."""
+    def draw(self, context, alpha=1.0):
+        """Theme colours of the utility preview (Wire / Faces)."""
         if self.preview is not None:
-            self.preview.draw(context, "FACES", alpha=alpha, pattern=pattern)
+            self.preview.draw(context, "FACES", alpha=alpha)

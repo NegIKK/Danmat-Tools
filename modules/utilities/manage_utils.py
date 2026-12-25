@@ -63,7 +63,6 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         if prefs is not None and prefs.utility_fade:
             self._fade_prefs = (prefs.utility_fade_distance, prefs.utility_fade_min)
         self._fade_method = getattr(prefs, "utility_fade_method", 'VERTEX') if prefs else 'VERTEX'
-        self._pattern = getattr(prefs, "utility_fill_pattern", 'SOLID') if prefs else 'SOLID'
         self._highlight = getattr(prefs, "utility_highlight", 'ADDED') if prefs else 'ADDED'
         if self._highlight not in {m[0] for m in utility_highlight.METHODS}:
             self._highlight = 'ADDED'
@@ -384,11 +383,11 @@ class VIEW3D_OT_OverlayManageUtils(bpy.types.Operator):
         if highlight is not None and highlight.preview is not None:
             # booleans / panels: only what the cut made, the cutter itself is not drawn
             for alpha in passes:
-                highlight.draw(context, alpha=alpha, pattern=self._pattern)
+                highlight.draw(context, alpha=alpha)
             return
         floor = self._fade_prefs[1] if self._fade_prefs else 0.1
         for alpha in passes:
-            preview.draw(context, self._mode, alpha=alpha, pattern=self._pattern,
+            preview.draw(context, self._mode, alpha=alpha,
                          field=self._volumes.get(key), field_floor=floor)
 
     def _flash(self):

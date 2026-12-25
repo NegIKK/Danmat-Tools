@@ -470,3 +470,9 @@ with support loops. Decisions:
   the test drops its objects.
 - `tools/verify.sh` checks the exit code (the crash went unnoticed: "0 failed" was printed before it)
   and runs four Blenders at a time (5 s for everything).
+
+## 0.9.30 (2026-12-25): fill patterns removed from the add-on
+- They do not look good: the Fill Pattern setting is gone, previews are always a plain translucent fill.
+- The work is kept in the shared `dnmt_draw/patterns.py` (its shader also does the Field fade) with its
+  GPU test. To bring them back: pass `pattern=` ("HATCH", "CROSS", "DOTS", "GRID") to `MeshPreview.draw`;
+  the setting and its use in the modal are in the 0.9.29 commit (8ba9d1b).
