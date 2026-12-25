@@ -30,6 +30,7 @@ BLEND = pathlib.Path(__file__).resolve().parents[2] / "assets" / "dnmt_nodes.ble
 ATTACH, INSTANCE, RADIAL, CUTTER = "DNMT Attach", "DNMT Instance", "DNMT Radial Array", "DNMT Radial Cutter"
 DISTRIBUTE = "DNMT Distribute"
 SURFACE_INSERT, SUPPORT_BOOLEAN = "DNMT Surface Insert", "DNMT Support Boolean"
+EDGE_MARKS = "DNMT Edge Marks"            # bevel weights in the middle of the stack: mods/stack_edit.py
 SLOTTED = (ATTACH, SURFACE_INSERT, SUPPORT_BOOLEAN)     # Object 1..5 + Collection: free slots filled first
 INTERNAL = ("DNMT Radial Step", "DNMT Radial Wedge", "DNMT Radial Copies", "DNMT Mesh Boolean",
             "DNMT Distribute Layout", "DNMT Distribute Grid", "DNMT Distribute Shape",
@@ -670,7 +671,7 @@ class OBJECT_MT_dnmt_nodes(bpy.types.Menu):
         layout.operator(OBJECT_OT_dnmt_instance_to_original.bl_idname, icon='MESH_DATA')
 
 
-PUBLIC = (ATTACH, INSTANCE, RADIAL, CUTTER, DISTRIBUTE, SURFACE_INSERT, SUPPORT_BOOLEAN)
+PUBLIC = (ATTACH, INSTANCE, RADIAL, CUTTER, DISTRIBUTE, SURFACE_INSERT, SUPPORT_BOOLEAN, EDGE_MARKS)
 
 
 def _settings(mod):

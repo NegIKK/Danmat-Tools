@@ -1185,7 +1185,7 @@ class Flow(Calc):
         ins = [('Geometry', geometry), ('Name', name), ('Value', value)]
         if selection is not None:
             ins.append(('Selection', selection))
-        return self.n('GeometryNodeStoreNamedAttribute', name, ins, data_type=data_type, domain=domain).outputs[0]
+        return self.n('GeometryNodeStoreNamedAttribute', name if isinstance(name, str) else "", ins, data_type=data_type, domain=domain).outputs[0]
 
     def on(self, domain, data_type, value, label=""):
         """Evaluate on Domain."""
@@ -1711,7 +1711,95 @@ def build_surface_insert(name):
     solver.default_value = "Manifold"
 
 
-BUILDERS = {"DNMT Attach": build_attach, "DNMT Instance": build_instance, STEP: build_step, WEDGE: build_wedge, COPIES: build_copies,
+MARK_SLOTS = 8                                      # modules/mods/stack_edit.py fills them
+MARK_SPACE = "dnmt_space"                           # point attribute of the marks mesh: 0 this object, k = Cutter k
+
+
+def build_edge_marks(name):
+    t = Tree(name, "Writes an edge attribute for a Bevel modifier in the middle of the stack: edges lying on the marks "
+                   "(each mark follows its cutter), or the whole seam with one cutter. Made by Edit Stack")
+    t.socket("Attribute", 'String', default_value="bevel_weight_edge", description="Edge attribute the Bevel modifier reads")
+    t.socket("Marks", 'Object', description="Mesh whose edges say where the marked edges are")
+    t.socket("Whole Seam", 'Bool', default_value=False, description="Every edge between Seam Cutter's faces and the rest")
+    t.socket("Seam Cutter", 'Object')
+    t.socket("Distance", 'Float', default_value=0.0001, min_value=0.0, subtype='DISTANCE',
+             description="How far an edge may be from its mark / the cutter's surface")
+    panel = t.panel("Cutters", closed=True)
+    slots = [f"Cutter {k + 1}" for k in range(MARK_SLOTS)]
+    for slot in slots:
+        t.socket(slot, 'Object', panel, description="Marks made on this cutter move with it")
+
+    t.step("Marks: each point from its cutter's space into this object's")
+    given = t.inputs(0, 0, "Marks", *slots)
+    c = Flow(t, 220, 0, rows=5, dx=240)
+    marks = c.n('GeometryNodeObjectInfo', "Marks", [('Object', given.outputs["Marks"])], transform_space='ORIGINAL').outputs['Geometry']
+    moves = [c.n('GeometryNodeObjectInfo', slot, [('Object', given.outputs[slot])], transform_space='RELATIVE').outputs['Transform']
+             for slot in slots]
+    position = c.n('GeometryNodeInputPosition').outputs[0]
+    places = [position] + [c.n('FunctionNodeTransformPoint', "", [('Vector', position), ('Transform', m)]).outputs[0] for m in moves]
+    place = c.pick(VECTOR, c.attr(MARK_SPACE, 'INT'), places, "By space")
+    marks = c.n('GeometryNodeSetPosition', "", [('Geometry', marks), ('Position', place)]).outputs[0]
+
+    t.step("Edges whose ends and middle lie on the marks")
+    limit = t.inputs(2200, 300, "Distance").outputs["Distance"]
+    c = Flow(t, 2200, 0, rows=4, dx=220)
+    ends = c.n('GeometryNodeInputMeshEdgeVertices')
+    a, b = ends.outputs['Position 1'], ends.outputs['Position 2']
+
+    def near(flow, target, point, element):
+        node = flow.n('GeometryNodeProximity', "", [(0, target)], target_element=element)
+        flow.t.link(point, next(s for s in node.inputs if s.name in ("Source Position", "Sample Position")))
+        # no geometry: distance 0, Is Valid off
+        return flow.logic('AND', node.outputs['Is Valid'], flow.compare('LESS_THAN', node.outputs['Distance'], limit))
+
+    middle = c.n('ShaderNodeMix', "Middle", [], data_type='VECTOR')
+    t.link(a, middle.inputs[4])
+    t.link(b, middle.inputs[5])
+    middle.inputs[0].default_value = 0.5
+    marked = c.logic('AND', c.logic('AND', near(c, marks, a, 'EDGES'), near(c, marks, b, 'EDGES')), near(c, marks, middle.outputs[1], 'EDGES'))
+    marked = c.switch(FLOAT, marked, 0.0, 1.0)
+
+    given = t.inputs(3800, 300, "Geometry", "Attribute")
+    c = Flow(t, 4000, 0, rows=3, dx=240)
+    by_marks = c.store(given.outputs["Geometry"], given.outputs["Attribute"], marked, domain='EDGE')
+
+    t.step("Whole seam: edges with the cutter's face on one side only")
+    given = t.inputs(2200, -1400, "Geometry", "Seam Cutter", "Attribute")
+    c = Flow(t, 2440, -1400, rows=5, dx=240)
+    cutter = c.n('GeometryNodeObjectInfo', "Cutter", [('Object', given.outputs["Seam Cutter"])], transform_space='RELATIVE').outputs['Geometry']
+    here = c.n('GeometryNodeInputPosition').outputs[0]
+    flat = c.store(given.outputs["Geometry"], TEMP + "on", c.switch(FLOAT, near(c, cutter, here, 'FACES'), 0.0, 1.0))
+    after = c.n('GeometryNodeOffsetCornerInFace', "Next corner", [('Offset', 1)]).outputs[0]
+    v0 = c.n('GeometryNodeVertexOfCorner').outputs[0]
+    v1 = c.n('GeometryNodeVertexOfCorner', "", [('Corner Index', after)]).outputs[0]
+
+    def at(domain, data_type, value, index):
+        return c.n('GeometryNodeFieldAtIndex', "", [('Value', value), ('Index', index)], domain=domain, data_type=data_type).outputs[0]
+
+    p0, p1 = at('POINT', 'FLOAT_VECTOR', here, v0), at('POINT', 'FLOAT_VECTOR', here, v1)
+    on = c.attr(TEMP + "on")
+    both = c.compare('GREATER_THAN', c.f('ADD', at('POINT', 'FLOAT', on, v0), at('POINT', 'FLOAT', on, v1)), 1.5, "Both ends on the cutter")
+    normal = c.on('FACE', 'FLOAT_VECTOR', c.n('GeometryNodeInputNormal').outputs['True Normal'], "Face normal")
+    inward = c.v('NORMALIZE', c.v('CROSS_PRODUCT', normal, c.v('SUBTRACT', p1, p0)))
+    half = c.v('SCALE', c.v('ADD', p0, p1))
+    half.node.inputs['Scale'].default_value = 0.5
+    step = c.v('SCALE', inward, label="A little into the face")
+    c.put(step.node.inputs['Scale'], c.f('MULTIPLY', limit, 5.0))
+    side = c.switch(FLOAT, near(c, cutter, c.v('ADD', half, step), 'FACES'), 0.0, 1.0)
+    flat = c.store(flat, TEMP + "side", side, domain='CORNER', selection=both)
+    first = c.n('GeometryNodeCornersOfEdge')
+    second = c.n('GeometryNodeCornersOfEdge', "", [('Sort Index', 1)])
+    value = c.attr(TEMP + "side")
+    total = c.f('ADD', at('CORNER', 'FLOAT', value, first.outputs['Corner Index']), at('CORNER', 'FLOAT', value, second.outputs['Corner Index']))
+    seam = c.logic('AND', c.compare('EQUAL', first.outputs['Total'], 2.0), c.compare('EQUAL', total, 1.0), "One side")
+    by_seam = c.remove_temp(c.store(flat, given.outputs["Attribute"], c.switch(FLOAT, seam, 0.0, 1.0), domain='EDGE'))
+
+    t.step(None)
+    c = Flow(t, 6400, 0, rows=2, dx=240)
+    t.finish(c.switch(GEOMETRY, t.inputs(6200, 200, "Whole Seam").outputs["Whole Seam"], by_marks, by_seam), 6900, 0)
+
+
+BUILDERS = {"DNMT Edge Marks": build_edge_marks, "DNMT Attach": build_attach, "DNMT Instance": build_instance, STEP: build_step, WEDGE: build_wedge, COPIES: build_copies,
             MESH_BOOLEAN: build_mesh_boolean, "DNMT Radial Array": build_radial, "DNMT Radial Cutter": build_radial_cutter,
             DIST_LAYOUT: build_dist_layout, DIST_GRID: build_dist_grid, DIST_SHAPE: build_dist_shape, DIST_FALLOFF: build_dist_falloff,
             DISTRIBUTE: build_distribute, INSERT_OBJECTS: build_insert_objects, INDEX_BOOLEAN: build_index_boolean,

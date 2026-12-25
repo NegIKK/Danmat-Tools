@@ -481,3 +481,10 @@ with support loops. Decisions:
 - "Instance to Original" renamed (same operator id) and moved right under Radial / Distribute / Instance.
 - Fixed: with a text / curve original it left a single point; now the final geometry becomes the mesh.
   An original without geometry (empty) changes nothing and gives a warning.
+
+## 0.9.32 (2026-12-25): Edit Stack
+- `modules/mods/stack_edit.py`, node group DNMT Edge Marks (tools/build_nodes.py), `tests/stack_smoke.py`.
+- Edit Mesh Here / Restore Modifiers: the backup is a data-only copy of the object in `obj["dnmt_stack_backup"]`.
+- Marks are stored per cutter (8 slots) in its space; the seam is found from the faces: the cutter's surface on one side only.
+- Limits: a rim marked by hand is lost when the cutter's depth changes (use the seam); a Boolean with a
+  Collection has no seam tool; where a cutter's face lies exactly in the object's face there is no seam edge to find.

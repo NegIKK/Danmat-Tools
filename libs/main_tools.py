@@ -317,8 +317,8 @@ def utility_modifiers(obj, exclude_mirror=False):
     for mod in obj.modifiers:
         if exclude_mirror and mod.type == 'MIRROR':
             continue
-        if mod.type == 'NODES' and getattr(mod.node_group, "name", "") == "DNMT Instance":
-            continue        # a proxy's own instance of its original is not a utility
+        if mod.type == 'NODES' and getattr(mod.node_group, "name", "") in {"DNMT Instance", "DNMT Edge Marks"}:
+            continue        # a proxy's own instance of its original / bevel marks that follow a cutter
         if not modifier_is_utility_source(mod, prefs):
             continue
         yield mod

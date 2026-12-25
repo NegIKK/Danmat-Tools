@@ -120,6 +120,10 @@ class DNMTMODS_OT_bevel(bpy.types.Operator):
         self.change = None
         self.created = False
         scene = context.scene
+        from . import stack_edit
+
+        if stack_edit.session_host(context.active_object) is not None:      # picking edges for a mark
+            return bpy.ops.dnmt_mods.marks_finish('INVOKE_DEFAULT', kind='BEVEL')
 
         if self.edit_only or context.mode != "EDIT_MESH":
             name = self.target or self._pick_object_mode(context)

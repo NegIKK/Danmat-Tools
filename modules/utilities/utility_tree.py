@@ -58,13 +58,15 @@ def has_print_offset(obj):
 # --- users ----------------------------------------------------------------------------------
 
 def users(obj):
-    """[(host, mod)] of every modifier in the file referencing ``obj``."""
+    """[(host, mod)] of every modifier in the file using ``obj`` (bevel marks only follow it)."""
+    from . import nodes
+
     found = []
     for host in bpy.data.objects:
         if host is obj:
             continue
         for mod in getattr(host, "modifiers", ()):
-            if obj in main_tools.modifier_objects(mod):
+            if obj in main_tools.modifier_objects(mod) and not nodes.is_group(mod, nodes.EDGE_MARKS):
                 found.append((host, mod))
     return found
 

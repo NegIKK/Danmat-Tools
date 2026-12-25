@@ -2,7 +2,7 @@
 
 import bpy
 
-from . import bevel_data, bevel_modal, bevel_ops, bevel_view, print_offset, pure
+from . import bevel_data, bevel_modal, bevel_ops, bevel_view, print_offset, pure, stack_edit
 
 CATEGORY = "DNMT"
 
@@ -135,7 +135,15 @@ class DNMTMODS_PT_print_offset(_Panel, bpy.types.Panel):
                 col.separator()
 
 
-CLASSES = (DNMTMODS_PT_bevels, DNMTMODS_PT_print_offset)
+class DNMTMODS_PT_stack(_Panel, bpy.types.Panel):
+    bl_idname = "DNMTMODS_PT_stack"
+    bl_label = "Edit Stack"
+
+    def draw(self, context):
+        stack_edit.draw(self.layout, context)
+
+
+CLASSES = (DNMTMODS_PT_bevels, DNMTMODS_PT_stack, DNMTMODS_PT_print_offset)
 
 
 def register():

@@ -6,9 +6,9 @@ the N-panel tab follows the DNMTools panel category.
 Bevel logic is based on the ND add-on by HugeMenace (GPL-3).
 """
 
-from . import props, print_offset, bevel_modal, bevel_ops, bevel_view, panels
+from . import props, print_offset, bevel_modal, bevel_ops, bevel_view, stack_edit, panels
 
-MODULES = (props, print_offset, bevel_modal, bevel_ops, bevel_view, panels)
+MODULES = (props, print_offset, bevel_modal, bevel_ops, bevel_view, stack_edit, panels)
 
 
 def register():

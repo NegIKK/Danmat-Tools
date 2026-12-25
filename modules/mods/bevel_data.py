@@ -317,10 +317,24 @@ def add_mod(obj, name, params, domain="EDGE"):
     return mod
 
 
+def marks_mod(obj, name):
+    """The Edge Marks modifier that writes attribute ``name`` in the middle of the stack (stack_edit.py)."""
+    from ..utilities import nodes
+
+    for mod in getattr(obj, "modifiers", ()):
+        if nodes.is_group(mod, nodes.EDGE_MARKS) and nodes.input_value(mod, "Attribute") == name:
+            return mod
+    return None
+
+
 def remove_mod(obj, name):
     mod = find_mod(obj, name)
     if mod is None:
         return False
+    marks = marks_mod(obj, name)
+    if marks is not None:
+        obj.modifiers.remove(marks)
+        mod = find_mod(obj, name)
     obj.modifiers.remove(mod)
     return True
 
@@ -502,6 +516,10 @@ def make_unique(objects, name):
         else:
             mod.edge_weight = new
         mod.name = pure.mod_name(pure.bevel_number(new))
+        marks = marks_mod(obj, name)
+        if marks is not None:
+            from ..utilities import nodes
+            nodes.set_input(marks, "Attribute", new)
         if not _used_by_other(obj, name):
             remove_attr(obj, name)
     return new
@@ -537,7 +555,7 @@ def cleanup(scene):
             continue
         members = membership(obj)
         for name, mod in list(bevel_mods(obj).items()):
-            if not members.get(name):
+            if not members.get(name) and marks_mod(obj, name) is None:
                 obj.modifiers.remove(mod)
                 removed_mods += 1
         mods = bevel_mods(obj)

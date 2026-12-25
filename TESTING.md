@@ -171,3 +171,12 @@ Tests: `tests/nodes_smoke.py`.
 - [ ] Manage Utilities, D on a proxy: its modifiers can be edited, the cut looks the same; X removes the
       proxy with its copied cutters.
 - [ ] Change some settings and the theme, disable the add-on, enable it: all back. Reset All Settings asks first.
+
+## Edit Stack (0.9.32)
+- [ ] Panel Edit Stack: the pressed modifier is the active one of the Properties editor too.
+- [ ] Pick Edges on a Boolean: loop select (Alt+click) works, Bevel / Support Loops starts the width modal at once.
+- [ ] The normal DNMT Bevel key while picking does the same.
+- [ ] Move / rotate / scale the cutter: the bevel follows. Marks > Change Picked Edges: the edges come selected.
+- [ ] Seam Bevel on a Boolean, then change the cutter's depth and mesh: the bevel stays on the seam.
+- [ ] Edit Mesh Here in the middle of a real stack; edit; Restore Modifiers asks, then brings all back.
+- [ ] One Ctrl+Z after each of them; save, reopen: Restore still works.
