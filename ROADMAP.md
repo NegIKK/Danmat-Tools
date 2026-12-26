@@ -538,3 +538,12 @@ with support loops. Decisions:
 - Limits: gizmo and mouse drags start Blender's transform directly; utilities used through a collection are not detached;
   a host whose result has instances moves as usual.
 - Light Move copies are now put into the local view (Focus) of their object.
+
+## 0.9.42 (2026-12-26): Visual
+- N-panel > Visual (`modules/visual`). `silhouette.py`: per viewport, every shading setting is remembered and put back;
+  written to the screens on save, so a file saved in the mode can leave it. Disabling the add-on leaves the mode.
+- The header button sits between Overlays and X-Ray: Blender's header has no hook there, `_toggle_xray_operator` of
+  `bl_ui.space_view3d` is wrapped (missing in a later Blender: the button goes to the end of the header).
+- `nonmanifold.py`: evaluated meshes, edges without exactly two faces; cached per object until its geometry changes.
+  Glow = distance field in a framebuffer (depth = distance). No GPUOffScreen: creating one in a draw callback breaks that frame.
+- Limits: instances (nodes, collections) are not checked.

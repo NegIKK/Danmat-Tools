@@ -15,6 +15,21 @@ def update_panel_category(self, context):
     panels.apply_category(self.panel_category)
 
 
+def _visual(module, function):
+    """Update callback in modules/visual (imported when used)."""
+    def changed(self, context):
+        from ..modules.visual import nonmanifold, silhouette
+
+        getattr({"silhouette": silhouette, "nonmanifold": nonmanifold}[module], function)(self, context)
+
+    return changed
+
+
+def _color(name, default, update, description=""):
+    return bpy.props.FloatVectorProperty(name=name, description=description, subtype='COLOR_GAMMA', size=3, min=0.0, max=1.0,
+                                         default=default, update=update)
+
+
 def highlight_lift(size):
     """World distance highlighted faces are lifted by, for an object of ``size``."""
     prefs = get_prefs()
@@ -240,6 +255,22 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
         max=1.0,
     ) # type: ignore
 
+    silhouette_color: _color(
+        "Object", (1.0, 1.0, 1.0), _visual("silhouette", "update_colors"), "Colour of the objects in Silhouette") # type: ignore
+    silhouette_background: _color(
+        "Background", (0.0, 0.0, 0.0), _visual("silhouette", "update_colors"), "Colour of the background in Silhouette") # type: ignore
+    nonmanifold_color: _color(
+        "Edges", (1.0, 0.0, 0.0), _visual("nonmanifold", "color_changed"),
+        "Colour of non-manifold edges; the glow gets the complementary one") # type: ignore
+    nonmanifold_glow_color: _color(
+        "Glow", (0.0, 1.0, 1.0), _visual("nonmanifold", "redraw"), "Colour of the glow around non-manifold edges") # type: ignore
+    nonmanifold_width: bpy.props.FloatProperty(
+        name="Edge Width", description="Width of non-manifold edges on the screen, at any zoom", subtype='PIXEL',
+        default=4.0, min=1.0, max=30.0, update=_visual("nonmanifold", "redraw")) # type: ignore
+    nonmanifold_glow: bpy.props.FloatProperty(
+        name="Glow Size", description="How far the glow around non-manifold edges reaches", subtype='PIXEL',
+        default=24.0, min=0.0, max=150.0, update=_visual("nonmanifold", "redraw")) # type: ignore
+
     settings_restored: bpy.props.BoolProperty(default=False, options={'HIDDEN'}) # type: ignore
 
     show_theme: bpy.props.BoolProperty(name="Theme", default=False) # type: ignore
@@ -309,6 +340,11 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
         sub = row.row(align=True)
         sub.active = self.focus_frame
         sub.prop(self, "focus_frame_color", text="")
+
+        box = layout.box()
+        box.label(text="Visual")
+        pairs(box, ("silhouette_color", "silhouette_background", "nonmanifold_color", "nonmanifold_glow_color",
+                    "nonmanifold_width", "nonmanifold_glow"))
 
         box = layout.box()
         box.prop(self, "show_theme", icon='TRIA_DOWN' if self.show_theme else 'TRIA_RIGHT', emboss=False)

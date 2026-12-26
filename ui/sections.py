@@ -4,6 +4,7 @@ from ..core import updater
 from ..core.preferences import get_prefs
 from ..libs import main_tools
 from ..modules.utilities import bools, detach, nodes
+from ..modules.visual import nonmanifold, silhouette
 
 
 def draw_bools(layout, context, columns=2):
@@ -60,6 +61,14 @@ def draw_keep_visible(layout, context):
     objects = context.selected_objects
     kept = bool(objects) and all(main_tools.keeps_visible(o) for o in objects)
     layout.operator("object.dnmt_keep_visible", icon='HIDE_OFF' if kept else 'HIDE_ON', depress=kept)
+
+
+def draw_visual(layout, context):
+    """Silhouette and Non-Manifold edges with their colours."""
+    col = layout.column(align=True)
+    silhouette.draw_toggle(col, context)
+    silhouette.draw_colors(col.row(align=True))
+    nonmanifold.draw_ui(layout.column(), context)
 
 
 def draw_pie_box(layout, context):

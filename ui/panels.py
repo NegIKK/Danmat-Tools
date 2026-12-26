@@ -116,6 +116,15 @@ class VIEW3D_PT_Nodes(VIEW3D_PT_DanmatPanel, bpy.types.Panel):
         sections.draw_nodes(self.layout, context)
 
 
+class VIEW3D_PT_Visual(VIEW3D_PT_DanmatPanel, bpy.types.Panel):
+    """Viewport modes for checking a model."""
+    bl_parent_id = "VIEW3D_PT_Main"
+    bl_label = "Visual"
+
+    def draw(self, context):
+        sections.draw_visual(self.layout, context)
+
+
 class VIEW3D_PT_Develop(VIEW3D_PT_DanmatPanel, bpy.types.Panel):
     """Everything unfinished, away from the working tools."""
     bl_label = "Develop"
@@ -152,6 +161,7 @@ classes_to_register = [
     VIEW3D_PT_Main,
     VIEW3D_PT_Booleans,
     VIEW3D_PT_Nodes,
+    VIEW3D_PT_Visual,
     # VIEW3D_PT_Bool,
     # PT_Remesh,
     VIEW3D_PT_Develop,

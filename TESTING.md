@@ -199,3 +199,9 @@ Tests: `tests/nodes_smoke.py`.
 - [ ] One Ctrl+Z undoes the move. Snapping, axis keys and typed numbers work.
 - [ ] Inside Focus, and with several objects selected.
 - [ ] Own shortcuts on G / R / S (other add-ons) are not disturbed.
+
+## Visual (0.9.42)
+- [ ] Silhouette from Solid with your matcap, from Material Preview and Rendered: and back, nothing changed.
+- [ ] Header: the button between Overlays and X-Ray, the arrow opens both colours; they change the view at once.
+- [ ] Non-Manifold Edges: a tiny hole is easy to spot from afar; Focus and hiding take objects out.
+- [ ] On a heavy scene: orbiting is smooth, editing a mesh is not noticeably slower.
