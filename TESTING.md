@@ -205,3 +205,7 @@ Tests: `tests/nodes_smoke.py`.
 - [ ] Header: the button between Overlays and X-Ray, the arrow opens both colours; they change the view at once.
 - [ ] Non-Manifold Edges: a tiny hole is easy to spot from afar; Focus and hiding take objects out.
 - [ ] On a heavy scene: orbiting is smooth, editing a mesh is not noticeably slower.
+
+## Non-Manifold Edges by depth (0.9.43)
+- [ ] A real low poly: parts sunk into each other show nothing, a part whose open edge sticks out does.
+- [ ] No false marks at a normal working distance.

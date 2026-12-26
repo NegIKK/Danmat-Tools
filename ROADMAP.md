@@ -547,3 +547,9 @@ with support loops. Decisions:
 - `nonmanifold.py`: evaluated meshes, edges without exactly two faces; cached per object until its geometry changes.
   Glow = distance field in a framebuffer (depth = distance). No GPUOffScreen: creating one in a draw callback breaks that frame.
 - Limits: instances (nodes, collections) are not checked.
+
+## 0.9.43 (2026-12-26): Non-Manifold Edges by depth
+- Only edges seen directly, with their glow: open edges sunk into other geometry are normal for low poly. Each edge pixel
+  is tested against the viewport's depth at the edge itself, then jump flooding spreads the distance to the seen ones.
+- The depth goes through `read_depth` (Blender gives no texture of it): about 5 ms a frame at 1574x924 on an RTX 4060,
+  16 ms on Intel Iris Xe. Depth precision is the limit: 1 cm deep is told apart at 17 m with Clip Start 0.01, not at 45 m.

@@ -2,10 +2,11 @@
 
 Edges of the evaluated meshes (after modifiers) that do not have exactly two faces are drawn as lines of
 a fixed width in pixels with a glow around them, so a hole of two pixels is still a spot on the
-screen. Hidden behind geometry they are dimmer.
+screen. Only what is seen directly: edges inside or behind other geometry are left out, with their glow.
 
-The glow: every edge is a quad with round ends in an offscreen buffer, its depth is the distance to the edge
-- the depth test leaves the nearest one, so crossing edges do not add up. One pass colours the result.
+Three steps in textures of the viewport's size: the pixels of the edges, each tested against the depth of
+the view at the edge itself; the nearest such point for every pixel around (jump flooding); the colours by
+the distance to it.
 """
 
 import colorsys
@@ -18,7 +19,7 @@ from ...core.preferences import get_prefs
 
 DEFAULTS = {"nonmanifold_color": (1.0, 0.0, 0.0), "nonmanifold_glow_color": (0.0, 1.0, 1.0),
             "nonmanifold_width": 4.0, "nonmanifold_glow": 24.0}
-HIDDEN = 0.6                          # opacity of edges behind geometry
+DEPTH_TOLERANCE = 1.2e-7               # rounding of the depth buffer
 GLOW = 0.8                            # opacity of the glow next to the edge
 
 _edges = {}                           # object session_uid -> (what it was made from, batch or None, edge count)
@@ -113,111 +114,130 @@ void main()
     vec4 B = ModelViewProjectionMatrix * vec4(b, 1.0);
     float na = A.z + A.w, nb = B.z + B.w;                    /* in front of the near plane: positive */
     if (na <= 0.0 && nb <= 0.0) {
-        v_p = v_a = v_b = vec2(0.0);
+        v_p = vec2(0.0);
+        v_a = v_b = vec3(0.0);
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
     }
     float t = na / (na - nb);
     if (na <= 0.0) { A = mix(A, B, min(t + 1e-4, 1.0)); }
     else if (nb <= 0.0) { B = mix(A, B, max(t - 1e-4, 0.0)); }
-    vec2 half_size = view.xy * 0.5;
-    v_a = A.xy / A.w * half_size;
-    v_b = B.xy / B.w * half_size;
-    vec2 along = v_b - v_a;
+    v_a = (A.xyz / A.w * 0.5 + 0.5) * vec3(view.xy, 1.0);    /* pixels and depth */
+    v_b = (B.xyz / B.w * 0.5 + 0.5) * vec3(view.xy, 1.0);
+    vec2 along = v_b.xy - v_a.xy;
     along = length(along) > 1e-4 ? normalize(along) : vec2(1.0, 0.0);
     vec2 across = vec2(-along.y, along.x);
-    vec4 end = corner.x < 0.0 ? A : B;
-    v_p = (corner.x < 0.0 ? v_a : v_b) + (along * corner.x + across * corner.y) * view.z;
-    gl_Position = vec4(v_p / half_size, end.z / end.w - view.w, 1.0);
+    v_p = (corner.x < 0.0 ? v_a.xy : v_b.xy) + (along * corner.x + across * corner.y) * view.z;
+    gl_Position = vec4(v_p / view.xy * 2.0 - 1.0, 0.0, 1.0);
 }
 """
 
-_DISTANCE = """
-float edge_distance()
+# The nearest point of the edge, if it is seen: its depth against the depth of the view there. The surface
+# the edge belongs to is at that depth too, so its slope inside the pixel is allowed for.
+_SEED_FRAGMENT = """
+float depth_at(ivec2 p)
 {
-    vec2 line = v_b - v_a;
-    float t = clamp(dot(v_p - v_a, line) / max(dot(line, line), 1e-8), 0.0, 1.0);
-    return length(v_p - v_a - line * t);
+    return texelFetch(scene, clamp(p, ivec2(0), ivec2(view.xy) - 1), 0).r;
 }
-"""
 
-_FIELD_FRAGMENT = _DISTANCE + """
+float slope(float here, float before, float after)
+{
+    float back = here - before, ahead = after - here;
+    return abs(back) < abs(ahead) ? back : ahead;            /* not across an outline */
+}
+
 void main()
 {
-    float d = edge_distance() / view.z;
-    if (d >= 1.0) { discard; }
-    FragColor = vec4(1.0 - d, 0.0, 0.0, 1.0);
-    gl_FragDepth = d;
+    vec2 line = v_b.xy - v_a.xy;
+    float t = clamp(dot(v_p - v_a.xy, line) / max(dot(line, line), 1e-8), 0.0, 1.0);
+    vec3 point = mix(v_a, v_b, t);
+    float d = length(v_p - point.xy);
+    if (d >= view.z || point.x < 0.0 || point.y < 0.0 || point.x >= view.x || point.y >= view.y) { discard; }
+    ivec2 p = ivec2(floor(point.xy));
+    float here = depth_at(p);
+    vec2 grad = vec2(slope(here, depth_at(p - ivec2(1, 0)), depth_at(p + ivec2(1, 0))),
+                     slope(here, depth_at(p - ivec2(0, 1)), depth_at(p + ivec2(0, 1))));
+    float surface = here + dot(grad, point.xy - (vec2(p) + 0.5));
+    if (point.z > surface + 0.05 * (abs(grad.x) + abs(grad.y)) + view.w) { discard; }
+    FragColor = vec4(point.xy, 0.0, 1.0);
+    gl_FragDepth = d / view.z;
 }
 """
 
-_LINE_FRAGMENT = _DISTANCE + """
+_SCREEN_VERTEX = """
 void main()
 {
-    float alpha = clamp(view.z - edge_distance(), 0.0, 1.0);
-    if (alpha <= 0.0) { discard; }
-    FragColor = vec4(color.rgb, alpha);
-}
-"""
-
-_GLOW_VERTEX = """
-void main()
-{
-    v_uv = pos * 0.5 + 0.5;
     gl_Position = vec4(pos, 0.0, 1.0);
+}
+"""
+
+# Jump flooding: every pixel takes the nearest of the points its neighbours at ``jump`` pixels know.
+_SPREAD_FRAGMENT = """
+void main()
+{
+    ivec2 size = textureSize(points, 0);
+    vec2 best = vec2(-1.0);
+    float nearest = 1e20;
+    for (int y = -1; y <= 1; y++) {
+        for (int x = -1; x <= 1; x++) {
+            ivec2 p = ivec2(gl_FragCoord.xy) + ivec2(x, y) * jump;
+            if (any(lessThan(p, ivec2(0))) || any(greaterThanEqual(p, size))) { continue; }
+            vec2 point = texelFetch(points, p, 0).xy;
+            if (point.x < 0.0) { continue; }
+            float d = distance(point, gl_FragCoord.xy);
+            if (d < nearest) { nearest = d; best = point; }
+        }
+    }
+    FragColor = vec4(best, 0.0, 1.0);
 }
 """
 
 _GLOW_FRAGMENT = """
 void main()
 {
-    float near = texture(field, v_uv).r;                     /* 1 on the edge, 0 at the end of the glow */
-    if (near <= 0.0) { discard; }
-    float d = (1.0 - near) * sizes.y;
+    vec2 point = texelFetch(points, ivec2(gl_FragCoord.xy), 0).xy;
+    float d = distance(point, gl_FragCoord.xy);
+    if (point.x < 0.0 || d >= sizes.y) { discard; }
+    float near = 1.0 - d / sizes.y;                          /* 1 on the edge, 0 at the end of the glow */
     float core = clamp(sizes.x + 0.5 - d, 0.0, 1.0);
-    FragColor = mix(vec4(glow_color.rgb, near * near * sizes.w), vec4(color.rgb, sizes.z), core);
+    FragColor = mix(vec4(glow_color.rgb, near * near * sizes.z), vec4(color.rgb, 1.0), core);
 }
 """
 
 
-def _line_shader(name, fragment, writes_depth):
+def _seed_shader():
     import gpu
 
     info = gpu.types.GPUShaderCreateInfo()
     info.vertex_in(0, 'VEC3', "a")
     info.vertex_in(1, 'VEC3', "b")
     info.vertex_in(2, 'VEC2', "corner")
-    iface = gpu.types.GPUStageInterfaceInfo(name)
+    iface = gpu.types.GPUStageInterfaceInfo("dnmt_nm_seed_iface")
     iface.smooth('VEC2', "v_p")
-    iface.flat('VEC2', "v_a")
-    iface.flat('VEC2', "v_b")
+    iface.flat('VEC3', "v_a")
+    iface.flat('VEC3', "v_b")
     info.vertex_out(iface)
     info.push_constant('MAT4', "ModelViewProjectionMatrix")
-    info.push_constant('VEC4', "view")                       # width, height, radius px, depth offset
-    info.push_constant('VEC4', "color")
-    if writes_depth:
-        info.depth_write('ANY')
+    info.push_constant('VEC4', "view")                       # width, height, radius px, depth tolerance
+    info.sampler(0, 'FLOAT_2D', "scene")
+    info.depth_write('ANY')
     info.fragment_out(0, 'VEC4', "FragColor")
     info.vertex_source(_LINE_VERTEX)
-    info.fragment_source(fragment)
+    info.fragment_source(_SEED_FRAGMENT)
     return gpu.shader.create_from_info(info)
 
 
-def _glow_shader():
+def _screen_shader(fragment, constants):
     import gpu
 
     info = gpu.types.GPUShaderCreateInfo()
     info.vertex_in(0, 'VEC2', "pos")
-    iface = gpu.types.GPUStageInterfaceInfo("dnmt_nm_glow_iface")
-    iface.smooth('VEC2', "v_uv")
-    info.vertex_out(iface)
-    info.push_constant('VEC4', "color")
-    info.push_constant('VEC4', "glow_color")
-    info.push_constant('VEC4', "sizes")                      # edge radius, glow radius, edge opacity, glow opacity
-    info.sampler(0, 'FLOAT_2D', "field")
+    for kind, name in constants:
+        info.push_constant(kind, name)
+    info.sampler(0, 'FLOAT_2D', "points")
     info.fragment_out(0, 'VEC4', "FragColor")
-    info.vertex_source(_GLOW_VERTEX)
-    info.fragment_source(_GLOW_FRAGMENT)
+    info.vertex_source(_SCREEN_VERTEX)
+    info.fragment_source(fragment)
     return gpu.shader.create_from_info(info)
 
 
@@ -226,63 +246,76 @@ def _prepare(size):
     from gpu_extras.batch import batch_for_shader
 
     if not _gpu:
-        glow = _glow_shader()
-        _gpu.update(field=_line_shader("dnmt_nm_field_iface", _FIELD_FRAGMENT, True),
-                    line=_line_shader("dnmt_nm_line_iface", _LINE_FRAGMENT, False), glow=glow, buffers={},
+        glow = _screen_shader(_GLOW_FRAGMENT, (('VEC4', "color"), ('VEC4', "glow_color"), ('VEC4', "sizes")))
+        _gpu.update(seed=_seed_shader(), spread=_screen_shader(_SPREAD_FRAGMENT, (('INT', "jump"),)), glow=glow, buffers={},
                     screen=batch_for_shader(glow, 'TRI_STRIP', {"pos": ((-1, -1), (1, -1), (-1, 1), (1, 1))}))
     buffers = _gpu["buffers"]
     if size not in buffers:
         if len(buffers) >= 4:                                # a resized viewport leaves its old sizes
             buffers.pop(next(iter(buffers)))
         # not a GPUOffScreen: creating one while drawing takes the place of the viewport for that frame
-        field = gpu.types.GPUTexture(size, format='RGBA16F')
         depth = gpu.types.GPUTexture(size, format='DEPTH_COMPONENT32F')
-        buffers[size] = (gpu.types.GPUFrameBuffer(depth_slot=depth, color_slots=field), field, depth)
+        pair = []
+        for _ in range(2):
+            points = gpu.types.GPUTexture(size, format='RG32F')
+            pair.append((gpu.types.GPUFrameBuffer(depth_slot=depth, color_slots=points), points))
+        buffers[size] = pair
     return buffers[size]
 
 
 def draw_edges(items, perspective, size):
-    """Glow and edges into the current framebuffer; ``items``: [(matrix, batch)]."""
+    """Edges that are seen, and their glow, into the current framebuffer; ``items``: [(matrix, batch)]."""
     import gpu
 
     scale = bpy.context.preferences.system.ui_scale
     radius = max(_value("nonmanifold_width") * scale * 0.5, 0.5)
     glow = radius + _value("nonmanifold_glow") * scale
-    color, glow_color = (*_value("nonmanifold_color"), 1.0), (*_value("nonmanifold_glow_color"), 1.0)
-    buffer, field, _depth = _prepare(size)
+    source, target = _prepare(size)
     viewport = gpu.state.viewport_get()
-
-    def lines(shader, view):
-        shader.bind()
-        shader.uniform_float("view", view)
-        if shader is _gpu["line"]:
-            shader.uniform_float("color", color)
-        for matrix, batch in items:
-            shader.uniform_float("ModelViewProjectionMatrix", perspective @ matrix)
-            batch.draw(shader)
+    x, y = viewport[:2]
+    depth = gpu.state.active_framebuffer_get().read_depth(x, y, *size)
+    depth.dimensions = size[0] * size[1]
+    scene = gpu.types.GPUTexture(size, format='R32F', data=depth)
 
     try:
         gpu.state.face_culling_set('NONE')
-        with buffer.bind():
+        gpu.state.blend_set('NONE')
+        with source[0].bind():
             gpu.state.viewport_set(0, 0, *size)
-            buffer.clear(color=(0.0, 0.0, 0.0, 0.0), depth=1.0)
-            gpu.state.blend_set('NONE')
+            source[0].clear(color=(-1.0, -1.0, 0.0, 0.0), depth=1.0)
             gpu.state.depth_test_set('LESS_EQUAL')
             gpu.state.depth_mask_set(True)
-            lines(_gpu["field"], (*size, glow, 0.0))
-        gpu.state.viewport_set(*viewport)
-        gpu.state.blend_set('ALPHA')
+            shader = _gpu["seed"]
+            shader.bind()
+            shader.uniform_float("view", (*size, radius + 1.0, DEPTH_TOLERANCE))
+            shader.uniform_sampler("scene", scene)
+            for matrix, batch in items:
+                shader.uniform_float("ModelViewProjectionMatrix", perspective @ matrix)
+                batch.draw(shader)
         gpu.state.depth_test_set('NONE')
         gpu.state.depth_mask_set(False)
+        shader = _gpu["spread"]
+        jump = 1
+        while jump * 2 < glow:
+            jump *= 2
+        while jump:
+            with target[0].bind():
+                gpu.state.viewport_set(0, 0, *size)
+                shader.bind()
+                shader.uniform_int("jump", jump)
+                shader.uniform_sampler("points", source[1])
+                _gpu["screen"].draw(shader)
+            source, target = target, source
+            jump //= 2
+        gpu.state.viewport_set(*viewport)
+        gpu.state.blend_set('ALPHA')
         shader = _gpu["glow"]
         shader.bind()
-        shader.uniform_float("color", color)
-        shader.uniform_float("glow_color", glow_color)
-        shader.uniform_float("sizes", (radius, glow, HIDDEN, GLOW))
-        shader.uniform_sampler("field", field)
+        shader.uniform_float("color", (*_value("nonmanifold_color"), 1.0))
+        shader.uniform_float("glow_color", (*_value("nonmanifold_glow_color"), 1.0))
+        shader.uniform_float("sizes", (radius, glow, GLOW, 0.0))
+        shader.uniform_sampler("points", source[1])
         _gpu["screen"].draw(shader)
-        gpu.state.depth_test_set('LESS_EQUAL')               # in front of geometry: at full strength
-        lines(_gpu["line"], (*size, radius + 0.5, 2e-5))
     finally:
         gpu.state.depth_test_set('NONE')
         gpu.state.depth_mask_set(False)
@@ -374,7 +407,7 @@ def draw_ui(layout, context):
     layout.prop(manager, "dnmt_nonmanifold", toggle=True, icon='MOD_EDGESPLIT')
     if manager.dnmt_nonmanifold:
         edges, objects = _state["total"]
-        layout.label(text=f"{edges} edges, {objects} objects" if edges else "None on visible objects",
+        layout.label(text=f"{edges} edges, {objects} objects, hidden included" if edges else "None on visible objects",
                      icon='ERROR' if edges else 'CHECKMARK')
     if prefs is not None:
         col = layout.column(align=True)
@@ -389,7 +422,7 @@ def register():
     bpy.types.WindowManager.dnmt_nonmanifold = bpy.props.BoolProperty(
         name="Non-Manifold Edges",
         description=("Mark open edges (holes), edges with more than two faces and loose edges of every mesh visible in the "
-                     "viewport, after modifiers. Objects shown as wire or bounds are skipped"),
+                     "viewport, after modifiers. Only edges seen directly, not those inside other geometry. Objects shown as wire or bounds are skipped"),
         default=False, update=_toggled, options={'SKIP_SAVE'})
     for name in HANDLERS:
         getattr(bpy.app.handlers, name).append(_on_reset)
