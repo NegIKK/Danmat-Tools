@@ -580,3 +580,10 @@ with support loops. Decisions:
   bulge out. Now the base is the way between the ends led by the joints alone, never past the corner; points are offsets
   from it, so switching a joint reshapes the curve under them. One point at the start.
 - A loop that turns by 150 degrees or more keeps some of its own points in the base, or half a ring would collapse.
+
+## 0.9.48 (2026-12-26): Loop Curve - follows the shape of the loop
+- The shape comes from the loop, not from the joints. `place_knots`: a point at the farthest place from the straight line
+  between two points, while it is farther than 4% of the length (all loops together, the points are shared).
+- `Loop.fit`: at a corner the points of a B-spline with the loop as control polygon (inside its hull, nothing sticks out);
+  on an arc (the turn is spread over several vertices) the points are on the loop. Free keeps the bend of the fit at the end.
+- Before a point is moved, Ctrl + wheel fits again; after that it keeps the curve. S: straight lines, joints off.

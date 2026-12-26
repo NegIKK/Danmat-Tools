@@ -29,8 +29,8 @@ def check(cond, label):
         FAILS.append(label)
 
 
-def ready(loop, count):
-    loop.start(count)
+def ready(loop, count=None):
+    loop.fit(core.place_knots([loop.sampled()], loop.closed, count))
     return loop
 
 
@@ -59,16 +59,13 @@ for mode in core.JOINTS:
     loop = ready(core.Loop(range(10), arc[3:13], False, ([arc[2], arc[1]], [arc[13], arc[14]])), 3)
     loop.joints = [mode, mode]
     out = loop.result()
-    if mode == core.FREE:
-        check(np.linalg.norm(np.cross(out - out[0], out[-1] - out[0]), axis=1).max() < 1e-6, "FREE: a straight line")
-    else:
-        check(abs(np.linalg.norm(out, axis=1) - 1).max() < 0.015, f"{mode}: an arc stays an arc")
+    check(abs(np.linalg.norm(out, axis=1) - 1).max() < 0.015, f"{mode}: an arc stays an arc")
     check(np.array_equal(out[[0, -1]], arc[[3, 12]]), f"{mode}: the ends stay exactly")
-uneven = np.array(((0, 0, 0), (1, 0.2, 0), (3, -0.2, 0), (4, 0, 0)), float)
+uneven = np.array(((0, 0, 0), (1, 0.1, 0), (3, -0.1, 0), (4, 0, 0)), float)
 loop = ready(core.Loop(range(4), uneven, False), 1)
 out = loop.result()
-check(abs(out[:, 1]).max() < 1e-9, "a bumpy loop becomes straight")
-check(np.allclose(out[:, 0] / 4, loop.shares), "the proportions of the distances stay")
+check(abs(out[:, 1]).max() < 0.06, f"small bumps are smoothed {out[:, 1].round(3)}")
+check(np.allclose(core.along(out), loop.shares, atol=0.01), "the proportions of the distances stay")
 
 # --- a corner is rounded off inwards ------------------------------------------------------------------------
 for turn in (20, 50, 90, 130):                               # 50: a shape bent to 130 degrees
@@ -80,8 +77,10 @@ for turn in (20, 50, 90, 130):                               # 50: a shape bent 
         out_of = [[way * (leg + k) for k in (0.2, 0.4)] for way, leg in zip(ways, legs)]
         normals = np.array(((0, 1.0, 0), (math.sin(side), math.cos(side), 0)))
         for joints in ((a, b) for a in core.JOINTS for b in core.JOINTS):
-            for count in (1, 3):
+            for count in (None, 3):
                 loop = ready(core.Loop(range(9), line, False, out_of), count)
+                if count is None and len(loop.knots) != 1:
+                    check(False, f"corner {turn} {legs}: {loop.knots}")
                 loop.joints = list(joints)
                 curve = loop.curve()
                 points = curve.at(curve.parameters())
@@ -90,10 +89,43 @@ for turn in (20, 50, 90, 130):                               # 50: a shape bent 
                 if outside > 1e-3 or inside < 0.01 * min(legs):
                     check(False, f"corner {turn} {legs} {joints} {count}: {outside:.4f} outside, {inside:.4f} inside")
 check(not any("corner" in label for label in FAILS), "a corner never bulges out: any angle, legs, joints and points")
-wide = np.linspace(0, math.radians(270), 28)
-ring = np.stack((np.cos(wide), np.sin(wide), wide * 0), axis=1)
-loop = core.Loop(range(26), ring[1:-1], False, ([ring[0]], [ring[-1]]))
-check(loop.guides() == 1 and abs(np.linalg.norm(ready(loop, 1).result(), axis=1) - 1).max() < 0.06, "three quarters of a ring stay")
+
+
+# --- the curve follows the loop, whatever the joints -----------------------------------------------------------
+def shape(points, name, count, error, ends=True):
+    points = np.asarray(points, float)
+    loop = ready(core.Loop(range(len(points) - 2), points[1:-1], False, ([points[0]], [points[-1]])))
+    check(len(loop.knots) in count, f"{name}: {len(loop.knots)} points at {loop.knots.round(2)}")
+    results = []
+    for mode in core.JOINTS:
+        loop.joints = [mode, mode]
+        curve = loop.curve()
+        dense = curve.at(curve.parameters())
+        results.append(max(np.linalg.norm(loop.sampled() - p, axis=1).min() for p in dense))
+        check(np.allclose(curve.at(loop.knots), loop.points), f"{name} {mode}: the points stay")
+    check(max(results) < error, f"{name}: off the loop by {np.round(results, 3)} with Free, G1, G2")
+    return loop
+
+
+x = np.linspace(0, 1, 34)
+shape(np.stack((x * 6, np.sin(x * 2 * math.pi), x * 0), axis=1), "a wave", (2, 3, 4, 5), 0.15)
+few = np.linspace(-1.75, 1.75, 15)
+shape(np.stack((few, 0.5 * np.sin(few * 3.2), few * 0), axis=1), "a wave of few edges", (2, 3, 4, 5), 0.14)
+few = np.linspace(0, math.radians(90), 7)
+shape(np.stack((np.cos(few), np.sin(few), few * 0), axis=1), "an arc of few edges", (1, 2, 3), 0.03)
+wide = x * math.radians(270)
+shape(np.stack((np.cos(wide), np.sin(wide), x * 0), axis=1), "three quarters of a ring", (2, 3, 4, 5), 0.06)
+low, high = np.linspace(0, 1, 6)[:, None], np.linspace(0, 1, 6)[1:, None]
+line = np.vstack((np.array((-3, -1, 0)) + low * (2, 1, 0), np.array((-1, 0, 0)) + high * (2, 0, 0), np.array((1, 0, 0)) + high * (2, -1, 0)))
+loop = shape(line, "two corners", (2,), 0.4)
+check(loop.curve().at(np.linspace(0, 1, 99))[:, 1].max() < 1e-6, "two corners: nothing sticks out")
+curve = loop.curve().at(x)
+loop.set_knots(np.sort([*loop.knots, 0.5]))
+check(np.allclose(loop.curve().at(x), curve, atol=1e-6), "one more point leaves the curve as it is")
+loop.straighten(np.array((0.5,)))
+loop.joints = [core.FREE, core.FREE]
+out = loop.result()
+check(np.linalg.norm(np.cross(out - out[0], out[-1] - out[0]), axis=1).max() < 1e-6, "straight: a line between the ends")
 
 # --- loops from a selection -----------------------------------------------------------------------------
 bpy.ops.mesh.primitive_grid_add(x_subdivisions=8, y_subdivisions=6, size=2)
@@ -133,7 +165,7 @@ loops = core.find_loops(bm, Matrix())
 check(len(loops) == 2 and all(loop.closed for loop in loops), "rings are closed loops")
 core.line_up(loops)
 check(np.allclose(loops[0].original[:, :2], loops[1].original[:, :2], atol=1e-5), "rings start at the same place")
-check(all(np.linalg.norm(ready(loop, 8).result() - loop.original, axis=1).max() < 0.03 for loop in loops), "a ring stays round")
+check(all(np.linalg.norm(ready(loop).result() - loop.original, axis=1).max() < 0.03 for loop in loops), "a ring stays round")
 bm.free()
 
 # --- snapping ---------------------------------------------------------------------------------------------

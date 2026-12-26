@@ -216,7 +216,8 @@ Tests: `tests/nodes_smoke.py`.
 - [ ] A real low poly: nothing on sunk parts; how long "Checking..." takes.
 
 ## Loop Curve (0.9.45)
-- [ ] Several loops across a corner (130 degrees): rounded off inwards with G1, G2 and Free, no hump outside.
+- [ ] Several loops across a corner (130 degrees): rounded off inwards, no hump outside; G1, G2 and Free change only the ends.
+- [ ] Wavy and curved loops: the points are on the bends, the shape stays. S: straight and back.
 - [ ] Several loops on a real model: one point, three points; the result is smooth, spacing looks right.
 - [ ] Two badges, at the starts and at the ends: a click switches G1 / G2 / Free for all loops of that side, also after D.
 - [ ] Move with X / Y / Z, twice for local, Shift + axis, middle button; Ctrl with Vertex, Edge, Face and Increment.

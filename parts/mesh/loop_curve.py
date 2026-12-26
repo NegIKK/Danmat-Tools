@@ -14,6 +14,7 @@ import types
 
 import bmesh
 import bpy
+import numpy as np
 from mathutils import Matrix, Vector
 
 from . import loop_curve_core as core
@@ -22,8 +23,6 @@ from ...libs.dnmt_draw import axes, prims, style, view
 from ...libs.dnmt_draw import hud as dhud
 from ...libs.hud import panel_hud, screen_overlay
 
-POINTS, POINTS_CLOSED = 1, 6           # at the start
-LIMIT = 32
 PICK = 12.0                            # px
 DRAG = 3.0                             # px before a click becomes a move
 FINE = 0.1                             # Shift
@@ -90,9 +89,8 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
         self.selected = set()                              # {(loop, point)}
         self.move, self.pressed, self.history = None, None, []
         self.badges = []
-        count = max([POINTS] + [loop.guides() for loop in self.loops if not loop.closed])
-        for loop in self.loops:
-            loop.start(POINTS_CLOSED if loop.closed else count)
+        self.straight = False
+        self.fit()
         self.hud = dhud.Hud("Loop Curve", accent=style.COLOR_HUD_ACTIVE)
         self.apply()
         self.handle = bpy.types.SpaceView3D.draw_handler_add(self._draw, (), 'WINDOW', 'POST_PIXEL')
@@ -131,14 +129,13 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
 
     # -- state ----------------------------------------------------------------------------------------
     def state(self):
-        return ([(loop.knots.copy(), loop.offsets.copy(), list(loop.joints)) for loop in self.loops],
-                self.shared, set(self.selected), self.touched)
+        return copy.deepcopy(([(loop.knots, loop.points, loop.joints, loop.pace, loop.reach, loop.rest) for loop in self.loops],
+                self.shared, self.selected, self.touched, self.straight))
 
     def set_state(self, state):
-        rows, self.shared, selected, self.touched = copy.deepcopy(state)
-        for loop, (knots, offsets, joints) in zip(self.loops, rows):
-            loop.knots, loop.offsets, loop.joints = knots, offsets, joints
-        self.selected = selected
+        rows, self.shared, self.selected, self.touched, self.straight = copy.deepcopy(state)
+        for loop, row in zip(self.loops, rows):
+            loop.knots, loop.points, loop.joints, loop.pace, loop.reach, loop.rest = row
 
     def remember(self):
         self.history.append(self.state())
@@ -162,15 +159,47 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
         return sum(chosen, Vector()) / len(chosen)
 
     # -- points ----------------------------------------------------------------------------------------
-    def _set_knots(self, loop, knots):
-        """New control points on the curve as it is (untouched: on its base)."""
-        loop.set_points(knots, loop.curve().at(knots) if self.touched else loop.base()[0](knots))
+    def groups(self):
+        """Loops that have their points at the same places."""
+        if not self.shared:
+            return [[loop] for loop in self.loops]
+        return [group for closed in (False, True) if (group := [loop for loop in self.loops if loop.closed == closed])]
+
+    def fit(self, change=None):
+        """Points by the shape of the loops: as many as it needs, or ``change`` more than now."""
+        for group in self.groups():
+            closed = group[0].closed
+            count = None if change is None else min(max(len(group[0].knots) + change, 3 if closed else 1), core.LIMIT)
+            knots = core.place_knots([loop.sampled() for loop in group], closed, count)
+            for loop in group:
+                if self.straight and not closed:
+                    loop.straighten(knots)
+                else:
+                    loop.fit(knots)
+
+    def toggle_straight(self):
+        """Straight lines between the ends, or the shape of the loops again."""
+        if all(loop.closed for loop in self.loops):
+            return
+        self.remember()
+        self.straight, self.touched = not self.straight, False
+        for loop in self.loops:
+            loop.joints = [core.FREE if self.straight or outside is None else core.G1 for outside in loop.outside]
+        self.selected.clear()
+        self.fit()
+        self.apply()
 
     def set_count(self, change):
         self.remember()
-        for loop in self.loops:
-            count = min(max(len(loop.knots) + change, 3 if loop.closed else 1), LIMIT)
-            self._set_knots(loop, core.spread_knots(count, loop.closed))
+        if self.touched:                                   # a curve edited by hand stays as it is
+            even = np.linspace(0.0, 1.0, 257)
+            for group in self.groups():
+                count = min(max(len(group[0].knots) + change, 3 if group[0].closed else 1), core.LIMIT)
+                knots = core.place_knots([loop.curve().at(even) for loop in group], group[0].closed, count)
+                for loop in group:
+                    loop.set_knots(knots)
+        else:
+            self.fit(change)
         self.selected.clear()
         self.apply()
 
@@ -194,13 +223,13 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
         _distance, index, at = best
         source = self.loops[index]
         at = at % 1.0 if source.closed else at
-        if len(source.knots) >= LIMIT or min(abs(source.knots - at)) < 1e-3 or (not source.closed and not 1e-3 < at < 1 - 1e-3):
+        if len(source.knots) >= core.LIMIT or min(abs(source.knots - at)) < 1e-3 or (not source.closed and not 1e-3 < at < 1 - 1e-3):
             return False
         self.remember()
         for number in range(len(self.loops)) if self.shared else (index,):
             loop = self.loops[number]
             if loop.closed == source.closed:
-                self._set_knots(loop, sorted([*loop.knots, at]))
+                loop.set_knots(np.sort([*loop.knots, at]))
         self.selected = {(index, list(source.knots).index(at))}
         self.touched = True
         self.apply()
@@ -215,7 +244,7 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
             loop = self.loops[number]
             keep = [k for k in range(len(loop.knots)) if k not in points]
             if len(keep) >= (3 if loop.closed else 1):
-                loop.set_points(loop.knots[keep], loop.points[keep])
+                loop.drop(keep)
         self.selected.clear()
         self.touched = True
         self.apply()
@@ -228,7 +257,7 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
             for loop in self.loops:
                 same = len(loop.knots) == len(knots) and abs(loop.knots - knots).max() < 1e-9
                 if loop.closed == self.loops[self.middle].closed and not same:
-                    self._set_knots(loop, knots)
+                    loop.set_knots(knots)
         self.selected.clear()
         self.apply()
 
@@ -321,7 +350,7 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
                     delta = self._limit(Vector(round((b + d) / size) * size - b for b, d in zip(base, delta)))
         self.set_state(move.before)
         for number, points in self.targets().items():
-            self.loops[number].offsets[points] += delta
+            self.loops[number].points[points] += delta
         self.touched = True
         self.apply()
 
@@ -417,6 +446,8 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
             self._start_move(mouse, False)
         elif kind == 'D':
             self.toggle_shared()
+        elif kind == 'S':
+            self.toggle_straight()
         elif kind == 'J':
             self.switch_joints((0, 1))
         elif kind == 'DEL':
@@ -563,6 +594,7 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
         hud.param("Points", str(len(self.loops[self.middle].knots)), key="Ctrl Wheel")
         if move is None:
             hud.choice("Points of", "all loops" if self.shared else "each loop", key="D")
+            hud.choice("Form", "straight" if self.straight else "loop", key="S")
             hud.action("Switch both joints", key="J")
             hud.action("Add point", key="Ctrl LMB")
             hud.action("Delete point", key="Del")

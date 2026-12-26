@@ -1,9 +1,9 @@
 """Loop Curve, the maths: edge loops of a selection as smooth curves through a few points.
 
 A curve is a cubic spline (its curvature has no jumps) through the ends of the loop and its control points.
-The points start on the smooth way between the ends (Loop.base), not on the loop: a corner is rounded off inwards.
+The points start where the loop bends and follow its shape, a corner is cut on its inner side (Loop.fit).
 At an end that goes on outside the selection it can continue the neighbour:
-FREE    no condition;
+FREE    not tied to the neighbour: the end bends as the loop did and turns freely with the points;
 G1      leaves the end in the direction of the neighbouring edge;
 G2      in the direction and with the curvature of the two neighbouring edges.
 Vertices keep the proportions of their distances along the curve. Everything here is in world space.
@@ -13,7 +13,10 @@ import numpy as np
 
 FREE, G1, G2 = "FREE", "G1", "G2"
 JOINTS = (FREE, G1, G2)
-REACH = 2.4                     # speed at an end, in distances to the corner (3: the handle ends in it)
+LIMIT = 32                      # control points
+TOLERANCE = 0.04                # of the length: a bend smaller than this gets no point of its own
+ARC, CORNER = 0.45, 0.7          # share of a bend in one vertex: the bend is kept / cut
+SWING = 0.1, 0.17                # how far a curve through the loop may leave it, in heights of the loop: kept / cut
 SAMPLES = 24                    # per span, to measure the length along a curve
 
 
@@ -24,8 +27,8 @@ class SelectionError(Exception):
 # --- spline -------------------------------------------------------------------------------------
 
 class Spline:
-    """Cubic spline through ``values`` at ``knots`` (0..1). ``start`` / ``end``: None, or (tangent, None) or
-    (tangent, second derivative). ``closed``: the first knot follows the last one after a full turn."""
+    """Cubic spline through ``values`` at ``knots`` (0..1). ``start`` / ``end``: None, or (tangent,
+    second derivative), either of them None. ``closed``: the first knot follows the last one after a full turn."""
 
     def __init__(self, knots, values, start=None, end=None, closed=False):
         knots, values = np.asarray(knots, float), np.asarray(values, float)
@@ -33,10 +36,10 @@ class Spline:
             knots, values = np.append(knots, knots[0] + 1.0), np.vstack((values, values[:1]))
         # one more free knot in the end span lets it meet the curvature too
         loose = []
-        if not closed and start is not None and start[1] is not None:
+        if not closed and start is not None and start[0] is not None and start[1] is not None:
             knots, values = np.insert(knots, 1, (knots[0] + knots[1]) * 0.5), np.insert(values, 1, 0.0, axis=0)
             loose.append(1)
-        if not closed and end is not None and end[1] is not None:
+        if not closed and end is not None and end[0] is not None and end[1] is not None:
             at = len(knots) - 1
             knots, values = np.insert(knots, at, (knots[-2] + knots[-1]) * 0.5), np.insert(values, at, 0.0, axis=0)
             loose.append(at)
@@ -69,8 +72,9 @@ class Spline:
         else:
             extra = n
             for row, k, span, at_end, joint in ((0, 0, 0, False, start), (n - 1, n - 1, n - 2, True, end)):
-                if joint is None:
+                if joint is None or joint[0] is None:
                     a[row, k] = 1.0
+                    b[row] = 0.0 if joint is None or joint[1] is None else joint[1]
                     continue
                 slope(row, span, at_end)
                 b[row] += joint[0]
@@ -98,6 +102,12 @@ class Spline:
         first = 0.0 if self.closed else self.knots[0]
         return np.linspace(first, first + 1.0 if self.closed else self.knots[-1], SAMPLES * (len(self.knots) - 1) + 1)
 
+    def speeds(self):
+        """Length of the derivative at the start and at the end."""
+        h, y, m = np.diff(self.knots), self.values, self.bend
+        return [np.linalg.norm((y[1] - y[0]) / h[0] - h[0] * (2.0 * m[0] + m[1]) / 6.0),
+                np.linalg.norm((y[-1] - y[-2]) / h[-1] + h[-1] * (m[-2] + 2.0 * m[-1]) / 6.0)]
+
     def spread(self, shares):
         """Points at ``shares`` (0..1) of the length."""
         u = self.parameters()
@@ -118,32 +128,55 @@ def _unit(v):
     return v / length if length > 1e-12 else v * 0.0
 
 
-def _corner(a, u, b, v):
-    """Distances from ``a`` along ``u`` and from ``b`` along ``v`` to where the lines meet; None: they do not."""
-    w, dot = b - a, u @ v
-    size = 1.0 - dot * dot
-    if size < 1e-4:
-        return None, None
-    s, t = (w @ u - dot * (w @ v)) / size, (dot * (w @ u) - w @ v) / size
-    return (s, t) if s > 0.0 and t > 0.0 else (None, None)
+def _basis(t, x):
+    """Values of the cubic B-splines over the knots ``t`` at one parameter."""
+    k = min(max(int(np.searchsorted(t, x, side='right')) - 1, 3), len(t) - 5)
+    values = np.zeros(len(t) - 1)
+    values[k] = 1.0
+    for degree in range(1, 4):
+        for i in range(len(t) - 1 - degree):
+            a, b = t[i + degree] - t[i], t[i + degree + 1] - t[i + 1]
+            values[i] = ((x - t[i]) / a * values[i] if a > 0.0 else 0.0) + ((t[i + degree + 1] - x) / b * values[i + 1] if b > 0.0 else 0.0)
+    return values[:len(t) - 4]
 
 
-def _blend(values, joints):
-    """The curve between two points: cubic, or of the fifth degree when a joint gives the curvature."""
-    cubic = Spline((0.0, 1.0), values, *((None if j is None else (j[0], None)) for j in joints))
-    if all(j is None or j[1] is None for j in joints):
-        return cubic.at
-    (p, q), (a, b) = cubic.values, cubic.bend
-    u, v = q - p - (2.0 * a + b) / 6.0, q - p + (a + 2.0 * b) / 6.0
-    a, b = (bend if j is None or j[1] is None else j[1] for j, bend in zip(joints, (a, b)))
-    # Bezier points
-    handles = np.array((p, p + u / 5.0, p + u * 0.4 + a / 20.0, q - v * 0.4 + b / 20.0, q - v / 5.0, q))
+def _to_line(points, a, b):
+    """Distances of ``points`` to the segment a-b."""
+    line = b - a
+    t = np.clip((points - a) @ line / max(line @ line, 1e-24), 0.0, 1.0)
+    return np.linalg.norm(points - a - t[:, None] * line, axis=1)
 
-    def at(t):
-        t = np.atleast_1d(np.asarray(t, float))[:, None]
-        return sum(c * t ** k * (1.0 - t) ** (5 - k) * h for k, (c, h) in enumerate(zip((1, 5, 10, 10, 5, 1), handles)))
 
-    return at
+def place_knots(curves, closed, count=None):
+    """Parameters for the control points, where the curves bend: the farthest place from the straight line between
+    two points gets the next one. ``curves``: the same loops as (n, 3) arrays at even parameters 0..1.
+    ``count`` None: as many as the shape needs."""
+    curves = [c / max(np.linalg.norm(np.diff(c, axis=0), axis=1).sum(), 1e-12) for c in curves]
+    last = len(curves[0]) - 1
+    gap = max(int(last * 0.02), 1)
+    if closed:
+        first = int(np.argmax(sum(np.linalg.norm(c[:-1] - c[:-1].mean(axis=0), axis=1) for c in curves)))
+        curves = [np.vstack((c[first:-1], c[:first + 1])) for c in curves]
+    taken, wanted, least = [0, last], (count or LIMIT) + (1 if closed else 2), 4 if closed else 3
+    while len(taken) < wanted:
+        best = None
+        for a, b in zip(taken, taken[1:]):
+            if b - a < 2 * gap:
+                continue
+            far = np.max([_to_line(c[a:b + 1], c[a], c[b]) for c in curves], axis=0)[gap:b - a - gap + 1]
+            k = int(np.argmax(far))
+            if far[k] < 1e-4:                               # straight: the middle, the longest one first
+                k, size = (b - a) // 2 - gap, (b - a) * 1e-9
+            else:
+                size = far[k]
+            if best is None or size > best[0]:
+                best = size, a + gap + k
+        if best is None or (count is None and best[0] < TOLERANCE and len(taken) >= least):
+            break
+        taken = sorted(taken + [best[1]])
+    if closed:
+        return np.sort(np.mod(np.array(taken[:-1]) + first, last)) / last
+    return np.array(taken[1:-1]) / last
 
 
 class Loop:
@@ -159,7 +192,8 @@ class Loop:
         line = np.vstack((self.original, self.original[:1])) if self.closed else self.original
         self._line, self._shares = line, along(line)
         self.shares = self._shares[:len(self.original)]
-        self._base = None
+        self.pace = self.reach = self.rest = None           # speeds, distances to the points, bends at the ends
+        self.length = np.linalg.norm(np.diff(line, axis=0), axis=1).sum()
 
     def flip(self):
         self.verts.reverse()
@@ -177,101 +211,119 @@ class Loop:
     def on_original(self, u):
         return np.stack([np.interp(u, self._shares, self._line[:, axis]) for axis in range(3)], axis=1)
 
-    # The base: the smooth way from one end to the other, led by the joints alone. It rounds a corner off on its
-    # inner side. Control points are kept as offsets from it, so a new joint reshapes the curve under them.
+    def sampled(self):
+        return self.on_original(np.linspace(0.0, 1.0, 257))
 
-    def guides(self):
-        """Points of the loop the base has to keep: none, unless the loop turns by 150 degrees or more."""
-        steps = [_unit(step) for step in np.diff(self.original, axis=0)]
-        for side, outside in enumerate(self.outside):
-            if outside is not None:
-                into = self._leaving(side, G1)[0]
-                steps = [into] + steps if side == 0 else steps + [-into]
-        crosses = [np.cross(a, b) for a, b in zip(steps, steps[1:])]
-        normal = _unit(np.sum(crosses, axis=0))
-        turn = sum(np.arctan2(c @ normal, a @ b) for c, a, b in zip(crosses, steps, steps[1:]))
-        return int(np.degrees(turn) // 150.0)
+    def fit(self, knots):
+        """Control points at ``knots`` so that the curve follows the loop. A corner is cut on its inner side: the points
+        are those of a B-spline with the loop as its control polygon, which never leaves the hull of the polygon.
+        A loop that is smooth already keeps its shape: the points are on it."""
+        knots = np.array(knots, float)
+        if self.closed:
+            t = np.concatenate((knots - 2.0, knots - 1.0, knots, knots + 1.0, knots + 2.0))
+        else:
+            t = np.concatenate((np.zeros(4), knots, np.ones(4)))
+        middles = (t[1:-3] + t[2:-2] + t[3:-1]) / 3.0
+        control = self.on_original(np.mod(middles, 1.0) if self.closed else middles)
+        cut = np.array([_basis(t, k) for k in knots]) @ control
+        exact = self.on_original(knots)
+        ends, speeds = self.original[[0, -1]], None
+        if not self.closed:
+            speeds = [3.0 * np.linalg.norm(control[1] - ends[0]) / knots[0],
+                      3.0 * np.linalg.norm(control[-2] - ends[1]) / (1.0 - knots[-1])]
+        self.knots, self.points = knots, cut + (exact - cut) * self._smooth(knots, cut, exact, speeds)[:, None]
+        if not self.closed:
+            self.reach = self._reaches()
+            self.pace = [speed * now / max(np.linalg.norm(cut[-side] - ends[side]), 1e-12)
+                         for side, (speed, now) in enumerate(zip(speeds, self.reach))]
+            ways = _unit(control[1] - ends[0]), _unit(ends[1] - control[-2])
+            self.rest = self._spline(knots, self.points, *((way * pace, None) for way, pace in zip(ways, self.pace))).bend[[0, -1]]
+
+    def _smooth(self, knots, cut, exact, speeds):
+        """1 where the loop bends as an arc, 0 at a corner (or where it is straight), for every knot."""
+        steps = np.diff(self._line, axis=0)
+        steps = steps / np.maximum(np.linalg.norm(steps, axis=1), 1e-12)[:, None]
+        if self.closed:
+            steps, places = np.vstack((steps[-1:], steps)), self._shares[:-1]
+        else:
+            places = self._shares[1:-1]
+        turns = np.arccos(np.clip((steps[:-1] * steps[1:]).sum(axis=1), -1.0, 1.0))
+        around = np.concatenate(([knots[-1] - 1.0], knots, [knots[0] + 1.0]) if self.closed else ([0.0], knots, [1.0]))
+        keep = np.zeros(len(knots))
+        for k, knot in enumerate(knots):
+            away = places - knot
+            away = away - np.round(away) if self.closed else away
+            near = turns[(away >= (around[k] - knot) * 0.55) & (away <= (around[k + 2] - knot) * 0.55)]
+            if near.sum() > 1e-3:                           # the share of the turn that is in one vertex
+                keep[k] = (CORNER - (near ** 2).sum() / near.sum() ** 2) / (CORNER - ARC)
+        keep = np.clip(keep, 0.0, 1.0)
+        if keep.any():                                      # a small arc between long straight sides is a corner too
+            points = cut + (exact - cut) * keep[:, None]
+            joints = [None, None]
+            if not self.closed:
+                joints = [(_unit(way) * speed, None) for way, speed in zip((steps[0], steps[-1]), speeds)]
+            curve, line = self._spline(knots, points, *joints), self.sampled()
+            off = max(np.linalg.norm(line - p, axis=1).min() for p in curve.at(curve.parameters()))
+            size = np.linalg.norm(line - line.mean(axis=0), axis=1).max() if self.closed else _to_line(line, line[0], line[-1]).max()
+            keep *= min(max((SWING[1] - off / max(size, 1e-12)) / (SWING[1] - SWING[0]), 0.0), 1.0)
+        return keep
+
+    def straighten(self, knots):
+        self._keep(knots, self.original[0] + np.outer(knots, self.original[-1] - self.original[0]),
+                   [np.linalg.norm(self.original[-1] - self.original[0])] * 2, np.zeros((2, 3)))
+
+    def set_knots(self, knots):
+        """Other control points on the curve as it is."""
+        curve = self.curve()
+        self._keep(knots, curve.at(knots), curve.speeds(), curve.bend[[0, -1]])
+
+    def drop(self, keep):
+        """Only the control points ``keep``."""
+        curve = self.curve()
+        self._keep(self.knots[keep], self.points[keep], curve.speeds(), curve.bend[[0, -1]])
+
+    def _keep(self, knots, points, pace, rest):
+        self.knots, self.points, self.pace = np.array(knots, float), np.array(points, float).reshape(-1, 3), list(pace)
+        self.reach, self.rest = self._reaches(), np.array(rest)
+
+    def _reaches(self):
+        """Distances from the ends to the nearest control points."""
+        return [np.linalg.norm(self.points[-side] - self.original[-side]) for side in (0, 1)]
 
     def _leaving(self, side, mode):
-        """(direction from the end into the loop, curvature there) as the neighbouring edges have them."""
+        """(direction from the end into the loop, curvature there or None) as the neighbouring edges have them."""
         outside = self.outside[side]
-        end = self.original[0 if side == 0 else -1]
-        into, bend = _unit(end - outside[0]), np.zeros(3)
+        end = self.original[-side]
+        into, bend = _unit(end - outside[0]), None
         if mode == G2 and len(outside) > 1:
             near, far = np.linalg.norm(end - outside[0]), np.linalg.norm(outside[0] - outside[1])
             bend = (into - _unit(outside[0] - outside[1])) * 2.0 / max(near + far, 1e-12)
             into = _unit(into + bend * near * 0.5)
         return into, bend
 
-    def base(self):
-        """(position at parameters, joint at the start, joint at the end); a joint as Spline takes it."""
-        key = tuple(self.joints)
-        if self._base is not None and self._base[0] == key:
-            return self._base[1]
+    def _joint(self, side, reach):
+        mode = self.joints[side]
+        if mode == FREE or self.outside[side] is None:
+            return None, self.rest[side]
+        way, bend = self._leaving(side, mode)
+        ratio = reach / self.reach[side] if self.reach[side] > 1e-12 else 1.0
+        speed = self.pace[side] * min(max(ratio, 0.2), 5.0)            # a point pulled away: the end leaves faster
+        if bend is None:
+            return way * speed * (1.0 if side == 0 else -1.0), None
+        bend = bend * speed
+        bend *= min(1.0, 2.0 / max(np.linalg.norm(bend), 1e-12))       # a noisy neighbour
+        return way * speed * (1.0 if side == 0 else -1.0), bend * speed
+
+    def _spline(self, knots, points, start=None, end=None):
         if self.closed:
-            made = self.on_original, None, None
-        else:
-            count = self.guides()
-            knots = np.linspace(0.0, 1.0, count + 2)
-            values = self.on_original(knots)
-            leaving = [None if mode == FREE or self.outside[side] is None else self._leaving(side, mode)
-                       for side, mode in enumerate(self.joints)]
-            speeds = [0.0, 0.0]
-            for side, way in enumerate(leaving):
-                if way is not None:                         # as an arc between the end and the next point has it
-                    chord = values[1] - values[0] if side == 0 else values[-2] - values[-1]
-                    half = (1.0 + way[0] @ _unit(chord)) * 0.5
-                    speeds[side] = np.linalg.norm(chord) / max(half, 0.35) / knots[1]
-            if count == 0:                                  # not past the corner, that would bulge out of it
-                ways = [_unit(self.original[near] - self.original[end]) if way is None else way[0]
-                        for way, end, near in zip(leaving, (0, -1), (1, -2))]
-                least = np.linalg.norm(values[1] - values[0]) * 0.3
-                for side, reach in enumerate(_corner(values[0], ways[0], values[-1], ways[1])):
-                    if reach is not None:
-                        speeds[side] = min(speeds[side], max(REACH * reach, least))
-            joints = []
-            for side, way in enumerate(leaving):
-                if way is None:
-                    joints.append(None)
-                    continue
-                bend = way[1] * speeds[side]
-                bend *= min(1.0, 2.0 / max(np.linalg.norm(bend), 1e-12))      # a noisy neighbour
-                joints.append((way[0] * speeds[side] * (1.0 if side == 0 else -1.0),
-                               bend * speeds[side] if self.joints[side] == G2 else None))
-            if count:
-                at = Spline(knots, values, *joints).at
-            else:
-                at = _blend(values, joints)
-            made = at, joints[0], joints[1]
-        self._base = key, made
-        return made
-
-    def start(self, count):
-        """``count`` control points on the base."""
-        self.knots = spread_knots(count, self.closed)
-        self.offsets = np.zeros((count, 3))
-
-    def set_points(self, knots, points):
-        """Control points (without the fixed ends of an open loop)."""
-        self.knots = np.array(knots, float)
-        self.offsets = np.array(points, float).reshape(-1, 3) - self.base()[0](self.knots)
-
-    @property
-    def points(self):
-        return self.base()[0](self.knots) + self.offsets
+            return Spline(knots, points, closed=True)
+        return Spline(np.concatenate(((0.0,), knots, (1.0,))), np.vstack((self.original[:1], points, self.original[-1:])), start, end)
 
     def curve(self):
+        """Through the points; the joints only lead its ends."""
         if self.closed:
-            return Spline(self.knots, self.points, closed=True)
-        at, *joints = self.base()
-        ends, points, rest = self.original[[0, -1]], self.points, at(self.knots)
-        for side, joint in enumerate(joints):
-            if joint is not None:                           # a point pulled away: the end leaves faster
-                before = np.linalg.norm(rest[-side] - ends[side])
-                ratio = np.linalg.norm(points[-side] - ends[side]) / before if before > 1e-12 else 1.0
-                ratio = min(max(ratio, 0.2), 5.0)
-                joints[side] = joint[0] * ratio, None if joint[1] is None else joint[1] * ratio * ratio
-        return Spline(np.concatenate(((0.0,), self.knots, (1.0,))), np.vstack((ends[:1], points, ends[1:])), *joints)
+            return self._spline(self.knots, self.points)
+        return self._spline(self.knots, self.points, *(self._joint(side, r) for side, r in enumerate(self._reaches())))
 
     def result(self):
         """Position of every vertex; the ends of an open loop stay exactly."""
@@ -279,10 +331,6 @@ class Loop:
         if not self.closed:
             out[0], out[-1] = self.original[0], self.original[-1]
         return out
-
-
-def spread_knots(count, closed):
-    return np.arange(count) / count if closed else np.arange(1, count + 1) / (count + 1.0)
 
 
 def line_up(loops):
