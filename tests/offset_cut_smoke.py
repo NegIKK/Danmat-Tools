@@ -4,6 +4,7 @@
 """
 
 import importlib
+import math
 import pathlib
 import random
 import sys
@@ -142,7 +143,7 @@ sides = core.find_sides(bm, Matrix())
 a, b = core.matching(sides, 0), core.matching(sides, 1)
 check(a != b and core.flipped(sides, a) == b, "the other side")
 plan = core.Plan(sides, a)
-check(abs(plan.room - 1) < 1e-5 and plan.share(5) == core.FULL, f"not past the next loop {plan.room}")
+check(abs(plan.room - 1) < 1e-5 and plan.share(5) == 1.0, f"not past the next loop {plan.room}")
 bm.free()
 
 # --- a loop that ends inside the mesh, a border, two loops -----------------------------------------------------------
@@ -236,6 +237,84 @@ check(ok and len(bm.faces) == 2 and all(abs(v.co.y - 0.5) < 1e-5 for e in edges 
       "an edge in the middle of an n-gon's side")
 bm.free()
 
+# --- points that meet, points that stop --------------------------------------------------------------------------------
+def outline(points):
+    bm = bmesh.new()
+    bm.faces.new([bm.verts.new((x, y, 0)) for x, y in points])
+    bm.normal_update()
+    return bm
+
+
+def rounded(w, h, r, n=6):
+    out = []
+    for cx, cy, turn in ((w - r, h - r, 0), (r - w, h - r, 1), (r - w, r - h, 2), (w - r, r - h, 3)):
+        for k in range(n + 1):
+            angle = math.pi / 2 * (turn + k / n)
+            out.append((cx + r * math.cos(angle), cy + r * math.sin(angle)))
+    return out
+
+
+def sound(bm, area):
+    faces = [f.calc_area() for f in bm.faces]
+    double = [1 for f in bm.faces for a in f.verts for b in f.verts if a is not b and (a.co - b.co).length < 1e-5]
+    return min(faces) > 1e-8 and not double and abs(sum(faces) - area) < 1e-4 * area and all(e.is_manifold or e.is_boundary for e in bm.edges)
+
+
+for distance, corners in ((0.3, 28), (0.55, 4), (0.8, 4), (1.0, 2), (9.0, 2)):
+    bm = outline(rounded(2, 1, 0.5))
+    layer = uv_of(bm)
+    before = sample(bm, layer)
+    pick(bm, lambda a, b: True)
+    area = sum(f.calc_area() for f in bm.faces)
+    plan = core.Plan(core.find_sides(bm, Matrix()), (0,))
+    edges = plan.cut(bm, Matrix(), plan.share(distance))
+    verts = {v for e in edges for v in e.verts}
+    d = min(distance, 1.0)
+    even = distance < 0.5 or all(abs(max(abs(v.co.x) - (2 - d), abs(v.co.y) - (1 - d))) < 1e-4 for v in verts)
+    check(len(verts) == corners and even and sound(bm, area) and uv_kept(before, bm, layer) and affine(bm, layer),
+          f"round corners, {distance}: {len(verts)} points, {len(bm.faces)} faces")
+    bm.free()
+
+random.seed(7)
+bad = []
+for trial in range(1500):
+    count, wild = random.randint(4, 14), random.random() < 0.5
+    ring = [(math.cos(a) * r, math.sin(a) * r) for a, r in ((math.tau * k / count, random.uniform(0.4 if wild else 0.95, 1)) for k in range(count))]
+    bm = outline(ring)
+    layer = uv_of(bm)
+    first, some = random.randrange(count), random.randint(1, count)
+    pick(bm, lambda a, b: False)
+    loops = list(bm.faces)[0].loops[:]
+    for k in range(some):
+        loops[(first + k) % count].edge.select_set(True)
+    area, s = sum(f.calc_area() for f in bm.faces), random.choice((0.2, 0.5, 0.8, 1.0))
+    try:
+        plan = core.Plan(core.find_sides(bm, Matrix()), (0,), random.random() < 0.3)
+        plan.cut(bm, Matrix(), s)
+        if not sound(bm, area):
+            bad.append((trial, wild, s, some, count))
+    except Exception as error:
+        bad.append((trial, wild, s, some, count, repr(error)))
+    bm.free()
+check(not bad, f"1500 random n-gons {len(bad)} {bad[:8]}")
+
+# one short rail: its point stays at its vertex, the others go on
+bm = bmesh.new()
+rows = [[bm.verts.new((x, y, 0)) for x in (0, 1, 2, 3)] for y in (0, 1, 2)]
+rows[1][1].co.y = 0.3
+for low, high in zip(rows, rows[1:]):
+    for k in range(3):
+        bm.faces.new((low[k], low[k + 1], high[k + 1], high[k]))
+bm.normal_update()
+layer = uv_of(bm)
+pick(bm, lambda a, b: abs(a.y) + abs(b.y) < 1e-6)
+area = sum(f.calc_area() for f in bm.faces)
+plan = core.Plan(core.find_sides(bm, Matrix()), (0,))
+edges = plan.cut(bm, Matrix(), plan.share(0.6))
+ys = sorted(round(v.co.y, 4) for v in {v for e in edges for v in e.verts})
+check(ys == [0.3, 0.6, 0.6, 0.6] and len(bm.verts) == 15 and sound(bm, area), f"a point that has no more room stays, the others go on {ys}")
+bm.free()
+
 # --- shapes from all sides, any selection -------------------------------------------------------------------------
 random.seed(4)
 shapes = {"sphere": lambda bm: bmesh.ops.create_uvsphere(bm, u_segments=12, v_segments=8, radius=1),
@@ -244,7 +323,7 @@ shapes = {"sphere": lambda bm: bmesh.ops.create_uvsphere(bm, u_segments=12, v_se
           "monkey": lambda bm: bmesh.ops.create_monkey(bm)}
 for name, build in shapes.items():
     bad, runs = [], 0
-    for trial in range(60):
+    for trial in range(200):
         bm = bmesh.new()
         build(bm)
         bm.normal_update()
@@ -267,14 +346,18 @@ for name, build in shapes.items():
             uvs = {}
             for (v, _f), uv in corners.items():
                 uvs.setdefault(v, []).append(uv)
-            s = percent or plan.share(plan.room * 0.5)
+            s = random.choice((0.1, 0.3, 0.5, 0.8, 1.0))
+            area = sum(f.calc_area() for f in bm.faces)
             edges = plan.cut(bm, Matrix(), s)
             fine = (chi == len(bm.verts) - len(bm.edges) + len(bm.faces) and None not in edges and not any(e.is_wire for e in bm.edges)
                     and all(e.is_manifold or e.is_boundary for e in bm.edges)
                     and all(min((l[layer].uv - uv).length for uv in uvs[olds[l.vert]]) < 1e-5 for f in bm.faces for l in f.loops if l.vert in olds)
                     and joined(edges, {v for v in olds}))
-            if not fine:
-                bad.append(trial)
+            total = sum(f.calc_area() for f in bm.faces)
+            flat = sum(f.calc_area() < 1e-9 for f in bm.faces)
+            double = sum((a.co - b.co).length < 1e-6 for f in bm.faces for a in f.verts for b in f.verts if a is not b)
+            if not fine or flat or double:
+                bad.append((trial, s, 'shape' if not fine else '', flat, double))
         except Exception as error:
             bad.append((trial, repr(error)))
         runs += 1
@@ -330,7 +413,7 @@ for name in ("_project", "_facing", "_solve", "under_mouse", "_normals", "_read_
     setattr(stub, name, types.MethodType(getattr(cls, name), stub))
 stub.normals = stub._normals(bm)
 stub._read_plans()
-for x, wanted in ((0.4, 0.4), (-0.7, -0.7), (0.0, 0.0), (1.8, 0.99)):
+for x, wanted in ((0.4, 0.4), (-0.7, -0.7), (0.0, 0.0), (1.8, 1.0)):
     stub.mouse = Vector((200 + x * 50, 215))
     stub.update(bpy.context)
     got = {round(p, 3) for p in stub.plan.places(stub.s)[:, 0].tolist()}

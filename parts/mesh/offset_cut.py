@@ -50,7 +50,7 @@ class MESH_OT_DnmtOffsetCut(bpy.types.Operator):
 
     percent: bpy.props.BoolProperty(name="Percent", description="The same share of every edge the cut runs across, instead of the same distance", default=False)  # type: ignore
     offset: bpy.props.FloatProperty(name="Offset", description="Distance from the selected edges", default=0.1, min=0.0, soft_max=10.0, subtype='DISTANCE', precision=4)  # type: ignore
-    share: bpy.props.FloatProperty(name="Share", description="How far along the edges ahead", default=50.0, min=0.0, max=100.0 * core.FULL, subtype='PERCENTAGE')  # type: ignore
+    share: bpy.props.FloatProperty(name="Share", description="How far along the edges ahead", default=50.0, min=0.0, max=100.0, subtype='PERCENTAGE')  # type: ignore
     flip: bpy.props.BoolProperty(name="Other Side", default=False)  # type: ignore
     sides: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})  # type: ignore
 
@@ -81,7 +81,7 @@ class MESH_OT_DnmtOffsetCut(bpy.types.Operator):
             numbers = core.flipped(sides, numbers)
         plan = core.Plan(sides, numbers, self.percent)
         s = self.share / 100.0 if self.percent else plan.share(self.offset)
-        if s < 1e-4 or plan.room < 1e-9:
+        if s * plan.room < 1e-7 or s <= 0.0:
             self.report({'WARNING'}, "No room for a cut on this side" if plan.room < 1e-9 else "The offset is zero")
             return {'CANCELLED'}
         edges = plan.cut(bm, obj.matrix_world, s)
@@ -142,13 +142,13 @@ class MESH_OT_DnmtOffsetCut(bpy.types.Operator):
             if numbers not in made:
                 made[numbers] = core.Plan(self.all_sides, numbers, self.percent)
             self.plans.append(made[numbers])
-        quads, normals, self.owners = [], [], []
+        quads, normals, self.owners, self.spans = [], [], [], []
         for number, plan in enumerate(self.plans):
-            pairs = np.array([pair for pair, owner in zip(plan.beside, plan.owner) if owner == number])
-            near, far = plan.places(0.0)[pairs], plan.places(core.FULL)[pairs]
-            quads.append(np.stack((near[:, 0], near[:, 1], far[:, 1], far[:, 0]), axis=1))
-            normals += [self.normals[face] for face, owner in zip(plan.faces, plan.owner) if owner == number]
-            self.owners += [number] * len(pairs)
+            shapes, spans, last, segments = plan.pieces(number)
+            quads.append(shapes)
+            normals += [self.normals[plan.faces[k]] for k in segments]
+            self.spans += [(*span, end) for span, end in zip(spans, last)]
+            self.owners += [number] * len(segments)
         self.quads, self.quad_normals = np.concatenate(quads), np.array(normals, float)
 
     def _finish(self):
@@ -203,25 +203,36 @@ class MESH_OT_DnmtOffsetCut(bpy.types.Operator):
         distance[~usable] = np.inf
         near = np.flatnonzero(distance <= distance.min() + 1e-6)
         best = near[np.argmin(depth[near].mean(axis=1))]
-        return self.owners[best], self._solve(self.quads[best], mouse)
+        low, high, last = self.spans[best]
+        part = self._solve(self.quads[best], mouse)
+        if part == 1.0 and last and high < 1.0 and not self.percent:
+            return self.owners[best], self._beyond(best, mouse)
+        return self.owners[best], low + (high - low) * part
+
+    def _beyond(self, best, mouse):
+        """s where the cut would pass the mouse had it not stopped here: other points still have room."""
+        a, b, c, d = self.quads[best]
+        high = self.spans[best][1]
+        line = (c - d) / np.linalg.norm(c - d)
+        away = np.cross(self.quad_normals[best], line)
+        away /= max(np.linalg.norm(away), 1e-12)
+        rest = (1.0 - high) * self.plans[self.owners[best]].room
+        return high + (1.0 - high) * self._solve(np.array((d, c, c + away * rest, d + away * rest)), mouse)
 
     def _solve(self, quad, mouse):
-        """s where the line across a piece of a face, from side to side, passes the mouse."""
-        def past(s):
-            """> 0: the mouse is further from the edge than the cut at ``s``."""
-            k = s / core.FULL
+        """Share of a quad from its first side to the opposite one where the line across it passes the mouse."""
+        def past(k):
             (p, q), _depth, _front = self._project(np.array((quad[0] + (quad[3] - quad[0]) * k, quad[1] + (quad[2] - quad[1]) * k)))
             line = q - p
             return line[0] * (mouse - p)[1] - line[1] * (mouse - p)[0]
 
-        ahead = quad[2:].mean(axis=0)
-        (p, q, r), _depth, _front = self._project(np.array((quad[0], quad[1], ahead)))
+        (p, q, r), _depth, _front = self._project(np.array((quad[0], quad[1], quad[2:].mean(axis=0))))
         sign = 1.0 if (q - p)[0] * (r - p)[1] - (q - p)[1] * (r - p)[0] >= 0 else -1.0
         if past(0.0) * sign <= 0:
             return 0.0
-        low, high = 0.0, core.FULL
-        if past(high * 0.999) * sign >= 0:
-            return high
+        if past(0.9999) * sign >= 0:
+            return 1.0
+        low, high = 0.0, 1.0
         for _ in range(24):
             middle = (low + high) / 2
             low, high = (middle, high) if past(middle) * sign > 0 else (low, middle)
@@ -236,15 +247,15 @@ class MESH_OT_DnmtOffsetCut(bpy.types.Operator):
                 self._round(context)
         value = self.typed_value(context)
         if value is not None:
-            self.s = min(max(value / 100.0, 0.0), core.FULL) if self.percent else self.plan.share(value)
+            self.s = min(max(value / 100.0, 0.0), 1.0) if self.percent else self.plan.share(value)
 
     def _round(self, context):
         """Ctrl: whole steps, 5% or a round length."""
         if self.percent:
-            self.s = min(round(self.s * 20) / 20, core.FULL)
-        elif self.plan.room > 1e-9:
+            self.s = round(self.s * 20) / 20
+        elif self.s * self.plan.room > 1e-9:
             scale = context.scene.unit_settings.scale_length
-            step = 10.0 ** np.floor(np.log10(self.plan.room * scale * 0.5)) / 10.0 / scale
+            step = 10.0 ** np.floor(np.log10(self.s * self.plan.room * scale)) / 10.0 / scale
             self.s = self.plan.share(float(round(self.s * self.plan.room / step) * step))
 
     def typed_value(self, context):
@@ -371,7 +382,6 @@ class MESH_OT_DnmtOffsetCut(bpy.types.Operator):
             hud.param("Share", f"{self.s:.1%}", active=True, typed=self.typed or None)
         else:
             hud.param("Offset", show_length(context.scene, self.s * self.plan.room), active=True, typed=self.typed or None)
-            hud.param("Room", show_length(context.scene, core.FULL * self.plan.room))
         hud.choice("Width", "percent" if self.percent else "distance", key="P")
         hud.action("Side and width", key="Mouse")
         hud.action("Exact width", key="0-9")

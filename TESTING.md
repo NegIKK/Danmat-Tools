@@ -235,3 +235,7 @@ Tests: `tests/nodes_smoke.py`.
 - [ ] The border of a cylinder cap: a frame with new edges; a loop with sharp corners; several loops at once.
 - [ ] Typed width with units, Ctrl, Shift, P; F9 after the cut; one Ctrl+Z.
 - [ ] Orbit and zoom inside the tool; a dense model: the preview is not slow.
+
+## Offset Cut without a common stop (0.9.53)
+- [ ] An n-gon with smooth bevels at the corners: past the radius the arcs become points and the cut goes on with sharp corners.
+- [ ] A loop with one short edge ahead: that point waits at its vertex, the others go on; no doubles after the cut (Merge by Distance: 0).

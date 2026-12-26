@@ -615,3 +615,11 @@ with support loops. Decisions:
 - Held side loops kept the corner they should lose. A patch is now its lines along one axis, the side ones too; only the
   ends stay. The surface solver of 0.9.50 (both axes at once, four joints) is removed, it is in git.
 - Starts with the axis that turns more. R: the other one instead; what was done along each is kept, one is applied.
+
+## 0.9.53 (2026-12-26): Offset Cut - points stop one by one
+- No common limit: `offset_cut_front.py` moves the points of a run inside its face from event to event (an edge shrinks to
+  nothing: its points go on as one; a point meets the outline or the cut: it stays). A rail blocked in one face stops in the other.
+- `Plan.times` / `path`: every point has its own way; s = 1 is where the last one stops.
+- `_weld` after the cut: points at the same place (3e-5 of the face) become one, a point on an edge becomes its vertex.
+- The tip of an outer corner is left out (a chamfer) when the face has another cut too.
+- Limits: a cut that splits in two inside an n-gon (a narrow waist) stops there instead of going on as two loops.
