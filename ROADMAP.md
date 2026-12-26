@@ -623,3 +623,7 @@ with support loops. Decisions:
 - `_weld` after the cut: points at the same place (3e-5 of the face) become one, a point on an edge becomes its vertex.
 - The tip of an outer corner is left out (a chamfer) when the face has another cut too.
 - Limits: a cut that splits in two inside an n-gon (a narrow waist) stops there instead of going on as two loops.
+
+## 0.9.54 (2026-12-26): Non-Manifold Edges - opacity
+- Opacity of the line and of the glow, separate settings next to the colours (an RGBA colour would drop the saved ones).
+- No glow is drawn under a transparent line: complementary colours would mix to grey.

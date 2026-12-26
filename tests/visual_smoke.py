@@ -188,6 +188,8 @@ check(nonmanifold.checked_objects(bpy.context) == [], "a wire cutter is not")
 check(all(abs(a - b) < 1e-6 for a, b in zip(nonmanifold.complement((1, 0, 0)), (0, 1, 1))), "the glow of red is cyan")
 prefs.nonmanifold_color = (0.0, 0.0, 1.0)
 check(all(abs(a - b) < 1e-5 for a, b in zip(prefs.nonmanifold_glow_color, (1, 1, 0))), "a new edge colour brings its complementary glow")
+check(all(abs(nonmanifold._value(name) - nonmanifold.DEFAULTS[name]) < 1e-6 for name in ("nonmanifold_opacity", "nonmanifold_glow_opacity")),
+      "opacity: the settings and the drawing have the same defaults")
 
 # --- off -------------------------------------------------------------------------------------------
 silhouette.turn_on(space)

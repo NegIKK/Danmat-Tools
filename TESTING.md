@@ -214,6 +214,7 @@ Tests: `tests/nodes_smoke.py`.
 - [ ] Orbit at grazing angles: no flicker; an edge that sticks out is drawn from every side.
 - [ ] Move a part in and out of another: the marks follow after a moment.
 - [ ] A real low poly: nothing on sunk parts; how long "Checking..." takes.
+- [ ] Opacity of the edges and of the glow (0.9.54): each alone, 0 hides it, the model shows through.
 
 ## Loop Curve (0.9.45)
 - [ ] Several loops across a corner (130 degrees): rounded off inwards, no hump outside; G1, G2 and Free change only the ends.

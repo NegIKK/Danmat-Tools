@@ -264,6 +264,12 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
         "Colour of non-manifold edges; the glow gets the complementary one") # type: ignore
     nonmanifold_glow_color: _color(
         "Glow", (0.0, 1.0, 1.0), _visual("nonmanifold", "redraw"), "Colour of the glow around non-manifold edges") # type: ignore
+    nonmanifold_opacity: bpy.props.FloatProperty(
+        name="Edge Opacity", description="Opacity of the line on non-manifold edges; 0 hides it", subtype='FACTOR',
+        default=1.0, min=0.0, max=1.0, update=_visual("nonmanifold", "redraw")) # type: ignore
+    nonmanifold_glow_opacity: bpy.props.FloatProperty(
+        name="Glow Opacity", description="Opacity of the glow next to the edge; 0 hides it", subtype='FACTOR',
+        default=0.8, min=0.0, max=1.0, update=_visual("nonmanifold", "redraw")) # type: ignore
     nonmanifold_width: bpy.props.FloatProperty(
         name="Edge Width", description="Width of non-manifold edges on the screen, at any zoom", subtype='PIXEL',
         default=4.0, min=1.0, max=30.0, update=_visual("nonmanifold", "redraw")) # type: ignore
@@ -344,7 +350,7 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
         box = layout.box()
         box.label(text="Visual")
         pairs(box, ("silhouette_color", "silhouette_background", "nonmanifold_color", "nonmanifold_glow_color",
-                    "nonmanifold_width", "nonmanifold_glow"))
+                    "nonmanifold_opacity", "nonmanifold_glow_opacity", "nonmanifold_width", "nonmanifold_glow"))
 
         box = layout.box()
         box.prop(self, "show_theme", icon='TRIA_DOWN' if self.show_theme else 'TRIA_RIGHT', emboss=False)

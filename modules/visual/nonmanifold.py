@@ -21,8 +21,8 @@ from ...core.preferences import get_prefs
 from . import exposure
 
 DEFAULTS = {"nonmanifold_color": (1.0, 0.0, 0.0), "nonmanifold_glow_color": (0.0, 1.0, 1.0),
+            "nonmanifold_opacity": 1.0, "nonmanifold_glow_opacity": 0.8,
             "nonmanifold_width": 4.0, "nonmanifold_glow": 24.0}
-GLOW = 0.8                            # opacity of the glow next to the edge
 
 SLICE, PAUSE, DELAY = 0.012, 0.005, 0.15        # seconds: work, between, after the last change
 KEPT = 8                              # answers kept (viewports with different isolation)
@@ -253,7 +253,11 @@ void main()
     if (point.x < 0.0 || d >= sizes.y) { discard; }
     float near = 1.0 - d / sizes.y;                          /* 1 on the edge, 0 at the end of the glow */
     float core = clamp(sizes.x + 0.5 - d, 0.0, 1.0);
-    FragColor = mix(vec4(glow_color.rgb, near * near * sizes.z), vec4(color.rgb, 1.0), core);
+    /* no glow under a transparent line; weighted by opacity, so an invisible one leaves no fringe */
+    float glow_alpha = glow_color.a * near * near * (1.0 - core);
+    float alpha = glow_alpha + color.a * core;
+    if (alpha <= 0.0) { discard; }
+    FragColor = vec4((glow_color.rgb * glow_alpha + color.rgb * color.a * core) / alpha, alpha);
 }
 """
 
@@ -358,9 +362,9 @@ def draw_edges(items, perspective, size):
         gpu.state.blend_set('ALPHA')
         shader = _gpu["glow"]
         shader.bind()
-        shader.uniform_float("color", (*_value("nonmanifold_color"), 1.0))
-        shader.uniform_float("glow_color", (*_value("nonmanifold_glow_color"), 1.0))
-        shader.uniform_float("sizes", (radius, glow, GLOW, 0.0))
+        shader.uniform_float("color", (*_value("nonmanifold_color"), _value("nonmanifold_opacity")))
+        shader.uniform_float("glow_color", (*_value("nonmanifold_glow_color"), _value("nonmanifold_glow_opacity")))
+        shader.uniform_float("sizes", (radius, glow, 0.0, 0.0))
         shader.uniform_sampler("points", source[1])
         _gpu["screen"].draw(shader)
     finally:
@@ -471,6 +475,9 @@ def draw_ui(layout, context):
         row = col.row(align=True)
         row.prop(prefs, "nonmanifold_color", text="")
         row.prop(prefs, "nonmanifold_glow_color", text="")
+        row = col.row(align=True)
+        row.prop(prefs, "nonmanifold_opacity", text="Edges")
+        row.prop(prefs, "nonmanifold_glow_opacity", text="Glow")
         col.prop(prefs, "nonmanifold_width")
         col.prop(prefs, "nonmanifold_glow")
 
