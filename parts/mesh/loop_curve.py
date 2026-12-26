@@ -3,7 +3,8 @@
 The maths is in loop_curve_core, snapping in loop_curve_snap; the operator holds the state:
 - every loop has its own control points. Shared points (the default): the handles are those of the middle loop
   and move the same point of every loop; D: each loop shows its own;
-- a badge at every end that goes on outside the selection: a click picks the loop and switches the joint;
+- two joints, at the starts and at the ends of the loops, each the same for all loops: a click on its badge
+  switches it and highlights the loops;
 - moving is like Blender's: X / Y / Z (again: local, again: free), Shift + axis: the plane, middle button: the
   axis by the mouse, Ctrl: the magnet.
 """
@@ -84,7 +85,7 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
             self.report({'WARNING'}, str(error))
             return {'CANCELLED'}
         self.middle = core.line_up(self.loops)
-        self.shared, self.active = True, None              # active: the loop picked by its badge
+        self.shared, self.active = True, None              # active: the side picked by its badge
         self.touched = False
         self.selected = set()                              # {(loop, point)}
         self.move, self.pressed, self.history = None, None, []
@@ -232,21 +233,22 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
         self.apply()
 
     # -- joints ----------------------------------------------------------------------------------------
-    def switch_joint(self, index, side):
-        self.remember()
-        loop = self.loops[index]
-        loop.joints[side] = core.JOINTS[(core.JOINTS.index(loop.joints[side]) + 1) % len(core.JOINTS)]
-        self.active = index
-        self.apply()
+    def ends(self, side):
+        """Loops that go on outside the selection at ``side``, the middle one first."""
+        found = [k for k, loop in enumerate(self.loops) if loop.outside[side]]
+        return sorted(found, key=lambda k: k != self.middle)
 
-    def switch_all(self):
-        ends = [(loop, side) for loop in self.loops for side in (0, 1) if loop.outside[side]]
-        if not ends:
+    def switch_joints(self, sides):
+        """The next joint, the same for every loop at these sides."""
+        sides = [side for side in sides if self.ends(side)]
+        if not sides:
             return
         self.remember()
-        mode = core.JOINTS[(core.JOINTS.index(ends[0][0].joints[ends[0][1]]) + 1) % len(core.JOINTS)]
-        for loop, side in ends:
-            loop.joints[side] = mode
+        now = self.loops[self.ends(sides[0])[0]].joints[sides[0]]
+        mode = core.JOINTS[(core.JOINTS.index(now) + 1) % len(core.JOINTS)]
+        for side in sides:
+            for index in self.ends(side):
+                self.loops[index].joints[side] = mode
         self.apply()
 
     # -- moving ----------------------------------------------------------------------------------------
@@ -342,9 +344,9 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
         return best
 
     def _badge_at(self, mouse):
-        for index, side, centre, width, height in self.badges:
+        for side, centre, width, height in self.badges:
             if abs(mouse.x - centre.x) <= width * 0.5 and abs(mouse.y - centre.y) <= height * 0.5:
-                return index, side
+                return side
         return None
 
     def modal(self, context, event):
@@ -397,7 +399,8 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
         if kind == 'LEFTMOUSE':
             badge = self._badge_at(mouse)
             if badge is not None:
-                self.switch_joint(*badge)
+                self.active = badge
+                self.switch_joints((badge,))
                 return {'RUNNING_MODAL'}
             handle = self._handle_at(mouse)
             if handle is None:
@@ -415,7 +418,7 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
         elif kind == 'D':
             self.toggle_shared()
         elif kind == 'J':
-            self.switch_all()
+            self.switch_joints((0, 1))
         elif kind == 'DEL':
             self.delete_points()
         elif kind == 'Z' and (event.ctrl or event.oskey):
@@ -469,7 +472,7 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
         for index, loop in enumerate(self.loops):
             curve = loop.curve()
             places = [view.world_to_region_2d(self.view, p) for p in curve.at(curve.parameters())]
-            picked = index == self.active
+            picked = self.active is not None and bool(loop.outside[self.active])
             color = accent if picked else (*wire[:3], wire[3] * (1.0 if index in shown else 0.45))
             for a, b in zip(places, places[1:]):
                 if a is not None and b is not None:
@@ -502,37 +505,41 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
                     break
 
     def _place_badges(self, batches, scale):
-        """The joints: a badge outside every end, moved on while it covers another one."""
+        """The joints: one badge for the starts of the loops and one for the ends, tied to every loop it switches."""
         import blf
 
         font, size, height = screen_overlay.font_id(), 11.0 * scale, 18.0 * scale
         blf.size(font, size)
         self.badges, texts = [], []
-        for index, loop in enumerate(self.loops):
-            for side in (0, 1):
-                if not loop.outside[side]:
-                    continue
-                ends = loop.original[[0, 1]] if side == 0 else loop.original[[-1, -2]]
-                end, inner = (view.world_to_region_2d(self.view, p) for p in ends)
-                if end is None or inner is None:
-                    continue
-                text = JOINT_NAMES[loop.joints[side]]
-                text_width, text_height = blf.dimensions(font, text)
-                width = text_width + 12.0 * scale
-                away = end - inner
-                away = away.normalized() if away.length > 1e-3 else Vector((0.0, 1.0))
-                centre = end + away * (16.0 * scale + abs(away.x) * width * 0.5)
-                for _ in range(40):
-                    if not any(abs(centre.x - c.x) < (width + w) * 0.5 and abs(centre.y - c.y) < (height + h) * 0.5
-                               for _i, _s, c, w, h in self.badges):
-                        break
-                    centre = centre + away * height * 0.5
-                self.badges.append((index, side, centre, width, height))
-                batches.line((1.0, 1.0, 1.0, 0.25), end, centre, scale)
-                if index == self.active:
-                    batches.add(style.COLOR_HUD_ACTIVE, prims.round_rect(centre, width + 4 * scale, height + 4 * scale, 6 * scale))
-                batches.add(JOINT_COLORS[loop.joints[side]], prims.round_rect(centre, width, height, 5.0 * scale))
-                texts.append((font, size, text, centre.x - text_width * 0.5, centre.y - text_height * 0.5))
+        for side in (0, 1):
+            ends = self.ends(side)
+            spots = []
+            for index in ends:
+                points = self.loops[index].original[[0, 1] if side == 0 else [-1, -2]]
+                end, inner = (view.world_to_region_2d(self.view, p) for p in points)
+                if end is not None and inner is not None:
+                    spots.append((end, inner))
+            if not spots:
+                continue
+            mode = self.loops[ends[0]].joints[side]
+            text = JOINT_NAMES[mode]
+            text_width, text_height = blf.dimensions(font, text)
+            width = text_width + 12.0 * scale
+            end, inner = spots[0]
+            away = end - inner
+            away = away.normalized() if away.length > 1e-3 else Vector((0.0, 1.0))
+            centre = end + away * (26.0 * scale + abs(away.x) * width * 0.5)
+            while any(abs(centre.x - c.x) < (width + w) * 0.5 and abs(centre.y - c.y) < (height + h) * 0.5
+                      for _side, c, w, h in self.badges):
+                centre = centre + away * height * 0.5
+            self.badges.append((side, centre, width, height))
+            picked = side == self.active
+            for spot, _inner in spots:
+                batches.line((1.0, 1.0, 1.0, 0.7 if picked else 0.3), spot, centre, scale)
+            if picked:
+                batches.add(style.COLOR_HUD_ACTIVE, prims.round_rect(centre, width + 4 * scale, height + 4 * scale, 6 * scale))
+            batches.add(JOINT_COLORS[mode], prims.round_rect(centre, width, height, 5.0 * scale))
+            texts.append((font, size, text, centre.x - text_width * 0.5, centre.y - text_height * 0.5))
         return texts
 
     @staticmethod
@@ -556,7 +563,7 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
         hud.param("Points", str(len(self.loops[self.middle].knots)), key="Ctrl Wheel")
         if move is None:
             hud.choice("Points of", "all loops" if self.shared else "each loop", key="D")
-            hud.action("Switch all joints", key="J")
+            hud.action("Switch both joints", key="J")
             hud.action("Add point", key="Ctrl LMB")
             hud.action("Delete point", key="Del")
             hud.footer = "LMB move  \u00b7  Enter apply  \u00b7  Esc cancel"

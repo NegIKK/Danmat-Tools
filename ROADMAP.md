@@ -570,3 +570,7 @@ with support loops. Decisions:
 - A joint takes the edge across the vertex, else the straightest one; none on a border or where the mesh turns away.
 - Shared points move the same point of every loop by the same distance; the handles are those of the middle loop.
 - Limits: ends of loops do not move; several objects at once and X Mirror are not supported; loops may not cross.
+
+## 0.9.46 (2026-12-26): Loop Curve - two joints
+- One joint for the starts and one for the ends, the same for all loops, with shared points or not. `line_up` gives the
+  loops one direction, so a side means the same for each of them.
