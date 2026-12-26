@@ -186,10 +186,15 @@ check(nonmanifold.checked_objects(bpy.context) == [plane], "a hidden one is not"
 plane.display_type = 'WIRE'
 check(nonmanifold.checked_objects(bpy.context) == [], "a wire cutter is not")
 check(all(abs(a - b) < 1e-6 for a, b in zip(nonmanifold.complement((1, 0, 0)), (0, 1, 1))), "the glow of red is cyan")
-prefs.nonmanifold_color = (0.0, 0.0, 1.0)
-check(all(abs(a - b) < 1e-5 for a, b in zip(prefs.nonmanifold_glow_color, (1, 1, 0))), "a new edge colour brings its complementary glow")
-check(all(abs(nonmanifold._value(name) - nonmanifold.DEFAULTS[name]) < 1e-6 for name in ("nonmanifold_opacity", "nonmanifold_glow_opacity")),
-      "opacity: the settings and the drawing have the same defaults")
+colors = ("nonmanifold_color", "nonmanifold_glow_color")
+check(all(abs(a - b) < 1e-6 for name in colors for a, b in zip(nonmanifold._value(name), nonmanifold.DEFAULTS[name], strict=True)),
+      "the settings and the drawing have the same default colours, with opacity")
+prefs.nonmanifold_color = (0.0, 0.0, 1.0, 1.0)
+check(all(abs(a - b) < 1e-5 for a, b in zip(prefs.nonmanifold_glow_color, (1, 1, 0, 0.8), strict=True)),
+      "a new edge colour brings its complementary glow, which keeps its opacity")
+prefs.nonmanifold_glow_color = (0.0, 1.0, 0.0, 0.5)
+prefs.nonmanifold_color[3] = 0.3
+check(prefs.nonmanifold_glow_color[:] == (0.0, 1.0, 0.0, 0.5), "opacity of the edges leaves the chosen glow alone")
 
 # --- off -------------------------------------------------------------------------------------------
 silhouette.turn_on(space)

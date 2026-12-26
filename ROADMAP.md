@@ -627,3 +627,7 @@ with support loops. Decisions:
 ## 0.9.54 (2026-12-26): Non-Manifold Edges - opacity
 - Opacity of the line and of the glow, separate settings next to the colours (an RGBA colour would drop the saved ones).
 - No glow is drawn under a transparent line: complementary colours would mix to grey.
+
+## 0.9.55 (2026-12-26): Non-Manifold Edges - opacity in the colours
+- Alpha of the two colours instead of the separate settings of 0.9.54. Colours saved by earlier versions go back to default.
+- A new edge colour still brings the complementary glow; a change of alpha alone does not (`nonmanifold_glow_source`).

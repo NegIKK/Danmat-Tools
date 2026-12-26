@@ -20,8 +20,7 @@ import numpy as np
 from ...core.preferences import get_prefs
 from . import exposure
 
-DEFAULTS = {"nonmanifold_color": (1.0, 0.0, 0.0), "nonmanifold_glow_color": (0.0, 1.0, 1.0),
-            "nonmanifold_opacity": 1.0, "nonmanifold_glow_opacity": 0.8,
+DEFAULTS = {"nonmanifold_color": (1.0, 0.0, 0.0, 1.0), "nonmanifold_glow_color": (0.0, 1.0, 1.0, 0.8),
             "nonmanifold_width": 4.0, "nonmanifold_glow": 24.0}
 
 SLICE, PAUSE, DELAY = 0.012, 0.005, 0.15        # seconds: work, between, after the last change
@@ -362,8 +361,8 @@ def draw_edges(items, perspective, size):
         gpu.state.blend_set('ALPHA')
         shader = _gpu["glow"]
         shader.bind()
-        shader.uniform_float("color", (*_value("nonmanifold_color"), _value("nonmanifold_opacity")))
-        shader.uniform_float("glow_color", (*_value("nonmanifold_glow_color"), _value("nonmanifold_glow_opacity")))
+        shader.uniform_float("color", _value("nonmanifold_color"))
+        shader.uniform_float("glow_color", _value("nonmanifold_glow_color"))
         shader.uniform_float("sizes", (radius, glow, 0.0, 0.0))
         shader.uniform_sampler("points", source[1])
         _gpu["screen"].draw(shader)
@@ -410,8 +409,13 @@ def redraw(_self=None, _context=None):
 
 
 def color_changed(prefs, _context=None):
-    """A new edge colour brings its complementary glow; the glow can be changed after that."""
-    prefs.nonmanifold_glow_color = complement(prefs.nonmanifold_color)
+    """A new edge colour brings its complementary glow; the glow can be changed after that.
+
+    Opacity is not a new colour: it leaves the glow alone, and the glow keeps its own."""
+    color = prefs.nonmanifold_color[:3]
+    if color != prefs.nonmanifold_glow_source[:]:
+        prefs.nonmanifold_glow_source = color
+        prefs.nonmanifold_glow_color = (*complement(color), prefs.nonmanifold_glow_color[3])
     redraw()
 
 
@@ -475,9 +479,6 @@ def draw_ui(layout, context):
         row = col.row(align=True)
         row.prop(prefs, "nonmanifold_color", text="")
         row.prop(prefs, "nonmanifold_glow_color", text="")
-        row = col.row(align=True)
-        row.prop(prefs, "nonmanifold_opacity", text="Edges")
-        row.prop(prefs, "nonmanifold_glow_opacity", text="Glow")
         col.prop(prefs, "nonmanifold_width")
         col.prop(prefs, "nonmanifold_glow")
 
