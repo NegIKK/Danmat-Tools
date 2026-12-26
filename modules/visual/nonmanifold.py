@@ -2,29 +2,38 @@
 
 Edges of the evaluated meshes (after modifiers) that do not have exactly two faces are drawn as lines of
 a fixed width in pixels with a glow around them, so a hole of two pixels is still a spot on the
-screen. Only what is seen directly: edges inside or behind other geometry are left out, with their glow.
+screen. Only what is outside counts: edges sunk into other geometry are normal in low poly. That is decided
+by the geometry (exposure.py), not by the camera, so an edge is drawn from every side, through the model too.
+It is worked out by a timer in small slices after a change; the last answer is drawn until then.
 
-Three steps in textures of the viewport's size: the pixels of the edges, each tested against the depth of
-the view at the edge itself; the nearest such point for every pixel around (jump flooding); the colours by
-the distance to it.
+Drawing, in textures of the viewport's size: the pixels of the edges; the nearest edge point for every pixel
+around (jump flooding); the colours by the distance to it.
 """
 
 import colorsys
+import time
 import traceback
 
 import bpy
 import numpy as np
 
 from ...core.preferences import get_prefs
+from . import exposure
 
 DEFAULTS = {"nonmanifold_color": (1.0, 0.0, 0.0), "nonmanifold_glow_color": (0.0, 1.0, 1.0),
             "nonmanifold_width": 4.0, "nonmanifold_glow": 24.0}
-DEPTH_TOLERANCE = 1.2e-7               # rounding of the depth buffer
 GLOW = 0.8                            # opacity of the glow next to the edge
 
-_edges = {}                           # object session_uid -> (what it was made from, batch or None, edge count)
-_gpu = {}                             # shaders and offscreen buffers
-_state = {"handle": None, "total": (0, 0)}
+SLICE, PAUSE, DELAY = 0.012, 0.005, 0.15        # seconds: work, between, after the last change
+KEPT = 8                              # answers kept (viewports with different isolation)
+
+_changes = {}                         # object session_uid -> count of geometry changes
+_pieces = {}                          # object session_uid -> (what it was made from, exposure.Piece)
+_answers = {}                         # what was visible -> {uid: [segments, edge count, batch or None]}
+_shown = {}                           # viewport -> its last answer
+_job = {"wanted": None, "since": 0.0, "running": None, "key": None}
+_gpu = {}                             # shaders and buffers
+_state = {"handle": None, "label": (0, 0, False)}
 
 
 def complement(color):
@@ -37,35 +46,7 @@ def _value(name):
     return value if isinstance(value, float) else tuple(value)
 
 
-# --- edges --------------------------------------------------------------------------------------
-
-def open_edges(mesh):
-    """(n, 2, 3) end points of the edges without exactly two faces."""
-    count = len(mesh.edges)
-    if not count or not len(mesh.polygons):                  # wire objects have no surface to have holes in
-        return np.empty((0, 2, 3), np.float32)
-    corners = np.empty(len(mesh.loops), np.int32)
-    mesh.loops.foreach_get("edge_index", corners)
-    picked = np.flatnonzero(np.bincount(corners, minlength=count) != 2)
-    if not len(picked):
-        return np.empty((0, 2, 3), np.float32)
-    ends = np.empty(count * 2, np.int32)
-    mesh.edges.foreach_get("vertices", ends)
-    points = np.empty(len(mesh.vertices) * 3, np.float32)
-    mesh.vertices.foreach_get("co", points)
-    return points.reshape(-1, 3)[ends.reshape(-1, 2)[picked]]
-
-
-def object_edges(obj, depsgraph):
-    evaluated = obj.evaluated_get(depsgraph)
-    if obj.mode != 'EDIT':
-        return open_edges(evaluated.data)
-    mesh = evaluated.to_mesh()                               # the edited mesh is not in ``data`` yet
-    try:
-        return open_edges(mesh)
-    finally:
-        evaluated.to_mesh_clear()
-
+# --- what is outside ------------------------------------------------------------------------------
 
 def checked_objects(context):
     """Visible in this viewport (isolation counts), without wire and bounds: those are cutters."""
@@ -88,21 +69,114 @@ def _batch(points):
     return gpu.types.GPUBatch(type='TRIS', buf=vertices, elem=gpu.types.GPUIndexBuf(type='TRIS', seq=triangles))
 
 
-def _collect(context):
-    """[(world matrix, batch)] for this viewport."""
-    depsgraph = context.evaluated_depsgraph_get()
-    out, total = [], 0
-    for obj in checked_objects(context):
+def _source(obj, evaluated):
+    return (evaluated.data.as_pointer(), len(evaluated.data.vertices), obj.mode == 'EDIT', _changes.get(obj.session_uid, 0))
+
+
+def _key(objects, depsgraph):
+    """Everything the answer depends on: the visible meshes and where they are."""
+    out = []
+    for obj in objects:
         evaluated = obj.evaluated_get(depsgraph)
-        source = (evaluated.data.as_pointer(), len(evaluated.data.vertices), obj.mode == 'EDIT')
-        entry = _edges.get(obj.session_uid)
-        if entry is None or entry[0] != source:
-            points = object_edges(obj, depsgraph)
-            entry = _edges[obj.session_uid] = (source, _batch(points) if len(points) else None, len(points))
-        if entry[1] is not None:
-            out.append((evaluated.matrix_world.copy(), entry[1]))
-            total += entry[2]
-    return out, (total, len(out))
+        out.append((obj.session_uid, obj.name, _source(obj, evaluated), tuple(v for row in evaluated.matrix_world for v in row)))
+    return tuple(sorted(out, key=lambda item: item[0]))
+
+
+def find_outside(objects):
+    """Generator; returns {uid: (segments, number of edges)} of the edges that are outside."""
+    pieces = []
+    for name in [o.name for o in objects]:                   # looked up again after every pause
+        obj = bpy.data.objects.get(name)
+        if obj is None:
+            continue
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        evaluated = obj.evaluated_get(depsgraph)
+        source, matrix = _source(obj, evaluated), evaluated.matrix_world
+        kept = _pieces.get(obj.session_uid)
+        if kept is None or kept[0] != source:
+            editing = obj.mode == 'EDIT'                     # the edited mesh is not in ``data`` yet
+            mesh = evaluated.to_mesh() if editing else evaluated.data
+            try:
+                kept = _pieces[obj.session_uid] = (source, exposure.Piece(obj.session_uid, mesh, matrix))
+            finally:
+                if editing:
+                    evaluated.to_mesh_clear()
+        kept[1].matrix = matrix.copy()
+        pieces.append((name, kept[1]))
+        yield
+    if not any(len(piece.open) for _name, piece in pieces):
+        return {}
+    for name, piece in pieces:
+        obj = bpy.data.objects.get(name)
+        if piece.tree is None and obj is not None and len(piece.face_vertex):
+            depsgraph = bpy.context.evaluated_depsgraph_get()
+            piece.build(obj.evaluated_get(depsgraph), depsgraph)
+            yield
+    return (yield from exposure.classify([piece for _name, piece in pieces if piece.tree is not None]))
+
+
+def _work():
+    """Timer: the wanted answer, a slice at a time."""
+    try:
+        key = _job["wanted"]
+        if key is None or key in _answers:
+            _job.update(running=None, wanted=None, key=None)
+            return None
+        if key != _job["key"]:                               # changed: from the start, once it is quiet
+            _job.update(running=None, key=key)
+        if _job["running"] is None:
+            wait = DELAY - (time.perf_counter() - _job["since"])
+            if wait > 0.0 and _shown:
+                _job["key"] = None
+                return wait
+            objects = [o for o in (bpy.data.objects.get(item[1]) for item in key) if o is not None]
+            _job["running"] = find_outside(objects)
+        end = time.perf_counter() + SLICE
+        while time.perf_counter() < end:
+            next(_job["running"])
+        return PAUSE
+    except StopIteration as done:
+        while len(_answers) >= KEPT:
+            _answers.pop(next(iter(_answers)))
+        _answers[key] = {uid: [segments, edges, None] for uid, (segments, edges) in done.value.items()}
+        _job.update(running=None, wanted=None, key=None)
+        redraw()
+    except Exception:
+        traceback.print_exc()
+        _job.update(running=None, wanted=None, key=None)
+        _turn_off()
+    return None
+
+
+def _want(key):
+    if _job["wanted"] != key:
+        _job.update(wanted=key, since=time.perf_counter())
+    if not bpy.app.timers.is_registered(_work):
+        bpy.app.timers.register(_work, first_interval=0.0)
+
+
+def _collect(context):
+    """[(world matrix, batch)] for this viewport and (edges, objects, still working)."""
+    depsgraph = context.evaluated_depsgraph_get()
+    objects = checked_objects(context)
+    key, view = _key(objects, depsgraph), context.space_data.as_pointer()
+    answer = _answers.get(key)
+    if answer is None:
+        if _job["wanted"] is None or _job["wanted"] == key or time.perf_counter() - _job["since"] > 0.05:
+            _want(key)                                       # two viewports with different objects take turns
+    else:
+        _shown[view] = answer
+    items, edges = [], 0
+    shown = _shown.get(view, {})
+    for obj in objects:
+        entry = shown.get(obj.session_uid)
+        if entry is None:
+            continue
+        if entry[2] is None:
+            entry[2] = _batch(entry[0])
+        items.append((obj.evaluated_get(depsgraph).matrix_world.copy(), entry[2]))
+        edges += entry[1]
+    return items, (edges, len(items), answer is None)
 
 
 # --- drawing ------------------------------------------------------------------------------------
@@ -114,53 +188,32 @@ void main()
     vec4 B = ModelViewProjectionMatrix * vec4(b, 1.0);
     float na = A.z + A.w, nb = B.z + B.w;                    /* in front of the near plane: positive */
     if (na <= 0.0 && nb <= 0.0) {
-        v_p = vec2(0.0);
-        v_a = v_b = vec3(0.0);
+        v_p = v_a = v_b = vec2(0.0);
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
     }
     float t = na / (na - nb);
     if (na <= 0.0) { A = mix(A, B, min(t + 1e-4, 1.0)); }
     else if (nb <= 0.0) { B = mix(A, B, max(t - 1e-4, 0.0)); }
-    v_a = (A.xyz / A.w * 0.5 + 0.5) * vec3(view.xy, 1.0);    /* pixels and depth */
-    v_b = (B.xyz / B.w * 0.5 + 0.5) * vec3(view.xy, 1.0);
-    vec2 along = v_b.xy - v_a.xy;
+    v_a = (A.xy / A.w * 0.5 + 0.5) * view.xy;                /* pixels */
+    v_b = (B.xy / B.w * 0.5 + 0.5) * view.xy;
+    vec2 along = v_b - v_a;
     along = length(along) > 1e-4 ? normalize(along) : vec2(1.0, 0.0);
     vec2 across = vec2(-along.y, along.x);
-    v_p = (corner.x < 0.0 ? v_a.xy : v_b.xy) + (along * corner.x + across * corner.y) * view.z;
+    v_p = (corner.x < 0.0 ? v_a : v_b) + (along * corner.x + across * corner.y) * view.z;
     gl_Position = vec4(v_p / view.xy * 2.0 - 1.0, 0.0, 1.0);
 }
 """
 
-# The nearest point of the edge, if it is seen: its depth against the depth of the view there. The surface
-# the edge belongs to is at that depth too, so its slope inside the pixel is allowed for.
 _SEED_FRAGMENT = """
-float depth_at(ivec2 p)
-{
-    return texelFetch(scene, clamp(p, ivec2(0), ivec2(view.xy) - 1), 0).r;
-}
-
-float slope(float here, float before, float after)
-{
-    float back = here - before, ahead = after - here;
-    return abs(back) < abs(ahead) ? back : ahead;            /* not across an outline */
-}
-
 void main()
 {
-    vec2 line = v_b.xy - v_a.xy;
-    float t = clamp(dot(v_p - v_a.xy, line) / max(dot(line, line), 1e-8), 0.0, 1.0);
-    vec3 point = mix(v_a, v_b, t);
-    float d = length(v_p - point.xy);
-    if (d >= view.z || point.x < 0.0 || point.y < 0.0 || point.x >= view.x || point.y >= view.y) { discard; }
-    ivec2 p = ivec2(floor(point.xy));
-    float here = depth_at(p);
-    vec2 grad = vec2(slope(here, depth_at(p - ivec2(1, 0)), depth_at(p + ivec2(1, 0))),
-                     slope(here, depth_at(p - ivec2(0, 1)), depth_at(p + ivec2(0, 1))));
-    float surface = here + dot(grad, point.xy - (vec2(p) + 0.5));
-    if (point.z > surface + 0.05 * (abs(grad.x) + abs(grad.y)) + view.w) { discard; }
-    FragColor = vec4(point.xy, 0.0, 1.0);
-    gl_FragDepth = d / view.z;
+    vec2 line = v_b - v_a;
+    vec2 point = v_a + line * clamp(dot(v_p - v_a, line) / max(dot(line, line), 1e-8), 0.0, 1.0);
+    float d = length(v_p - point);
+    if (d >= view.z) { discard; }
+    FragColor = vec4(point, 0.0, 1.0);
+    gl_FragDepth = d / view.z;                               /* the nearest edge stays */
 }
 """
 
@@ -214,12 +267,11 @@ def _seed_shader():
     info.vertex_in(2, 'VEC2', "corner")
     iface = gpu.types.GPUStageInterfaceInfo("dnmt_nm_seed_iface")
     iface.smooth('VEC2', "v_p")
-    iface.flat('VEC3', "v_a")
-    iface.flat('VEC3', "v_b")
+    iface.flat('VEC2', "v_a")
+    iface.flat('VEC2', "v_b")
     info.vertex_out(iface)
     info.push_constant('MAT4', "ModelViewProjectionMatrix")
-    info.push_constant('VEC4', "view")                       # width, height, radius px, depth tolerance
-    info.sampler(0, 'FLOAT_2D', "scene")
+    info.push_constant('VEC4', "view")                       # width, height, radius px
     info.depth_write('ANY')
     info.fragment_out(0, 'VEC4', "FragColor")
     info.vertex_source(_LINE_VERTEX)
@@ -264,7 +316,7 @@ def _prepare(size):
 
 
 def draw_edges(items, perspective, size):
-    """Edges that are seen, and their glow, into the current framebuffer; ``items``: [(matrix, batch)]."""
+    """Edges and their glow into the current framebuffer; ``items``: [(matrix, batch)]."""
     import gpu
 
     scale = bpy.context.preferences.system.ui_scale
@@ -272,10 +324,6 @@ def draw_edges(items, perspective, size):
     glow = radius + _value("nonmanifold_glow") * scale
     source, target = _prepare(size)
     viewport = gpu.state.viewport_get()
-    x, y = viewport[:2]
-    depth = gpu.state.active_framebuffer_get().read_depth(x, y, *size)
-    depth.dimensions = size[0] * size[1]
-    scene = gpu.types.GPUTexture(size, format='R32F', data=depth)
 
     try:
         gpu.state.face_culling_set('NONE')
@@ -287,8 +335,7 @@ def draw_edges(items, perspective, size):
             gpu.state.depth_mask_set(True)
             shader = _gpu["seed"]
             shader.bind()
-            shader.uniform_float("view", (*size, radius + 1.0, DEPTH_TOLERANCE))
-            shader.uniform_sampler("scene", scene)
+            shader.uniform_float("view", (*size, radius + 1.0, 0.0))
             for matrix, batch in items:
                 shader.uniform_float("ModelViewProjectionMatrix", perspective @ matrix)
                 batch.draw(shader)
@@ -339,9 +386,9 @@ def _draw_view(context):
     region, view = context.region, context.region_data
     if region is None or view is None:
         return
-    items, total = _collect(context)
-    if total != _state["total"]:
-        _state["total"] = total
+    items, label = _collect(context)
+    if label != _state["label"]:
+        _state["label"] = label
         for other in context.area.regions:                   # the count in the N-panel
             if other.type == 'UI':
                 other.tag_redraw()
@@ -364,9 +411,17 @@ def color_changed(prefs, _context=None):
     redraw()
 
 
+def _forget():
+    if bpy.app.timers.is_registered(_work):
+        bpy.app.timers.unregister(_work)
+    _job.update(wanted=None, running=None, key=None)
+    for kept in (_changes, _pieces, _answers, _shown):
+        kept.clear()
+
+
 def _release():
     _gpu.clear()
-    _edges.clear()
+    _forget()
 
 
 def _set(on):
@@ -375,7 +430,7 @@ def _set(on):
         bpy.app.handlers.depsgraph_update_post.append(_on_depsgraph)
     elif not on and _state["handle"] is not None:
         bpy.types.SpaceView3D.draw_handler_remove(_state["handle"], 'WINDOW')
-        _state.update(handle=None, total=(0, 0))
+        _state.update(handle=None, label=(0, 0, False))
         if _on_depsgraph in bpy.app.handlers.depsgraph_update_post:
             bpy.app.handlers.depsgraph_update_post.remove(_on_depsgraph)
         _release()
@@ -390,12 +445,13 @@ def _toggled(self, context):
 def _on_depsgraph(_scene, depsgraph):
     for update in depsgraph.updates:
         if update.is_updated_geometry and isinstance(update.id, bpy.types.Object):
-            _edges.pop(update.id.original.session_uid, None)
+            uid = update.id.original.session_uid
+            _changes[uid] = _changes.get(uid, 0) + 1
 
 
 @bpy.app.handlers.persistent
 def _on_reset(*_args):
-    _edges.clear()
+    _forget()
     _set(bpy.context.window_manager.dnmt_nonmanifold)        # a loaded file starts with it off
 
 
@@ -406,9 +462,10 @@ def draw_ui(layout, context):
     manager, prefs = context.window_manager, get_prefs()
     layout.prop(manager, "dnmt_nonmanifold", toggle=True, icon='MOD_EDGESPLIT')
     if manager.dnmt_nonmanifold:
-        edges, objects = _state["total"]
-        layout.label(text=f"{edges} edges, {objects} objects, hidden included" if edges else "None on visible objects",
-                     icon='ERROR' if edges else 'CHECKMARK')
+        edges, objects, working = _state["label"]
+        text = f"{edges} edges outside, {objects} objects" if edges else "" if working else "None outside"
+        layout.label(text=text + ("  Checking..." if working else ""),
+                     icon='SORTTIME' if working else 'ERROR' if edges else 'CHECKMARK')
     if prefs is not None:
         col = layout.column(align=True)
         row = col.row(align=True)
@@ -422,7 +479,7 @@ def register():
     bpy.types.WindowManager.dnmt_nonmanifold = bpy.props.BoolProperty(
         name="Non-Manifold Edges",
         description=("Mark open edges (holes), edges with more than two faces and loose edges of every mesh visible in the "
-                     "viewport, after modifiers. Only edges seen directly, not those inside other geometry. Objects shown as wire or bounds are skipped"),
+                     "viewport, after modifiers. Only edges that are outside, not those sunk into other geometry; drawn from every side. Objects shown as wire or bounds are skipped"),
         default=False, update=_toggled, options={'SKIP_SAVE'})
     for name in HANDLERS:
         getattr(bpy.app.handlers, name).append(_on_reset)

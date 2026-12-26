@@ -209,3 +209,8 @@ Tests: `tests/nodes_smoke.py`.
 ## Non-Manifold Edges by depth (0.9.43)
 - [ ] A real low poly: parts sunk into each other show nothing, a part whose open edge sticks out does.
 - [ ] No false marks at a normal working distance.
+
+## Non-Manifold Edges outside (0.9.44)
+- [ ] Orbit at grazing angles: no flicker; an edge that sticks out is drawn from every side.
+- [ ] Move a part in and out of another: the marks follow after a moment.
+- [ ] A real low poly: nothing on sunk parts; how long "Checking..." takes.

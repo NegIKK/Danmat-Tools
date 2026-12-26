@@ -553,3 +553,12 @@ with support loops. Decisions:
   is tested against the viewport's depth at the edge itself, then jump flooding spreads the distance to the seen ones.
 - The depth goes through `read_depth` (Blender gives no texture of it): about 5 ms a frame at 1574x924 on an RTX 4060,
   16 ms on Intel Iris Xe. Depth precision is the limit: 1 cm deep is told apart at 17 m with Clip Start 0.01, not at 45 m.
+
+## 0.9.44 (2026-12-26): Non-Manifold Edges outside or sunk, by geometry
+- The depth test of 0.9.43 flickered at grazing angles; gone, with its `read_depth`. `modules/visual/exposure.py` decides once:
+  rays from points along an edge; mostly leaving another connected part from behind = sunk, hardly any getting away = closed in.
+  Partly sunk edges are cut where they come out. The result is drawn from every side, without depth.
+- Runs in a timer, 12 ms slices, 0.15 s after the last change; the last answer stays on screen. Kept by what is visible.
+  A million faces: about one second once per geometry change, that part is not sliced.
+- Relies on normals: a part with flipped normals can count what stands on it as sunk. An edge lying exactly in a
+  surface is sunk if that part is closed.
