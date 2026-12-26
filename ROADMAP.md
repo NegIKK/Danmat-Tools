@@ -591,3 +591,12 @@ with support loops. Decisions:
 ## 0.9.49 (2026-12-26): Loop Curve - Alt + middle button
 - Mouse moves are passed on while no point is moved: Blender makes CLICK_DRAG events (view along an axis) only of those.
 - Points are placed again after the last one is known: a symmetric loop gets symmetric points.
+
+## 0.9.50 (2026-12-26): Loop Curve - a tool to polish, loops and patches
+- New base: `Sheet.smooth`, the least bent curve or surface between the sides (bending of cubic splines along both axes,
+  solved by their modes: 120 x 120 vertices in about 20 ms). G2 sides use the change of the curvature instead of the curvature.
+  Strength = how much the original holds; low waves come back first. A closed loop starts as an ellipse.
+- Patch of faces: a rectangle of quads or a belt closed one way (`find_patch`). A Free side is smoothed as a loop first.
+- Points no longer make the form, they pull on top of it (`Track`), separately for each direction.
+- Loops with the same number of vertices take the mean of their spacing.
+- Limits: one patch at a time, no poles inside it, no holes; one object.

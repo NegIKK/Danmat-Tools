@@ -217,9 +217,14 @@ Tests: `tests/nodes_smoke.py`.
 
 ## Loop Curve (0.9.45)
 - [ ] Several loops across a corner (130 degrees): rounded off inwards, no hump outside; G1, G2 and Free change only the ends.
-- [ ] Wavy and curved loops: the points are on the bends, the shape stays. S: straight and back.
 - [ ] Several loops on a real model: one point, three points; the result is smooth, spacing looks right.
 - [ ] Two badges, at the starts and at the ends: a click switches G1 / G2 / Free for all loops of that side, also after D.
 - [ ] Move with X / Y / Z, twice for local, Shift + axis, middle button; Ctrl with Vertex, Edge, Face and Increment.
 - [ ] A closed loop; loops of different length; a scaled and rotated object.
 - [ ] Orbit, zoom and Alt + middle button drag (view along an axis) between moves; one Ctrl+Z after Enter undoes everything.
+
+## Loop Curve: polish and patches (0.9.50)
+- [ ] Crooked loops on a real model: smooth from side to side at once, no waves left.
+- [ ] A patch of faces across a corner: sides G1, then Free; the neighbours have no kinks where G1 / G2 is.
+- [ ] Shift + wheel brings the original shape back; R, points in both directions; S.
+- [ ] A strip one face wide; a belt around a cylinder; a patch at the border of the mesh (Free / Fixed).
