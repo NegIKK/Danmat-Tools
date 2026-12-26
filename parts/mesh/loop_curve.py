@@ -1,11 +1,12 @@
 """Loop Curve: polish the selected edge loops or a patch of faces into a smooth form, then bend it by points.
 
 The maths is in loop_curve_core, snapping in loop_curve_snap; the operator holds the state:
-- ``sheets``: one patch, or a sheet of one row for every loop. Smoothed by the joints (one for each side, the same
-  for all loops) and the strength;
-- ``tracks[axis]``: the control points of every line along an axis, what the user pulled. A patch has two axes, R
-  switches the one that is edited. Shared points (the default): the handles are those of the middle line and move
-  the same point of every line; D: each line shows its own;
+- ``sheets``: one patch, or a sheet of one row for every loop. Its lines along ``axis`` are smoothed by the joints
+  (one at their starts and one at their ends, the same for all) and the strength;
+- a patch has two axes, R switches. One at a time: only what was done along the current one is applied, the other
+  is kept until R is pressed again;
+- ``tracks[axis]``: the control points of every line, what the user pulled. Shared points (the default): the handles
+  are those of the middle line and move the same point of every line; D: each line shows its own;
 - moving is like Blender's: X / Y / Z (again: local, again: free), Shift + axis: the plane, middle button: the
   axis by the mouse, Ctrl: the magnet.
 """
@@ -30,9 +31,9 @@ FINE = 0.1                             # Shift
 NAVIGATION = {"MIDDLEMOUSE", "WHEELUPMOUSE", "WHEELDOWNMOUSE", "WHEELINMOUSE", "WHEELOUTMOUSE", "TRACKPADPAN",
               "TRACKPADZOOM", "MOUSEROTATE", "MOUSESMARTZOOM", "NDOF_MOTION", "NUMPAD_PERIOD",
               *(f"NUMPAD_{k}" for k in range(10))}
-JOINT_COLORS = {core.FREE: (0.45, 0.45, 0.48, 0.9), core.G1: (0.16, 0.45, 0.68, 0.95), core.G2: (0.22, 0.55, 0.28, 0.95), core.HOLD: (0.6, 0.36, 0.12, 0.95)}
+JOINT_COLORS = {core.FREE: (0.45, 0.45, 0.48, 0.9), core.G1: (0.16, 0.45, 0.68, 0.95), core.G2: (0.22, 0.55, 0.28, 0.95)}
 SELECTED = (1.0, 0.55, 0.1, 1.0)
-JOINT_NAMES = {core.FREE: "Free", core.G1: "G1", core.G2: "G2", core.HOLD: "Fixed"}
+JOINT_NAMES = {core.FREE: "Free", core.G1: "G1", core.G2: "G2"}
 STRENGTH_STEP = 0.1
 
 
@@ -85,9 +86,8 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
         except core.SelectionError as error:
             self.report({'WARNING'}, str(error))
             return {'CANCELLED'}
-        self.shared, self.active = True, None              # active: the (axis, side) picked by its badge
+        self.shared, self.active = True, None              # active: the side picked by its badge
         self.straight = False
-        self.strength = 0.5 if max(sheet.turn() for sheet in self.sheets) >= core.TURN else 0.0
         self.selected = set()                              # {(track, point)}
         self.move, self.pressed, self.history = None, None, []
         self.badges = []
@@ -117,21 +117,23 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
                 for sheet in self.sheets:
                     sheet.shares[1] = shares
         self.joints = [[core.FREE, core.FREE], [core.FREE, core.FREE]]
-        self.sides = []                                    # (axis, side) that has a joint
-        for axis in (0, 1) if self.patch else (1,):
+        self.sides = [[], []]                              # sides that have a joint, for each axis
+        self.strengths = [0.0, 0.0]
+        axes_ = (0, 1) if self.patch else (1,)
+        turns = [0.0, 0.0]
+        for axis in axes_:
+            turns[axis] = max(sheet.turn(axis) for sheet in self.sheets)
+            self.strengths[axis] = 0.5 if turns[axis] >= core.TURN else 0.0
             for side in (0, 1):
-                beyond = any(sheet.outside[axis][side] is not None for sheet in self.sheets)
-                if beyond:
+                if any(sheet.outside[axis][side] is not None for sheet in self.sheets):
                     self.joints[axis][side] = core.G1
-                if beyond or (self.patch and not self.sheets[0].closed[axis]):
-                    self.sides.append((axis, side))
-            if self.patch and self.sheets[0].original.shape[axis] == 2:
-                self.joints[axis] = [core.FREE, core.FREE]  # a strip one face wide has nothing between its sides
+                    self.sides[axis].append(side)
         self.tracks = [[], []]
-        for axis in (0, 1) if self.patch else (1,):
+        for axis in axes_:
             self.tracks[axis] = [core.Track(sheet, axis, k) for sheet in self.sheets for k in range(sheet.original.shape[1 - axis])]
-        lengths = self.sheets[0].lengths
-        self.axis = 0 if self.patch and lengths[0] > lengths[1] else 1
+        # across the bend; a patch with three vertices or more that way
+        long = [self.sheets[0].original.shape[axis] > 2 for axis in (0, 1)]
+        self.axis = 0 if self.patch and (long[0], turns[0]) > (long[1], turns[1]) else 1
 
     def _finish(self):
         if self.handle is not None:
@@ -162,21 +164,18 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
         self._write(self.result)
 
     def refresh(self):
-        key = copy.deepcopy((self.joints, self.strength, self.straight, self.axis if self.straight else None))
+        axis, joints, strength = self.axis, self.joints[self.axis], self.strengths[self.axis]
+        key = axis, tuple(joints), strength, self.straight
         if self.smoothed is None or self.smoothed[0] != key:
-            grids = [sheet.straight(self.axis, self.joints) if self.straight else sheet.smooth(self.joints, self.strength)
-                     for sheet in self.sheets]
-            self.smoothed = key, grids
-        pulls = [[np.zeros_like(sheet.original) for sheet in self.sheets] for _ in (0, 1)]
-        for axis in (0, 1):
-            for sheet, grid in zip(self.sheets, pulls[axis]):
-                lines, tracks = sheet.lines(grid, axis), [t for t in self.tracks[axis] if t.sheet is sheet and t.offsets.any()]
-                for track in tracks:
-                    lines[track.index] = track.pull(self.joints).at(sheet.knots(axis))
-        self.result = [smooth + a + b for smooth, a, b in zip(self.smoothed[1], *pulls)]
+            self.smoothed = key, [sheet.straight(axis) if self.straight else sheet.smooth(axis, joints, strength) for sheet in self.sheets]
+        self.result = [grid.copy() for grid in self.smoothed[1]]
+        pulled = {id(sheet): sheet.lines(grid, axis) for sheet, grid in zip(self.sheets, self.result)}
+        for track in self.lines:
+            if track.offsets.any():
+                pulled[id(track.sheet)][track.index] += track.pull(joints).at(track.sheet.knots(axis))
         # the lines that are drawn and edited, without their own pull
-        for sheet, whole, own in zip(self.sheets, self.result, pulls[self.axis]):
-            lines = sheet.lines(whole - own, self.axis)
+        for sheet, grid in zip(self.sheets, self.smoothed[1]):
+            lines = sheet.lines(grid, self.axis)
             closed = sheet.closed[self.axis]
             flat = lines.transpose(1, 0, 2).reshape(lines.shape[1], -1)
             base = core.Spline(sheet.knots(self.axis), flat, closed=closed) if not closed or lines.shape[1] > 2 else None
@@ -186,7 +185,7 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
 
     def at(self, track, u):
         """Points of a line at parameters ``u``."""
-        return track.base.at(u)[:, track.index * 3:track.index * 3 + 3] + track.pull(self.joints).at(u)
+        return track.base.at(u)[:, track.index * 3:track.index * 3 + 3] + track.pull(self.joints[self.axis]).at(u)
 
     def points(self, track):
         return self.at(track, track.knots)
@@ -197,10 +196,10 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
     # -- state ----------------------------------------------------------------------------------------
     def state(self):
         points = [[(track.knots, track.offsets) for track in tracks] for tracks in self.tracks]
-        return copy.deepcopy((points, self.joints, self.strength, self.straight, self.axis, self.shared, self.selected))
+        return copy.deepcopy((points, self.joints, self.strengths, self.straight, self.axis, self.shared, self.selected))
 
     def set_state(self, state):
-        points, self.joints, self.strength, self.straight, self.axis, self.shared, self.selected = copy.deepcopy(state)
+        points, self.joints, self.strengths, self.straight, self.axis, self.shared, self.selected = copy.deepcopy(state)
         for tracks, rows in zip(self.tracks, points):
             for track, row in zip(tracks, rows):
                 track.set(*row)
@@ -214,26 +213,16 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
         """Tracks of the axis that is edited."""
         return self.tracks[self.axis]
 
-    def loose(self):
-        """Numbers of the tracks that may move."""
-        if not self.patch:
-            return list(range(len(self.lines)))
-        return self.sheets[0].loose(self.axis, self.joints)
-
     @property
     def middle(self):
-        if not self.patch:
-            return self.middle_loop
-        loose = self.loose()
-        return loose[len(loose) // 2] if loose else len(self.lines) // 2
+        return len(self.lines) // 2 if self.patch else self.middle_loop
 
     def handles(self):
         """Tracks that show their points."""
-        loose = self.loose()
-        return [self.middle] if self.shared and loose else loose
+        return [self.middle] if self.shared else list(range(len(self.lines)))
 
     def targets(self):
-        """{track: ([points], weight)} that the selected handles move."""
+        """{track: [points]} that the selected handles move."""
         out = {}
         for index, point in self.selected:
             if self.shared:
@@ -242,10 +231,7 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
                         out.setdefault(other, set()).add(point)
             else:
                 out.setdefault(index, set()).add(point)
-        weights = np.ones(len(self.lines))
-        if self.shared and self.patch:
-            weights = self.sheets[0].weights(self.axis, self.middle, self.joints)
-        return {index: (sorted(points), weights[index]) for index, points in out.items()}
+        return {index: sorted(points) for index, points in out.items()}
 
     def pivot(self):
         chosen = [Vector(self.points(self.lines[index])[point]) for index, point in self.selected]
@@ -267,7 +253,7 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
             count = min(max(len(group[0].knots) + change, 3 if group[0].closed else 1), core.LIMIT)
             knots = core.place_knots([self.at(track, even) for track in group], group[0].closed, count)
             for track in group:
-                track.place(knots, self.joints)
+                track.place(knots, self.joints[self.axis])
         self.selected.clear()
         self.apply()
 
@@ -294,7 +280,7 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
         self.remember()
         for track in self.lines if self.shared else (source,):
             if track.closed == source.closed:
-                track.place(np.sort([*track.knots, at]), self.joints)
+                track.place(np.sort([*track.knots, at]), self.joints[self.axis])
         self.selected = {(index, source.knots.tolist().index(at))}
         self.apply()
         return True
@@ -304,7 +290,7 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
         if not targets:
             return
         self.remember()
-        for index, (points, _weight) in targets.items():
+        for index, points in targets.items():
             track = self.lines[index]
             keep = [k for k in range(len(track.knots)) if k not in points]
             if len(keep) >= (3 if track.closed else 1):
@@ -321,17 +307,18 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
             middle = self.lines[self.middle]
             for track in self.lines:
                 if track.closed == middle.closed and not np.array_equal(track.knots, middle.knots):
-                    track.place(middle.knots, self.joints)
+                    track.place(middle.knots, self.joints[self.axis])
         self.selected.clear()
         self.apply()
 
     def turn_axis(self):
-        """Edit the lines that run the other way."""
+        """Smooth and edit the lines that run the other way instead."""
         if not self.patch:
             return
         self.remember()
         self.axis = 1 - self.axis
         self.selected.clear()
+        self.active = None
         self.refresh()
         if not any(track.offsets.any() for track in self.lines):
             self.set_count(0, first=True)
@@ -347,29 +334,20 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
 
     def set_strength(self, change):
         self.remember()
-        self.strength = min(max(round(self.strength + change, 3), 0.0), 1.0)
+        self.strengths[self.axis] = min(max(round(self.strengths[self.axis] + change, 3), 0.0), 1.0)
         self.straight = False
         self.apply()
 
     # -- joints ----------------------------------------------------------------------------------------
-    def _next_joint(self, axis, side):
-        """What a click makes of a joint: with neighbours G1, G2, Free; a side without any is let go or held."""
-        beyond = any(sheet.outside[axis][side] is not None for sheet in self.sheets)
-        cycle = (core.G1, core.G2, core.FREE) if beyond else (core.FREE, core.HOLD)
-        return cycle[(cycle.index(self.joints[axis][side]) + 1) % len(cycle)]
-
     def switch_joints(self, sides):
-        """The next joint for these (axis, side), the same one where they can have it."""
+        """The next joint, the same one for these sides of the lines."""
         if not sides:
             return
         self.remember()
-        mode = self._next_joint(*sides[0])
-        for axis, side in sides:
-            for _ in range(3):
-                if self.joints[axis][side] == mode:
-                    break
-                self.joints[axis][side] = self._next_joint(axis, side)
-        self.selected = {(index, point) for index, point in self.selected if index in self.handles()}
+        joints = self.joints[self.axis]
+        mode = core.JOINTS[(core.JOINTS.index(joints[sides[0]]) + 1) % len(core.JOINTS)]
+        for side in sides:
+            joints[side] = mode
         self.apply()
 
     # -- moving ----------------------------------------------------------------------------------------
@@ -441,8 +419,8 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
                 else:
                     delta = self._limit(Vector(round((b + d) / size) * size - b for b, d in zip(base, delta)))
         self.set_state(move.before)
-        for index, (points, weight) in self.targets().items():
-            self.lines[index].offsets[points] += np.array(delta) * weight
+        for index, points in self.targets().items():
+            self.lines[index].offsets[points] += np.array(delta)
         self.apply()
 
     def end_move(self, keep):
@@ -546,7 +524,7 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
         elif kind == 'S':
             self.toggle_straight()
         elif kind == 'J':
-            self.switch_joints(self.sides)
+            self.switch_joints(self.sides[self.axis])
         elif kind == 'DEL':
             self.delete_points()
         elif kind == 'Z' and (event.ctrl or event.oskey):
@@ -651,8 +629,9 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
         font, size, height = screen_overlay.font_id(), 11.0 * scale, 18.0 * scale
         blf.size(font, size)
         self.badges, texts = [], []
-        for axis, side in self.sides:
-            picked = (axis, side) == self.active
+        axis = self.axis
+        for side in self.sides[axis]:
+            picked = side == self.active
             spots, border = [], []
             for number, (sheet, grid) in enumerate(zip(self.sheets, self.result)):
                 if not self.patch and sheet.outside[axis][side] is None:
@@ -680,7 +659,7 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
             while any(abs(centre.x - c.x) < (width + w) * 0.5 and abs(centre.y - c.y) < (height + h) * 0.5
                       for _key, c, w, h in self.badges):
                 centre = centre + away * height * 0.5
-            self.badges.append(((axis, side), centre, width, height))
+            self.badges.append((side, centre, width, height))
             for spot, _inner in spots:
                 batches.line((1.0, 1.0, 1.0, 0.7 if picked else 0.3), spot, centre, scale)
             if picked:
@@ -711,13 +690,13 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
         else:
             hud.param("Loops", str(len(self.sheets)))
         hud.param("Points", str(len(self.lines[self.middle].knots)), key="Ctrl Wheel")
-        hud.param("Original shape", f"{self.strength:.0%}", key="Shift Wheel")
+        hud.param("Original shape", f"{self.strengths[self.axis]:.0%}", key="Shift Wheel")
         if move is None:
             hud.choice("Points of", "all lines" if self.shared else "each line", key="D")
             hud.choice("Form", "straight" if self.straight else "smooth", key="S")
             if self.patch:
-                hud.action("Direction", key="R")
-            hud.action("Switch all joints", key="J")
+                hud.action("Other direction", key="R")
+            hud.action("Switch both joints", key="J")
             hud.action("Add point", key="Ctrl LMB")
             hud.action("Delete point", key="Del")
             hud.footer = "LMB move  \u00b7  Enter apply  \u00b7  Esc cancel"

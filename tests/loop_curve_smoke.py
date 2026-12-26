@@ -40,8 +40,8 @@ def row(points, near=2, closed=False):
                       [[None, None], [points[None, order], points[None, [-1 - k for k in order]]]])
 
 
-def smooth(sheet, mode, strength=0.0, across=core.FREE):
-    return sheet.smooth([[across, across], [mode, mode]], strength)
+def smooth(sheet, mode, strength=0.0):
+    return sheet.smooth(1, [mode, mode], strength)
 
 
 def refused(bm):
@@ -84,7 +84,7 @@ wave = np.stack((t * 3, 0.4 * np.sin(t * 6.28), t * 0), axis=1)
 check(np.linalg.norm(smooth(row(wave), core.G1, 0.5)[0] - wave[2:-2], axis=1).max() < 0.06, "half the strength keeps large bends")
 wide = np.linspace(0, math.radians(270), 28)
 sheet = row(np.stack((np.cos(wide), np.sin(wide), wide * 0), axis=1))
-check(sheet.turn() > core.TURN and abs(np.linalg.norm(smooth(sheet, core.G1, 0.5)[0], axis=1) - 1).max() < 0.06, "three quarters of a ring stay")
+check(sheet.turn(1) > core.TURN and abs(np.linalg.norm(smooth(sheet, core.G1, 0.5)[0], axis=1) - 1).max() < 0.06, "three quarters of a ring stay")
 
 # --- a corner is rounded off inwards ------------------------------------------------------------------------
 bad = []
@@ -98,7 +98,7 @@ for turn in (20, 50, 90, 130):                               # 50: a shape bent 
         normals = np.array(((0, 1.0, 0), (math.sin(side), math.cos(side), 0)))
         for a in core.JOINTS:
             for b in core.JOINTS:
-                out = row(line).smooth([[core.FREE] * 2, [a, b]], 0.0)[0] @ normals.T
+                out = row(line).smooth(1, [a, b], 0.0)[0] @ normals.T
                 if out.max() > (0.008 if core.G2 in (a, b) and core.FREE in (a, b) else 0.004) or -out.max(axis=1).min() < 0.01 * min(legs):
                     bad.append(f"{turn} {legs} {a} {b}: {out.max():.4f} outside, {-out.max(axis=1).min():.4f} inside")
 check(not bad, f"a corner never bulges out: any angle, legs and joints {bad}")
@@ -117,23 +117,23 @@ dome = np.stack((u, v, -0.4 * u * u - 0.2 * v * v), axis=-1)
 rough = dome.copy()
 rough[3:-3, 3:-3] += noise.normal(0, 0.03, rough[3:-3, 3:-3].shape)
 sheet = inside(rough)
+ends = (slice(None), 0), (slice(None), -1)
 for mode in (core.G1, core.G2):
-    out = smooth(sheet, mode, across=mode)
+    out = smooth(sheet, mode)
     before, after = (np.sqrt(((x - dome[2:-2, 2:-2]) ** 2).sum(-1).mean()) for x in (sheet.original, out))
-    check(after < before * 0.35, f"{mode}: a rough dome becomes smooth, {before:.4f} -> {after:.4f} off the clean one")
-    check(all(np.allclose(out[k], sheet.original[k]) for k in (0, -1, (slice(None), 0), (slice(None), -1))), f"{mode}: the sides stay")
+    check(after < before * 0.45, f"{mode}: a rough dome becomes smooth along one direction, {before:.4f} -> {after:.4f}")
+    check(all(np.allclose(out[k], sheet.original[k]) for k in ends), f"{mode}: the ends of the lines stay")
 roof = inside(np.stack((u, v, -0.47 * abs(u)), axis=-1))
-out = smooth(roof, core.G1, across=core.FREE)
-check(out[..., 2].max() < -0.05 and np.allclose(out[::out.shape[0] - 1, ::out.shape[1] - 1], roof.original[::out.shape[0] - 1, ::out.shape[1] - 1]),
-      "Free sides: the corner is gone there too, the four corners of the patch stay")
-check(np.ptp(out[..., 2], axis=0).max() < 0.02, "Free sides: the same section all along")
-check(smooth(roof, core.HOLD, across=core.HOLD).shape == roof.original.shape, "Fixed sides work")
-flat = roof.straight(1, [[core.FREE] * 2, [core.G1] * 2])
-check(np.ptp(flat[..., 2]) < 1e-9, "straight lines along one direction")
+check(roof.turn(1) > 40 and roof.turn(0) < 1, "the lines across the corner turn, the others do not")
+out = smooth(roof, core.G1)
+check(out[..., 2].max() < -0.05 and np.ptp(out[..., 2], axis=0).max() < 1e-6, "the corner is rounded off on the side loops as well")
+other = roof.smooth(0, [core.G1] * 2, 0.0)
+check(np.allclose(other, roof.original, atol=1e-6), "along the corner nothing changes")
+check(np.ptp(roof.straight(1)[..., 2]) < 1e-9, "straight lines along one direction")
 
 # --- points pull on top of it ---------------------------------------------------------------------------------
 track = core.Track(roof, 1, 5)
-joints = [[core.G1] * 2, [core.G1, core.G2]]
+joints = [core.G1, core.G2]
 track.offsets[0] = (0, 0, 1)
 e = 1e-4
 pull = track.pull(joints).at([0, e, 0.5, 1 - e, 1])[:, 2]
@@ -141,8 +141,6 @@ check(np.allclose(pull[[0, 2, 4]], (0, 1, 0)) and max(pull[1], pull[3]) / e < 0.
 curve = track.pull(joints).at(t)
 track.place((0.25, 0.5, 0.75), joints)
 check(abs(track.pull(joints).at(t) - curve).max() < 0.05, "more points keep the pull")
-weights = roof.weights(1, 5, joints)
-check(weights[0] == weights[-1] == 0 and weights[5] == 1, "the sides of a patch do not follow the points")
 
 # --- loops from a selection -----------------------------------------------------------------------------
 bpy.ops.mesh.primitive_grid_add(x_subdivisions=8, y_subdivisions=6, size=2)
@@ -207,8 +205,7 @@ for face in bm.faces:
 patch = core.find_patch(bm, Matrix())
 around = patch.closed.index(True)
 check(patch.original.shape[around] == 12 and not patch.closed[1 - around], f"a belt is closed one way {patch.original.shape}")
-joints = [[core.G1] * 2, [core.G1] * 2]
-check(abs(np.linalg.norm(patch.smooth(joints, 0.0), axis=2) - 1).max() < 0.05, "a belt of a sphere stays on it")
+check(abs(np.linalg.norm(patch.smooth(1 - around, [core.G1] * 2, 0.0), axis=2) - 1).max() < 0.05, "a belt of a sphere stays on it")
 bm.free()
 
 # --- snapping ---------------------------------------------------------------------------------------------

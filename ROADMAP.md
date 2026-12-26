@@ -610,3 +610,8 @@ with support loops. Decisions:
 - New points inside a face: a corner of a face without a rail (with a new edge), the tip of an outer corner over 225 degrees.
   Only those faces are rebuilt, the others are split; corner data is kept or interpolated.
 - Limits: not past the next edge ahead; one object; no X Mirror; custom normals are not checked.
+
+## 0.9.52 (2026-12-26): Loop Curve - one direction at a time
+- Held side loops kept the corner they should lose. A patch is now its lines along one axis, the side ones too; only the
+  ends stay. The surface solver of 0.9.50 (both axes at once, four joints) is removed, it is in git.
+- Starts with the axis that turns more. R: the other one instead; what was done along each is kept, one is applied.

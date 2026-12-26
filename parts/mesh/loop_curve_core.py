@@ -1,18 +1,18 @@
 """Loop Curve, the maths: smooth edge loops and patches of quads. World space, numpy only.
 
-A Sheet is a grid of vertices: a patch, or one loop (a single row). It is smoothed as a whole:
-- the least bent surface between its sides: positions at the ends of the lines, and there, by the joint,
+A Sheet is a grid of vertices: a patch, or one loop (a single row). Its lines along one axis are smoothed, all of
+them; only their ends stay:
+- a line is the least bent one between its ends, where by the joint it has
   G1    the direction of the neighbouring edge,
   G2    and its curvature (then the change of the curvature is the least, not the curvature),
-  FREE  nothing: a kink is allowed. A side of a patch lets go of its own loop, which is smoothed too,
-  HOLD  the side of a patch stays, without a direction (there is no neighbour);
+  FREE  nothing: a kink is allowed;
 - ``strength`` 0..1 brings the original shape back, its large bends first; 1 is the original.
 What the user pulls (Track) is added to that, so the joints and the strength never lose it.
 """
 
 import numpy as np
 
-FREE, G1, G2, HOLD = "FREE", "G1", "G2", "HOLD"
+FREE, G1, G2 = "FREE", "G1", "G2"
 JOINTS = (FREE, G1, G2)
 SAMPLES = 24                    # per span, to measure the length along a curve
 LIMIT = 32                      # control points
@@ -164,39 +164,31 @@ def place_knots(curves, closed, count=None):
     return np.array(taken[1:-1]) / last
 
 
-# --- the least bent lines and surfaces ----------------------------------------------------------
+# --- the least bent lines -----------------------------------------------------------------------
 
 def _unit(v):
     length = np.linalg.norm(v, axis=-1, keepdims=True)
     return np.where(length > 1e-12, v / np.maximum(length, 1e-12), 0.0)
 
 
-def _bending(s, closed, clamped, third):
+def _bending(s, clamped, third):
     """Bending of the spline through values at ``s`` as a form on (values, slope at the start, slope at the end),
-    and the second derivatives at both ends as rows on the same. ``s`` of a closed line has its length at the end."""
+    and the second derivatives at both ends as rows on the same."""
     h = np.diff(s)
-    n = len(h) if closed else len(s)
+    n = len(s)
     a, b = np.zeros((n, n)), np.zeros((n, n + 2))
-    for k in range(n) if closed else range(1, n - 1):
-        before, after, l, r = (k - 1) % n, (k + 1) % n, h[k - 1], h[k % len(h)]
-        a[k, before] += l / 6.0
-        a[k, k] += (l + r) / 3.0
-        a[k, after] += r / 6.0
-        b[k, after] += 1.0 / r
-        b[k, k] -= 1.0 / r + 1.0 / l
-        b[k, before] += 1.0 / l
-    if not closed:
-        for k, near, side, step in ((0, 1, 0, h[0]), (n - 1, n - 2, 1, h[-1])):
-            if clamped[side]:
-                a[k, k], a[k, near] = step / 3.0, step / 6.0
-                b[k, near], b[k, k], b[k, n + side] = 1.0 / step, -1.0 / step, 1.0 if side else -1.0
-            else:
-                a[k, k] = 1.0
+    for k in range(1, n - 1):
+        l, r = h[k - 1], h[k]
+        a[k, k - 1:k + 2] = l / 6.0, (l + r) / 3.0, r / 6.0
+        b[k, k - 1:k + 2] = 1.0 / l, -1.0 / r - 1.0 / l, 1.0 / r
+    for k, near, side, step in ((0, 1, 0, h[0]), (n - 1, n - 2, 1, h[-1])):
+        if clamped[side]:
+            a[k, k], a[k, near] = step / 3.0, step / 6.0
+            b[k, near], b[k, k], b[k, n + side] = 1.0 / step, -1.0 / step, 1.0 if side else -1.0
+        else:
+            a[k, k] = 1.0
     bend = np.linalg.solve(a, b)
-    first = bend
-    second = np.roll(bend, -1, axis=0) if closed else bend[1:]
-    first = first if closed else first[:-1]
-    w = h[:, None]
+    first, second, w = bend[:-1], bend[1:], h[:, None]
     if third:
         form = (second - first).T @ ((second - first) / w)
     else:
@@ -206,19 +198,19 @@ def _bending(s, closed, clamped, third):
 
 
 class _Axis:
-    """One direction of a sheet, ready to solve: its form, weights, and the modes of what may move."""
+    """Vertices along a line, ready to solve: the form of its bending, weights, and the modes of what may move."""
 
-    def __init__(self, s, closed, joints):
-        self.count = n = len(s) - 1 if closed else len(s)
-        inside = np.arange(n) if closed else np.arange(1, n - 1)
+    def __init__(self, s, joints):
+        self.count = n = len(s)
+        inside = np.arange(1, n - 1)
         length = s[-1] - s[0]
-        self.curved = [] if closed or len(inside) < 4 else [side for side in (0, 1) if joints[side] == G2]
-        self.clamped = [not closed and joints[side] in (G1, G2) for side in (0, 1)]
-        self.form, rows = _bending(s, closed, self.clamped, bool(self.curved))
+        self.curved = [] if len(inside) < 4 else [side for side in (0, 1) if joints[side] == G2]
+        self.clamped = [joints[side] in (G1, G2) for side in (0, 1)]
+        self.form, rows = _bending(s, self.clamped, bool(self.curved))
         if self.curved:
             self.form = self.form * (length / (2.0 * np.pi)) ** 2         # as strong as the other kind
         h = np.diff(s)
-        self.mass = (h + np.roll(h, 1)) * 0.5 if closed else np.concatenate((h[:1], h[1:] + h[:-1], h[-1:])) * 0.5
+        self.mass = np.concatenate((h[:1], h[1:] + h[:-1], h[-1:])) * 0.5
         self.rows = rows[self.curved]
         free = np.zeros((n, len(inside)))
         free[inside, np.arange(len(inside))] = 1.0
@@ -269,31 +261,29 @@ def _speeds(line, ways):
     return speeds
 
 
-def _ends(lines, outside, joints, length):
-    """(slopes, bends) at the ends of ``lines`` (m, n, 3): two (2, m * 3) arrays over a parameter of ``length``.
-    ``outside``: per side None or (m, 1 or 2, 3), the next vertices past the end."""
-    count = len(lines)
-    slopes, bends = np.zeros((2, count, 3)), np.zeros((2, count, 3))
-    for k, line in enumerate(lines):
-        ways, curves = [], []
-        for side in (0, 1):
-            end, near = line[-side], line[1 if side == 0 else -2]
-            way, curve = _unit(near - end), np.zeros(3)
-            if joints[side] in (G1, G2) and outside[side] is not None:
-                beyond = outside[side][k]
-                way = _unit(end - beyond[0])
-                if joints[side] == G2 and len(beyond) > 1:
-                    a, b = np.linalg.norm(end - beyond[0]), np.linalg.norm(beyond[0] - beyond[1])
-                    curve = (way - _unit(beyond[0] - beyond[1])) * 2.0 / max(a + b, 1e-12)
-                    way = _unit(way + curve * a * 0.5)
-            ways.append(way)
-            curves.append(curve)
-        for side, speed in enumerate(_speeds(line, ways)):
-            curve = curves[side] * speed
-            curve *= min(1.0, 2.0 / max(np.linalg.norm(curve), 1e-12))     # a noisy neighbour
-            slopes[side, k] = ways[side] * speed / length * (1.0 if side == 0 else -1.0)
-            bends[side, k] = curve * speed / length ** 2
-    return slopes.reshape(2, -1), bends.reshape(2, -1)
+def _ends(line, outside, joints, length):
+    """(slopes, bends) at the ends of a line (n, 3): two (2, 3) arrays over a parameter of ``length``.
+    ``outside``: per side None or (1 or 2, 3), the next vertices past the end."""
+    ways, curves = [], []
+    for side in (0, 1):
+        end, near = line[-side], line[1 if side == 0 else -2]
+        way, curve = _unit(near - end), np.zeros(3)
+        if joints[side] != FREE:
+            beyond = outside[side]
+            way = _unit(end - beyond[0])
+            if joints[side] == G2 and len(beyond) > 1:
+                a, b = np.linalg.norm(end - beyond[0]), np.linalg.norm(beyond[0] - beyond[1])
+                curve = (way - _unit(beyond[0] - beyond[1])) * 2.0 / max(a + b, 1e-12)
+                way = _unit(way + curve * a * 0.5)
+        ways.append(way)
+        curves.append(curve)
+    slopes, bends = np.zeros((2, 3)), np.zeros((2, 3))
+    for side, speed in enumerate(_speeds(line, ways)):
+        curve = curves[side] * speed
+        curve *= min(1.0, 2.0 / max(np.linalg.norm(curve), 1e-12))         # a noisy neighbour
+        slopes[side] = ways[side] * speed / length * (1.0 if side == 0 else -1.0)
+        bends[side] = curve * speed / length ** 2
+    return slopes, bends
 
 
 def smooth_line(points, closed, outside, joints, strength, shares=None):
@@ -320,8 +310,8 @@ def smooth_line(points, closed, outside, joints, strength, shares=None):
         return points.copy()
     length = max(np.linalg.norm(np.diff(line, axis=0), axis=1).sum(), 1e-12)
     joints = [FREE if o is None else joint for o, joint in zip(outside, joints)]
-    axis = _Axis(shares * length, False, joints)
-    slopes, bends = _ends(points[None], [None if o is None else o[None] for o in outside], joints, length)
+    axis = _Axis(shares * length, joints)
+    slopes, bends = _ends(points, outside, joints, length)
     x = axis.bent(points, slopes, bends)
     pull = _pull(strength, length)
     force = axis.modes.T @ (axis.force(x, slopes) + pull * axis.mass[:, None] * (x - points))
@@ -342,7 +332,7 @@ class Sheet:
         self.verts, self.original = np.asarray(verts, int), np.asarray(points, float)
         self.closed = tuple(closed)
         self.outside = outside or [[None, None], [None, None]]
-        self.shares, self.lengths = [None, None], [0.0, 0.0]
+        self.shares = [None, None]
         for axis in (0, 1):
             if self.original.shape[axis] > 1:
                 self._measure(axis)
@@ -352,15 +342,10 @@ class Sheet:
         if self.closed[axis]:
             lines = np.concatenate((lines, lines[:, :1]), axis=1)
         steps = np.linalg.norm(np.diff(lines, axis=1), axis=2)
-        self.lengths[axis] = max(steps.sum(axis=1).mean(), 1e-12)
         steps = (steps / np.maximum(steps.sum(axis=1, keepdims=True), 1e-12)).mean(axis=0)
         steps = np.maximum(steps, 1e-6)
         self.shares[axis] = np.concatenate(((0.0,), np.cumsum(steps / steps.sum())))
         self.shares[axis][-1] = 1.0
-
-    @property
-    def patch(self):
-        return self.original.shape[0] > 1
 
     @staticmethod
     def lines(grid, axis):
@@ -371,101 +356,35 @@ class Sheet:
         """Parameter of every vertex along ``axis``."""
         return self.shares[axis][:-1] if self.closed[axis] else self.shares[axis]
 
-    def turn(self):
-        """The most a line turns, in degrees."""
-        most = 0.0
-        for axis in (0, 1):
-            if self.shares[axis] is None or self.closed[axis]:
-                continue
-            for k, line in enumerate(self.lines(self.original, axis)):
-                near = [None if o is None else o[k][:1] for o in self.outside[axis]]
-                whole = np.vstack([p for p in (near[0], line, near[1]) if p is not None])
-                steps = _unit(np.diff(whole, axis=0))
-                cross = np.cross(steps[:-1], steps[1:])
-                normal = _unit(cross.sum(axis=0))
-                most = max(most, np.degrees(np.arctan2(cross @ normal, (steps[:-1] * steps[1:]).sum(axis=1)).sum()))
-        return most
-
-    def smooth(self, joints, strength):
-        """The grid smoothed. ``joints[axis][side]``."""
-        original = self.original
-        if strength >= 1.0:
-            return original.copy()
-        if not self.patch:
-            return smooth_line(original[0], self.closed[1], [None if o is None else o[0] for o in self.outside[1]],
-                               joints[1], strength, self.shares[1])[None]
-        out = original.copy()
-        for axis in (0, 1):                                 # sides that are let go: the loops of the other axis
-            if self.closed[axis]:
-                continue
-            across = 1 - axis
-            lines, target = self.lines(original, across), self.lines(out, across)
-            for side in (0, 1):
-                if joints[axis][side] == FREE:
-                    near = [None if o is None else o[-side] for o in self.outside[across]]
-                    target[-side] = smooth_line(lines[-side], self.closed[across], near, joints[across], strength)
-        if any(n < 3 for n in original.shape[:2]):
-            return out
-        axes, ends = [], []
-        for axis in (0, 1):
-            axes.append(_Axis(self.shares[axis] * self.lengths[axis], self.closed[axis], joints[axis]))
-            count = original.shape[1 - axis] * 3
-            ends.append((np.zeros((2, count)),) * 2 if self.closed[axis] else
-                        _ends(self.lines(out, axis), self.outside[axis], joints[axis], self.lengths[axis]))
-        rows, columns = original.shape[:2]
-        flat = lambda grid, axis: self.lines(grid, axis).transpose(1, 0, 2).reshape(grid.shape[axis], -1)
-
-        def back(array, axis):
-            grid = array.reshape(original.shape[axis], -1, 3)
-            return grid if axis == 0 else grid.transpose(1, 0, 2)
-
-        for axis in (0, 1):
-            moved = back(axes[axis].bent(flat(out, axis), *ends[axis]), axis)
-            out[self._inner(1 - axis)] = moved[self._inner(1 - axis)]
-        pull = _pull(strength, min(self.lengths))
-        v, u = axes
-        force = (back(v.force(flat(out, 0), ends[0][0]), 0) * u.mass[None, :, None]
-                 + back(u.force(flat(out, 1), ends[1][0]), 1) * v.mass[:, None, None]
-                 + pull * (out - original) * v.mass[:, None, None] * u.mass[None, :, None])
-        amount = np.einsum('ia,ijk,jb->abk', v.modes, force, u.modes, optimize=True)
-        amount /= (v.stiff[:, None] + u.stiff[None, :] + pull)[:, :, None]
-        return out - np.einsum('ia,abk,jb->ijk', v.modes, amount, u.modes, optimize=True)
-
-    def _inner(self, axis):
-        """Index of the lines that are not a side of ``axis``."""
-        inner = slice(None) if self.closed[axis] else slice(1, -1)
-        return (inner, slice(None)) if axis == 0 else (slice(None), inner)
-
-    def straight(self, axis, joints):
-        """Straight lines along ``axis``; sides that are held stay as they are."""
-        out = self.original.copy()
+    def turn(self, axis):
+        """How much the lines along ``axis`` turn, in degrees (the mean)."""
+        turns = []
         if self.closed[axis]:
-            return out
-        lines, t = self.lines(out, axis), self.shares[axis][:, None]
-        for k in self.loose(axis, joints):
-            lines[k] = lines[k][:1] * (1.0 - t) + lines[k][-1:] * t
+            return 0.0
+        for k, line in enumerate(self.lines(self.original, axis)):
+            near = [None if o is None else o[k][:1] for o in self.outside[axis]]
+            whole = np.vstack([p for p in (near[0], line, near[1]) if p is not None])
+            steps = _unit(np.diff(whole, axis=0))
+            cross = np.cross(steps[:-1], steps[1:])
+            normal = _unit(cross.sum(axis=0))
+            turns.append(np.degrees(np.arctan2(cross @ normal, (steps[:-1] * steps[1:]).sum(axis=1)).sum()))
+        return float(np.mean(turns))
+
+    def smooth(self, axis, joints, strength):
+        """The grid with its lines along ``axis`` smoothed. ``joints``: at their starts and at their ends."""
+        out = self.original.copy()
+        target = self.lines(out, axis)
+        for k, line in enumerate(self.lines(self.original, axis)):
+            near = [None if o is None else o[k] for o in self.outside[axis]]
+            target[k] = smooth_line(line, self.closed[axis], near, joints, strength, self.shares[axis])
         return out
 
-    def loose(self, axis, joints):
-        """Numbers of the lines along ``axis`` that may move."""
-        count = self.original.shape[1 - axis]
-        if not self.patch or self.closed[1 - axis]:
-            return list(range(count))
-        held = {k for k, side in ((0, 0), (count - 1, 1)) if joints[1 - axis][side] != FREE}
-        return [k for k in range(count) if k not in held]
-
-    def weights(self, axis, middle, joints):
-        """How much of a pull on line ``middle`` every line along ``axis`` takes: none at a side that is held."""
-        count = self.original.shape[1 - axis]
-        out = np.ones(count)
-        if not self.patch or self.closed[1 - axis]:
-            return out
-        t = self.shares[1 - axis]
-        for side, joint in enumerate(joints[1 - axis]):
-            if joint == FREE:
-                continue
-            x = np.clip(t / max(t[middle], 1e-9) if side == 0 else (1.0 - t) / max(1.0 - t[middle], 1e-9), 0.0, 1.0)
-            out *= x ** 3 * (x * (6.0 * x - 15.0) + 10.0) if joint == G2 else x * x * (3.0 - 2.0 * x)
+    def straight(self, axis):
+        """Straight lines along ``axis``."""
+        out = self.original.copy()
+        if not self.closed[axis]:
+            lines, t = self.lines(out, axis), self.shares[axis][None, :, None]
+            lines[:] = lines[:, :1] * (1.0 - t) + lines[:, -1:] * t
         return out
 
 
@@ -483,11 +402,11 @@ class Track:
         self.offsets = np.zeros((len(self.knots), 3)) if offsets is None else np.array(offsets, float)
 
     def pull(self, joints):
-        """Spline of the offsets: nothing at the ends, where a joint holds without a new direction."""
+        """Spline of the offsets: nothing at the ends, where a joint holds the direction too. ``joints`` of its axis."""
         if self.closed:
             return Spline(self.knots, self.offsets, closed=True)
         zero = np.zeros(3)
-        ends = [{G1: (zero, None), G2: (zero, zero)}.get(joint) for joint in joints[self.axis]]
+        ends = [{G1: (zero, None), G2: (zero, zero)}.get(joint) for joint in joints]
         return Spline(np.concatenate(((0.0,), self.knots, (1.0,))), np.vstack((zero, self.offsets, zero)), *ends)
 
     def place(self, knots, joints):

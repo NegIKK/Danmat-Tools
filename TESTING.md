@@ -225,9 +225,9 @@ Tests: `tests/nodes_smoke.py`.
 
 ## Loop Curve: polish and patches (0.9.50)
 - [ ] Crooked loops on a real model: smooth from side to side at once, no waves left.
-- [ ] A patch of faces across a corner: sides G1, then Free; the neighbours have no kinks where G1 / G2 is.
-- [ ] Shift + wheel brings the original shape back; R, points in both directions; S.
-- [ ] A strip one face wide; a belt around a cylinder; a patch at the border of the mesh (Free / Fixed).
+- [ ] A patch of faces across a corner: the corner is gone on the side loops too; no kink at the ends with G1 / G2.
+- [ ] Shift + wheel brings the original shape back; R and back: only one direction is applied; S.
+- [ ] A strip one face wide; a belt around a cylinder; a patch at the border of the mesh.
 
 ## Offset Cut (0.9.51)
 - [ ] A loop on a real model: the mouse picks the side, the cut runs under it; nothing in the mesh before LMB, Esc leaves it as is.
