@@ -22,7 +22,7 @@ out=$(python3 tests/test_mods_logic.py 2>&1)
 if echo "$out" | grep -q "^0 failed"; then echo "ok   mods logic: $(echo "$out" | grep -c '^ok ') checks"; else echo "FAIL mods logic"; echo "$out" | grep -E "^FAIL|Error" | head; FAILED=1; fi
 for b in "$HOME/.local/share/blender-5.2.5-linux-x64/blender" "$HOME"/.cache/blender-benchmark-launcher/blender-versions/*/blender-5.1.*-linux-x64/blender; do
   [ -x "$b" ] || continue
-  for test in blender_smoke mods_smoke mods_render bools_smoke manage_smoke detach_smoke added_smoke nodes_smoke stack_smoke parts_smoke update_smoke visual_smoke; do
+  for test in blender_smoke mods_smoke mods_render bools_smoke manage_smoke detach_smoke added_smoke nodes_smoke stack_smoke parts_smoke update_smoke visual_smoke loop_curve_smoke; do
     printf '%s\0' "$b" "$test"
   done
 done | xargs -0 -n2 -P"${JOBS:-4}" bash -c 'run_one "$@"' _ || FAILED=1

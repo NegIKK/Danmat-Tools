@@ -21,7 +21,8 @@ import build_part  # noqa: E402
 FAILS = []
 PARTS = ("bake", "mesh")
 OPERATORS = {"bake": ("object.rename_simple", "object.bake_group_select", "object.bake_groups_browse"),
-             "mesh": ("mesh.smart_edge", "mesh.align_geo", "mesh.mesh_symmetrize", "mesh.custom_bridge", "mesh.set_length")}
+             "mesh": ("mesh.smart_edge", "mesh.align_geo", "mesh.mesh_symmetrize", "mesh.custom_bridge", "mesh.set_length",
+                      "mesh.dnmt_loop_curve")}
 
 
 def check(cond, label):

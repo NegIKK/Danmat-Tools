@@ -562,3 +562,11 @@ with support loops. Decisions:
   A million faces: about one second once per geometry change, that part is not sliced.
 - Relies on normals: a part with flipped normals can count what stands on it as sunk. An edge lying exactly in a
   surface is sunk if that part is closed.
+
+## 0.9.45 (2026-12-26): Loop Curve
+- `parts/mesh`: `loop_curve_core.py` (loops, cubic spline, joints; numpy only, world space), `loop_curve_snap.py` (the magnet's
+  targets), `loop_curve.py` (modal and drawing). In Mesh > Develop until it is tried on real models.
+- G2 has one more free knot in the end span: direction and curvature at once without giving up a point.
+- A joint takes the edge across the vertex, else the straightest one; none on a border or where the mesh turns away.
+- Shared points move the same point of every loop by the same distance; the handles are those of the middle loop.
+- Limits: ends of loops do not move; several objects at once and X Mirror are not supported; loops may not cross.

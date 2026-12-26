@@ -214,3 +214,10 @@ Tests: `tests/nodes_smoke.py`.
 - [ ] Orbit at grazing angles: no flicker; an edge that sticks out is drawn from every side.
 - [ ] Move a part in and out of another: the marks follow after a moment.
 - [ ] A real low poly: nothing on sunk parts; how long "Checking..." takes.
+
+## Loop Curve (0.9.45)
+- [ ] Several loops on a real model: one point, three points; the result is smooth, spacing looks right.
+- [ ] Badges: a click picks the loop and switches G1 / G2 / Free; on many close loops they stay readable.
+- [ ] Move with X / Y / Z, twice for local, Shift + axis, middle button; Ctrl with Vertex, Edge, Face and Increment.
+- [ ] A closed loop; loops of different length; a scaled and rotated object.
+- [ ] Orbit and zoom between moves; one Ctrl+Z after Enter undoes everything.
