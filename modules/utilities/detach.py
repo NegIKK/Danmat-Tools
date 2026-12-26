@@ -20,6 +20,8 @@ import bpy
 from ...libs import main_tools
 
 LIGHT_KEY = "dnmt_light_of"
+LIGHT_AUTO = "dnmt_light_auto"            # on copies made by Auto Light Move (auto_move.py)
+AUTO_TYPES = {'BOOLEAN', 'NODES'}         # what Auto Light Move detaches
 
 
 # --- detach ---------------------------------------------------------------------------------
@@ -34,6 +36,7 @@ class DNMT_PG_detached(bpy.types.PropertyGroup):
     data: bpy.props.StringProperty()  # type: ignore
     index: bpy.props.IntProperty()  # type: ignore
     group: bpy.props.PointerProperty(type=bpy.types.NodeTree)  # type: ignore
+    auto: bpy.props.BoolProperty()  # type: ignore   # cut by Auto Light Move, for one transform
 
 
 def records(scene):
@@ -81,9 +84,10 @@ def _links(host, mod, only=None):
     return found
 
 
-def _clear(scene, host, mod, prop, gn, target):
+def _clear(scene, host, mod, prop, gn, target, auto=False):
     item = records(scene).add()
     item.host, item.target, item.modifier, item.prop, item.gn = host, target, mod.name, prop, gn
+    item.auto = auto
     if gn:
         _set_gn(mod, prop, None)
     else:
@@ -94,11 +98,12 @@ def is_detached(scene, obj):
     return any(r.host == obj or r.target == obj for r in records(scene))
 
 
-def detach(scene, objects, exclude_mirror=False):
-    """Cut ``objects`` loose. Returns how many links were cut (pointers cleared + modifiers removed)."""
+def detach(scene, objects, exclude_mirror=False, auto=False):
+    """Cut ``objects`` loose. Returns how many links were cut (pointers cleared + modifiers removed).
+    ``auto`` (Auto Light Move): only as cutters, only from booleans and nodes."""
     from ...libs import modifier_state
 
-    hosts = set(objects)
+    hosts = set() if auto else set(objects)
     cutters = set(objects)
     for obj in objects:
         # everything parented under a chosen object moves with it: cut it loose everywhere too
@@ -110,12 +115,14 @@ def detach(scene, objects, exclude_mirror=False):
         for index, mod in enumerate(getattr(host, "modifiers", ())):
             if mod.type == 'NODES' and getattr(mod.node_group, "name", "") == "DNMT Instance":
                 continue          # a proxy keeps its shape
+            if auto and mod.type not in AUTO_TYPES:
+                continue
             if mod in utility_mods and _links(host, mod):
                 removals.append((index, mod))     # only modifiers that use an object
                 continue
             for prop, gn, target in _links(host, mod):
                 if target in cutters:
-                    _clear(scene, host, mod, prop, gn, target)
+                    _clear(scene, host, mod, prop, gn, target, auto)
                     count += 1
         for index, mod in reversed(removals):
             item = records(scene).add()
@@ -128,14 +135,15 @@ def detach(scene, objects, exclude_mirror=False):
     return count
 
 
-def attach(scene, objects=None):
-    """Put everything back (of ``objects`` only, or all). Returns how many links."""
+def attach(scene, objects=None, auto=False):
+    """Put everything back (of ``objects`` only, or all). Returns how many links.
+    ``auto``: only what Auto Light Move cut."""
     from ...libs import modifier_state
 
     items = records(scene)
     chosen = set(objects) if objects else None
     picked = [i for i, item in enumerate(items)
-              if chosen is None or item.host in chosen or item.target in chosen]
+              if (not auto or item.auto) and (chosen is None or item.host in chosen or item.target in chosen)]
     count = 0
     # removed modifiers first, lowest index first per host: every index is valid when used
     for i in sorted((i for i in picked if items[i].removed), key=lambda i: (items[i].host.name if items[i].host else "", items[i].index)):
@@ -205,19 +213,46 @@ def light_copy_of(obj):
     return next((o for o in bpy.data.objects if o.get(LIGHT_KEY) == obj), None)
 
 
-def start_light_move(context, obj):
+def _follow_local_view(context, copy, obj):
+    """New objects are not in a local view (Focus): put the copy where the object is."""
+    for window in context.window_manager.windows:
+        for area in window.screen.areas:
+            space = area.spaces.active
+            if area.type == 'VIEW_3D' and space.local_view and obj.local_view_get(space):
+                copy.local_view_set(space, True)
+
+
+def make_light_copy(context, obj, auto=False):
+    """A copy with the modifiers applied; the object and its children are hidden.
+    ``auto``: with the object's parent and transform channels, to hand them back as they are."""
     depsgraph = context.evaluated_depsgraph_get()
     mesh = bpy.data.meshes.new_from_object(obj.evaluated_get(depsgraph))
-    copy = bpy.data.objects.new(obj.name + "_light", mesh)
+    if auto:
+        copy = obj.copy()
+        copy.name = obj.name + "_light"
+        copy.modifiers.clear()
+        copy.data = mesh
+        for key in list(copy.keys()):
+            del copy[key]
+        copy[LIGHT_AUTO] = True
+    else:
+        copy = bpy.data.objects.new(obj.name + "_light", mesh)
     for col in obj.users_collection or [context.scene.collection]:
         col.objects.link(copy)
-    copy.matrix_world = obj.matrix_world.copy()
+    if not auto:
+        copy.matrix_world = obj.matrix_world.copy()
     copy[LIGHT_KEY] = obj
+    _follow_local_view(context, copy, obj)
     hidden = [o for o in [obj] + _descendants(obj) if o.visible_get()]
     copy["dnmt_light_hidden"] = [o.name for o in hidden]
     obj["dnmt_light_hidden"] = [o.name for o in hidden]      # survives a copy deleted by hand
     for o in hidden:
         o.hide_set(True)
+    return copy
+
+
+def start_light_move(context, obj):
+    copy = make_light_copy(context, obj)
     for o in context.selected_objects:
         o.select_set(False)
     copy.select_set(True)
@@ -225,12 +260,11 @@ def start_light_move(context, obj):
     return copy
 
 
-def finish_light_move(context, copy):
-    context.view_layer.update()            # the copy's last move must be in matrix_world
+def remove_light_copy(copy):
+    """Delete the copy and show what it had hidden."""
     obj = copy.get(LIGHT_KEY)
     names = list(copy.get("dnmt_light_hidden", []))
     if obj is not None:
-        obj.matrix_world = copy.matrix_world.copy()
         obj.pop("dnmt_light_hidden", None)
     mesh = copy.data
     bpy.data.objects.remove(copy, do_unlink=True)
@@ -243,6 +277,14 @@ def finish_light_move(context, copy):
                 o.hide_set(False)
             except RuntimeError:
                 pass
+
+
+def finish_light_move(context, copy):
+    context.view_layer.update()            # the copy's last move must be in matrix_world
+    obj = copy.get(LIGHT_KEY)
+    if obj is not None:
+        obj.matrix_world = copy.matrix_world.copy()
+    remove_light_copy(copy)
     if obj is not None:
         for o in context.selected_objects:
             o.select_set(False)

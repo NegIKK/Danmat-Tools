@@ -1,6 +1,7 @@
 """Button groups drawn the same way in the N-panel and in the pie menu's bottom box."""
 
 from ..core import updater
+from ..core.preferences import get_prefs
 from ..libs import main_tools
 from ..modules.utilities import bools, detach, nodes
 
@@ -49,6 +50,9 @@ def draw_detach(layout, context):
                  icon='LINKED' if detached else 'UNLINKED', depress=detached)
     row.operator(detach.OBJECT_OT_dnmt_light_move.bl_idname, text="Finish Light Move" if light else "Light Move",
                  icon='CHECKMARK' if light else 'GHOST_ENABLED', depress=light)
+    prefs = get_prefs()
+    if prefs is not None:
+        layout.prop(prefs, "auto_light_move", toggle=True, icon='AUTO')
 
 
 def draw_keep_visible(layout, context):

@@ -143,6 +143,13 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
         default='MANIFOLD',
     ) # type: ignore
 
+    auto_light_move: bpy.props.BoolProperty(
+        name="Auto Light Move",
+        description=("G / R / S in Object Mode without lag: an object with booleans or nodes that use other objects is moved "
+                     "as a light copy, a utility is detached while it moves. Everything is back when the move ends"),
+        default=False,
+    ) # type: ignore
+
     utility_display: bpy.props.EnumProperty(
         name="Utility Display",
         description="How new utilities (boolean cutters, proxies) are shown in the viewport",
@@ -271,6 +278,7 @@ class DNMTools_prefs(bpy.types.AddonPreferences):
             row.prop(self, prop)
             row.prop(self, prop + "_whitelist", toggle=True)
         pairs(box, ("boolean_solver", "utility_display"))
+        box.prop(self, "auto_light_move")
 
         box = layout.box()
         box.label(text="Preview")

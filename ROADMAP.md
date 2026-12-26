@@ -529,3 +529,12 @@ with support loops. Decisions:
 - N-panel > Develop: Update DNMT Nodes (out of Nodes) and the new Update Add-on (`core/updater.py`): `git pull --ff-only`
   in the folder behind the link, then disable / enable with fresh modules from a timer. Preferences stay.
 - No git, no clone or a failed pull: the message says so, the code on disk is still reloaded.
+
+## 0.9.41 (2026-12-26): Auto Light Move
+- Preference `auto_light_move` (N-panel, pie, preferences; off by default). `modules/utilities/auto_move.py`: G / R / S in
+  the Object Mode keymap start a macro prepare -> transform -> finish, one undo step. Not available -> the normal transform.
+- Hosts (booleans / nodes with objects) move as a light copy, utilities are detached from booleans and nodes.
+- Blender ends a cancelled macro without its last step: the state is in the file, a timer and undo / redo / load finish it.
+- Limits: gizmo and mouse drags start Blender's transform directly; utilities used through a collection are not detached;
+  a host whose result has instances moves as usual.
+- Light Move copies are now put into the local view (Focus) of their object.

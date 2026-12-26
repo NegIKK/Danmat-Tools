@@ -191,3 +191,11 @@ Tests: `tests/nodes_smoke.py`.
 - [ ] Update Add-on with a new commit on git: a popup with the old and new version, tools and shortcuts work at once.
 - [ ] The same on Windows through a `mklink` folder; no console window flashes.
 - [ ] Without a new commit: "No new commits", the add-on is reloaded.
+
+## Auto Light Move (0.9.41)
+- [ ] Toggle under Light Move (N-panel, pie). Off: G / R / S as before.
+- [ ] On, heavy host: G is smooth, the look stays, utilities are hidden; LMB, Enter and Esc bring everything back.
+- [ ] On, a cutter: smooth, the cut is gone while moving and back at the end.
+- [ ] One Ctrl+Z undoes the move. Snapping, axis keys and typed numbers work.
+- [ ] Inside Focus, and with several objects selected.
+- [ ] Own shortcuts on G / R / S (other add-ons) are not disturbed.
