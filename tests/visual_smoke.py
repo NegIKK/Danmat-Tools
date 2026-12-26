@@ -99,7 +99,7 @@ space = view()
 check(silhouette.is_on(space), "silhouette: a file saved in the mode opens in it")
 silhouette.turn_off(space)
 check(silhouette.capture(space) == before, "silhouette: and goes back to the view from before")
-check(space_view3d._toggle_xray_operator is not helper, "header: the button is next to X-Ray")
+check(space_view3d._toggle_xray_operator is not helper, "header: the buttons are next to X-Ray")
 
 # --- non-manifold ---------------------------------------------------------------------------------
 for obj in list(bpy.data.objects):

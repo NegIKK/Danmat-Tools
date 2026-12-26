@@ -466,14 +466,23 @@ def _on_reset(*_args):
 HANDLERS = ("load_post", "undo_post", "redo_post")
 
 
-def draw_ui(layout, context):
-    manager, prefs = context.window_manager, get_prefs()
-    layout.prop(manager, "dnmt_nonmanifold", toggle=True, icon='MOD_EDGESPLIT')
-    if manager.dnmt_nonmanifold:
+def draw_toggle(layout, context, text=None):
+    args = {} if text is None else {"text": text}
+    layout.prop(context.window_manager, "dnmt_nonmanifold", toggle=True, icon='MOD_EDGESPLIT', **args)
+
+
+def draw_state(layout, context):
+    if context.window_manager.dnmt_nonmanifold:
         edges, objects, working = _state["label"]
         text = f"{edges} edges outside, {objects} objects" if edges else "" if working else "None outside"
         layout.label(text=text + ("  Checking..." if working else ""),
                      icon='SORTTIME' if working else 'ERROR' if edges else 'CHECKMARK')
+
+
+def draw_ui(layout, context):
+    prefs = get_prefs()
+    draw_toggle(layout, context)
+    draw_state(layout, context)
     if prefs is not None:
         col = layout.column(align=True)
         row = col.row(align=True)
@@ -483,7 +492,26 @@ def draw_ui(layout, context):
         col.prop(prefs, "nonmanifold_glow")
 
 
+class VIEW3D_PT_dnmt_nonmanifold(bpy.types.Panel):
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'HEADER'
+    bl_label = "Non-Manifold Edges"
+    bl_ui_units_x = 11
+
+    def draw(self, context):
+        layout, prefs = self.layout, get_prefs()
+        layout.label(text="Non-Manifold Edges")
+        draw_state(layout, context)
+        layout.use_property_split = True
+        layout.use_property_decorate = False
+        if prefs is not None:
+            col = layout.column()
+            for name in ("nonmanifold_color", "nonmanifold_glow_color", "nonmanifold_width", "nonmanifold_glow"):
+                col.prop(prefs, name)
+
+
 def register():
+    bpy.utils.register_class(VIEW3D_PT_dnmt_nonmanifold)
     bpy.types.WindowManager.dnmt_nonmanifold = bpy.props.BoolProperty(
         name="Non-Manifold Edges",
         description=("Mark open edges (holes), edges with more than two faces and loose edges of every mesh visible in the "
@@ -500,3 +528,4 @@ def unregister():
             handlers.remove(_on_reset)
     _set(False)
     del bpy.types.WindowManager.dnmt_nonmanifold
+    bpy.utils.unregister_class(VIEW3D_PT_dnmt_nonmanifold)

@@ -177,57 +177,6 @@ class VIEW3D_PT_dnmt_silhouette(bpy.types.Panel):
         draw_colors(layout.column())
 
 
-def draw_header(layout, context):
-    row = layout.row(align=True)
-    draw_toggle(row, context, text="")
-    row.popover(panel=VIEW3D_PT_dnmt_silhouette.__name__, text="")
-
-
-def _draw_header_end(self, context):
-    draw_header(self.layout, context)
-
-
-# Between the overlay and X-Ray buttons there is no place for add-ons: the header is one function. It
-# draws X-Ray through a helper of its module, that helper is wrapped. Gone in some later Blender: the
-# button goes to the end of the header.
-_HELPER = "_toggle_xray_operator"
-_hook = {"original": None, "wrapper": None}
-
-
-def _hook_header():
-    from bl_ui import space_view3d
-
-    original = getattr(space_view3d, _HELPER, None)
-    if original is None:
-        bpy.types.VIEW3D_HT_header.append(_draw_header_end)
-        return
-
-    def wrapper(layout, context, *args, **kwargs):
-        if kwargs.get("text") != "" or _hook["wrapper"] is None:      # the pie menu, or we are gone
-            return original(layout, context, *args, **kwargs)
-        active, layout.active = layout.active, True          # X-Ray's row is dimmed in Rendered, ours is not
-        try:
-            draw_header(layout, context)
-        finally:
-            row = layout.row()
-            row.active = active
-        return original(row, context, *args, **kwargs)
-
-    _hook.update(original=original, wrapper=wrapper)
-    setattr(space_view3d, _HELPER, wrapper)
-
-
-def _unhook_header():
-    from bl_ui import space_view3d
-
-    if _hook["wrapper"] is None:
-        bpy.types.VIEW3D_HT_header.remove(_draw_header_end)
-        return
-    if getattr(space_view3d, _HELPER, None) is _hook["wrapper"]:      # else wrapped by someone after us
-        setattr(space_view3d, _HELPER, _hook["original"])
-    _hook.update(original=None, wrapper=None)
-
-
 CLASSES = (VIEW3D_OT_dnmt_silhouette, VIEW3D_PT_dnmt_silhouette)
 
 
@@ -238,7 +187,6 @@ def _first_load():
 def register():
     for cls in CLASSES:
         bpy.utils.register_class(cls)
-    _hook_header()
     bpy.app.handlers.save_pre.append(_on_save)
     bpy.app.handlers.load_post.append(_on_load)
     bpy.app.timers.register(_first_load, first_interval=0.1)          # the file open right now
@@ -250,7 +198,6 @@ def unregister():
     for handlers, function in ((bpy.app.handlers.save_pre, _on_save), (bpy.app.handlers.load_post, _on_load)):
         if function in handlers:
             handlers.remove(function)
-    _unhook_header()
     try:
         for _screen, _key, space in list(_views()):          # nobody else could leave the mode
             turn_off(space)

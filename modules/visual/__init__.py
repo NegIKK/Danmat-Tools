@@ -2,12 +2,14 @@
 
 
 def register():
-    from . import nonmanifold, silhouette
+    from . import header, nonmanifold, silhouette
     silhouette.register()
     nonmanifold.register()
+    header.register()
 
 
 def unregister():
-    from . import nonmanifold, silhouette
+    from . import header, nonmanifold, silhouette
+    header.unregister()
     nonmanifold.unregister()
     silhouette.unregister()

@@ -631,3 +631,6 @@ with support loops. Decisions:
 ## 0.9.55 (2026-12-26): Non-Manifold Edges - opacity in the colours
 - Alpha of the two colours instead of the separate settings of 0.9.54. Colours saved by earlier versions go back to default.
 - A new edge colour still brings the complementary glow; a change of alpha alone does not (`nonmanifold_glow_source`).
+
+## 0.9.56 (2026-12-26): both visual modes in the viewport header
+- `modules/visual/header.py`: Silhouette and Non-Manifold Edges side by side next to X-Ray, each with a popover of its settings.
