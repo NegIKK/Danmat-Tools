@@ -524,3 +524,8 @@ with support loops. Decisions:
 - `dev/` is gone: Mirror Object -> `modules/utilities/mirror.py`, the mesh test operators -> `parts/mesh/dev`.
 - The theme entry Translucent LP Opacity is now a setting in the Bake panel.
 - Moving a part to its own repository: `tools/build_part.py <part> <folder>`, then delete `parts/<part>`.
+
+## 0.9.40 (2026-12-26): Update Add-on
+- N-panel > Develop: Update DNMT Nodes (out of Nodes) and the new Update Add-on (`core/updater.py`): `git pull --ff-only`
+  in the folder behind the link, then disable / enable with fresh modules from a timer. Preferences stay.
+- No git, no clone or a failed pull: the message says so, the code on disk is still reloaded.

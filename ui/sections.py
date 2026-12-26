@@ -1,5 +1,6 @@
 """Button groups drawn the same way in the N-panel and in the pie menu's bottom box."""
 
+from ..core import updater
 from ..libs import main_tools
 from ..modules.utilities import bools, detach, nodes
 
@@ -18,11 +19,18 @@ def _add_nodes(layout, kind):
 
 
 def draw_nodes_develop(layout, context):
-    """The experimental node tools (the Develop panel)."""
+    """The experimental node tools and the update of the file's groups (the Develop panel)."""
     _add_nodes(layout, 'SUPPORT')
+    layout.operator(nodes.OBJECT_OT_dnmt_update_nodes.bl_idname, icon='FILE_REFRESH')
 
 
-def draw_nodes(layout, context, update=True):
+def draw_addon(layout):
+    """The add-on itself: its version and the update from git."""
+    layout.label(text=f"DNMTools {updater.current_version()}")
+    layout.operator(updater.WM_OT_dnmt_update_addon.bl_idname, icon='IMPORT')
+
+
+def draw_nodes(layout, context):
     """Radial Array, Distribute, Instance and Make Instance Real under them, Surface Insert."""
     col = layout.column(align=True)
     row = col.row(align=True)
@@ -30,8 +38,6 @@ def draw_nodes(layout, context, update=True):
         _add_nodes(row, kind)
     col.operator(nodes.OBJECT_OT_dnmt_instance_to_original.bl_idname, icon='MESH_DATA')
     _add_nodes(col, 'INSERT')
-    if update:                                          # the N-panel only, not the pie
-        col.operator(nodes.OBJECT_OT_dnmt_update_nodes.bl_idname, icon='FILE_REFRESH')
 
 
 def draw_detach(layout, context):
@@ -62,7 +68,7 @@ def draw_pie_box(layout, context):
     draw_bools(col, context, columns=3)
     col = row.column()
     col.label(text="Nodes", icon='GEOMETRY_NODES')
-    draw_nodes(col, context, update=False)
+    draw_nodes(col, context)
     col = row.column()
     col.label(text="Utilities", icon='MODIFIER')
     sub = col.column(align=True)

@@ -185,3 +185,9 @@ Tests: `tests/nodes_smoke.py`.
 - [ ] N-panel: Bake and Mesh are panels of their own; Set Length is in Mesh > Develop, Mirror Object in Develop.
 - [ ] Own shortcuts of Rename, Select Bake Group, Smart Edge and the others still work.
 - [ ] A file from before: Set LP to Wire, Hide After Rename and Digits Separator are as they were.
+
+## Update Add-on (0.9.40)
+- [ ] N-panel > Develop: Update DNMT Nodes is here and no more in Nodes; the version is shown above Update Add-on.
+- [ ] Update Add-on with a new commit on git: a popup with the old and new version, tools and shortcuts work at once.
+- [ ] The same on Windows through a `mklink` folder; no console window flashes.
+- [ ] Without a new commit: "No new commits", the add-on is reloaded.

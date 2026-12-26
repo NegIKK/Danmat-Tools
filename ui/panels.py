@@ -131,6 +131,7 @@ class VIEW3D_PT_Develop(VIEW3D_PT_DanmatPanel, bpy.types.Panel):
         box.label(text="Nodes")
         sections.draw_nodes_develop(box, context)
         layout.operator(mirror.VIEW3D_OT_SymmetryByAxisModal.bl_idname, icon='MOD_MIRROR')
+        sections.draw_addon(layout.box())
 
 
 # Pie Menu
