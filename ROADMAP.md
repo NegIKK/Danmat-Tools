@@ -574,3 +574,9 @@ with support loops. Decisions:
 ## 0.9.46 (2026-12-26): Loop Curve - two joints
 - One joint for the starts and one for the ends, the same for all loops, with shared points or not. `line_up` gives the
   loops one direction, so a side means the same for each of them.
+
+## 0.9.47 (2026-12-26): Loop Curve - corners are rounded off inwards
+- The control points used to start on the loop itself: a curve through the corner that leaves along both sides can only
+  bulge out. Now the base is the way between the ends led by the joints alone, never past the corner; points are offsets
+  from it, so switching a joint reshapes the curve under them. One point at the start.
+- A loop that turns by 150 degrees or more keeps some of its own points in the base, or half a ring would collapse.

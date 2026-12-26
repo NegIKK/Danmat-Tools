@@ -30,8 +30,7 @@ def check(cond, label):
 
 
 def ready(loop, count):
-    knots = core.spread_knots(count, loop.closed)
-    loop.set_points(knots, loop.on_original(knots))
+    loop.start(count)
     return loop
 
 
@@ -60,14 +59,41 @@ for mode in core.JOINTS:
     loop = ready(core.Loop(range(10), arc[3:13], False, ([arc[2], arc[1]], [arc[13], arc[14]])), 3)
     loop.joints = [mode, mode]
     out = loop.result()
-    check(abs(np.linalg.norm(out, axis=1) - 1).max() < 0.004, f"{mode}: an arc stays an arc")
+    if mode == core.FREE:
+        check(np.linalg.norm(np.cross(out - out[0], out[-1] - out[0]), axis=1).max() < 1e-6, "FREE: a straight line")
+    else:
+        check(abs(np.linalg.norm(out, axis=1) - 1).max() < 0.015, f"{mode}: an arc stays an arc")
     check(np.array_equal(out[[0, -1]], arc[[3, 12]]), f"{mode}: the ends stay exactly")
 uneven = np.array(((0, 0, 0), (1, 0.2, 0), (3, -0.2, 0), (4, 0, 0)), float)
 loop = ready(core.Loop(range(4), uneven, False), 1)
-loop.points[0] = (2, 0, 0)
 out = loop.result()
 check(abs(out[:, 1]).max() < 1e-9, "a bumpy loop becomes straight")
 check(np.allclose(out[:, 0] / 4, loop.shares), "the proportions of the distances stay")
+
+# --- a corner is rounded off inwards ------------------------------------------------------------------------
+for turn in (20, 50, 90, 130):                               # 50: a shape bent to 130 degrees
+    for legs in ((1.0, 1.0), (1.0, 0.25), (0.2, 1.5)):
+        side = math.radians(turn)
+        ways = np.array(((-1.0, 0, 0), (math.cos(side), -math.sin(side), 0)))   # from the corner, which points up
+        steps = np.linspace(1, 0, 5)[:, None]
+        line = np.vstack((ways[0] * legs[0] * steps, ways[1] * legs[1] * steps[::-1][1:]))
+        out_of = [[way * (leg + k) for k in (0.2, 0.4)] for way, leg in zip(ways, legs)]
+        normals = np.array(((0, 1.0, 0), (math.sin(side), math.cos(side), 0)))
+        for joints in ((a, b) for a in core.JOINTS for b in core.JOINTS):
+            for count in (1, 3):
+                loop = ready(core.Loop(range(9), line, False, out_of), count)
+                loop.joints = list(joints)
+                curve = loop.curve()
+                points = curve.at(curve.parameters())
+                outside = (points @ normals.T).max()
+                inside = -(points @ normals.T).max(axis=1).min()
+                if outside > 1e-3 or inside < 0.01 * min(legs):
+                    check(False, f"corner {turn} {legs} {joints} {count}: {outside:.4f} outside, {inside:.4f} inside")
+check(not any("corner" in label for label in FAILS), "a corner never bulges out: any angle, legs, joints and points")
+wide = np.linspace(0, math.radians(270), 28)
+ring = np.stack((np.cos(wide), np.sin(wide), wide * 0), axis=1)
+loop = core.Loop(range(26), ring[1:-1], False, ([ring[0]], [ring[-1]]))
+check(loop.guides() == 1 and abs(np.linalg.norm(ready(loop, 1).result(), axis=1) - 1).max() < 0.06, "three quarters of a ring stay")
 
 # --- loops from a selection -----------------------------------------------------------------------------
 bpy.ops.mesh.primitive_grid_add(x_subdivisions=8, y_subdivisions=6, size=2)

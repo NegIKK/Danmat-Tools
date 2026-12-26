@@ -22,7 +22,7 @@ from ...libs.dnmt_draw import axes, prims, style, view
 from ...libs.dnmt_draw import hud as dhud
 from ...libs.hud import panel_hud, screen_overlay
 
-POINTS, POINTS_CLOSED = 3, 6           # at the start
+POINTS, POINTS_CLOSED = 1, 6           # at the start
 LIMIT = 32
 PICK = 12.0                            # px
 DRAG = 3.0                             # px before a click becomes a move
@@ -90,9 +90,9 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
         self.selected = set()                              # {(loop, point)}
         self.move, self.pressed, self.history = None, None, []
         self.badges = []
+        count = max([POINTS] + [loop.guides() for loop in self.loops if not loop.closed])
         for loop in self.loops:
-            knots = core.spread_knots(POINTS_CLOSED if loop.closed else POINTS, loop.closed)
-            loop.set_points(knots, loop.on_original(knots))
+            loop.start(POINTS_CLOSED if loop.closed else count)
         self.hud = dhud.Hud("Loop Curve", accent=style.COLOR_HUD_ACTIVE)
         self.apply()
         self.handle = bpy.types.SpaceView3D.draw_handler_add(self._draw, (), 'WINDOW', 'POST_PIXEL')
@@ -131,13 +131,13 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
 
     # -- state ----------------------------------------------------------------------------------------
     def state(self):
-        return ([(loop.knots.copy(), loop.points.copy(), list(loop.joints)) for loop in self.loops],
+        return ([(loop.knots.copy(), loop.offsets.copy(), list(loop.joints)) for loop in self.loops],
                 self.shared, set(self.selected), self.touched)
 
     def set_state(self, state):
         rows, self.shared, selected, self.touched = copy.deepcopy(state)
-        for loop, (knots, points, joints) in zip(self.loops, rows):
-            loop.knots, loop.points, loop.joints = knots, points, joints
+        for loop, (knots, offsets, joints) in zip(self.loops, rows):
+            loop.knots, loop.offsets, loop.joints = knots, offsets, joints
         self.selected = selected
 
     def remember(self):
@@ -163,8 +163,8 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
 
     # -- points ----------------------------------------------------------------------------------------
     def _set_knots(self, loop, knots):
-        """New control points on the curve as it is (untouched: on the loop as it was)."""
-        loop.set_points(knots, loop.curve().at(knots) if self.touched else loop.on_original(knots))
+        """New control points on the curve as it is (untouched: on its base)."""
+        loop.set_points(knots, loop.curve().at(knots) if self.touched else loop.base()[0](knots))
 
     def set_count(self, change):
         self.remember()
@@ -321,7 +321,7 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
                     delta = self._limit(Vector(round((b + d) / size) * size - b for b, d in zip(base, delta)))
         self.set_state(move.before)
         for number, points in self.targets().items():
-            self.loops[number].points[points] += delta
+            self.loops[number].offsets[points] += delta
         self.touched = True
         self.apply()
 
