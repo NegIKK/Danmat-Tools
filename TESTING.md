@@ -228,3 +228,10 @@ Tests: `tests/nodes_smoke.py`.
 - [ ] A patch of faces across a corner: sides G1, then Free; the neighbours have no kinks where G1 / G2 is.
 - [ ] Shift + wheel brings the original shape back; R, points in both directions; S.
 - [ ] A strip one face wide; a belt around a cylinder; a patch at the border of the mesh (Free / Fixed).
+
+## Offset Cut (0.9.51)
+- [ ] A loop on a real model: the mouse picks the side, the cut runs under it; nothing in the mesh before LMB, Esc leaves it as is.
+- [ ] UV editor before and after: the layout is the same, seams too.
+- [ ] The border of a cylinder cap: a frame with new edges; a loop with sharp corners; several loops at once.
+- [ ] Typed width with units, Ctrl, Shift, P; F9 after the cut; one Ctrl+Z.
+- [ ] Orbit and zoom inside the tool; a dense model: the preview is not slow.

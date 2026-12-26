@@ -2,7 +2,7 @@
 
 import bpy
 
-from . import loop_curve, operators
+from . import loop_curve, offset_cut, operators
 from .dev import dev_operators
 
 
@@ -30,6 +30,7 @@ class VIEW3D_PT_dnmt_mesh_develop(_Panel, bpy.types.Panel):
     def draw(self, context):
         col = self.layout.column(align=True)
         col.operator(loop_curve.MESH_OT_DnmtLoopCurve.bl_idname, icon='CURVE_BEZCURVE')
+        col.operator(offset_cut.MESH_OT_DnmtOffsetCut.bl_idname, icon='MOD_EDGESPLIT')
         col.separator()
         col.operator(dev_operators.MESH_OT_SetLength.bl_idname)
         col.prop(context.scene.dnmt_mesh, "set_length_ignore_wire_bbox")

@@ -600,3 +600,13 @@ with support loops. Decisions:
 - Points no longer make the form, they pull on top of it (`Track`), separately for each direction.
 - Loops with the same number of vertices take the mean of their spacing.
 - Limits: one patch at a time, no poles inside it, no holes; one object.
+
+## 0.9.51 (2026-12-26): Offset Cut
+- `parts/mesh`: `offset_cut_core.py` (sides, points, the cut; bmesh, world distances), `offset_cut.py` (modal and drawing). In
+  Mesh > Develop until it is tried on real models.
+- A side = selected edges with one of their faces, linked around the vertices; a border has one, a branching has more.
+- Distance: the offset lines of both edges of a vertex, along the rail between them. Width stops for all points at once where
+  the first one runs out of room; Percent (P) has no such limit.
+- New points inside a face: a corner of a face without a rail (with a new edge), the tip of an outer corner over 225 degrees.
+  Only those faces are rebuilt, the others are split; corner data is kept or interpolated.
+- Limits: not past the next edge ahead; one object; no X Mirror; custom normals are not checked.
