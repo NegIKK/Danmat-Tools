@@ -174,6 +174,14 @@ def place_knots(curves, closed, count=None):
         if best is None or (count is None and best[0] < TOLERANCE and len(taken) >= least):
             break
         taken = sorted(taken + [best[1]])
+    for _ in range(10):                                     # each was placed before the later ones: to its bend again
+        before = list(taken)
+        for k in range(1, len(taken) - 1):
+            a, b = taken[k - 1], taken[k + 1]
+            far = np.max([_to_line(c[a:b + 1], c[a], c[b]) for c in curves], axis=0)
+            taken[k] = a + min(max(int(np.argmax(far)) if far.max() > 1e-4 else (b - a) // 2, gap), b - a - gap)
+        if taken == before:
+            break
     if closed:
         return np.sort(np.mod(np.array(taken[:-1]) + first, last)) / last
     return np.array(taken[1:-1]) / last

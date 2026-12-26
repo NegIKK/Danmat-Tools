@@ -409,7 +409,8 @@ class MESH_OT_DnmtLoopCurve(bpy.types.Operator):
                 self.move.mouse = mouse.copy()
                 self.pressed = None
                 self.update_move(context, event.ctrl)
-            return {'RUNNING_MODAL'}
+            # Blender makes its drag gestures (Alt + middle button: view along an axis) of moves nobody took
+            return {'RUNNING_MODAL'} if self.pressed is not None or self.move is not None else {'PASS_THROUGH'}
         if kind == 'LEFTMOUSE' and event.value == 'RELEASE':
             self.pressed = None
             return {'RUNNING_MODAL'}

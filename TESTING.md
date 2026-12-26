@@ -222,4 +222,4 @@ Tests: `tests/nodes_smoke.py`.
 - [ ] Two badges, at the starts and at the ends: a click switches G1 / G2 / Free for all loops of that side, also after D.
 - [ ] Move with X / Y / Z, twice for local, Shift + axis, middle button; Ctrl with Vertex, Edge, Face and Increment.
 - [ ] A closed loop; loops of different length; a scaled and rotated object.
-- [ ] Orbit and zoom between moves; one Ctrl+Z after Enter undoes everything.
+- [ ] Orbit, zoom and Alt + middle button drag (view along an axis) between moves; one Ctrl+Z after Enter undoes everything.

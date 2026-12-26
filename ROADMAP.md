@@ -587,3 +587,7 @@ with support loops. Decisions:
 - `Loop.fit`: at a corner the points of a B-spline with the loop as control polygon (inside its hull, nothing sticks out);
   on an arc (the turn is spread over several vertices) the points are on the loop. Free keeps the bend of the fit at the end.
 - Before a point is moved, Ctrl + wheel fits again; after that it keeps the curve. S: straight lines, joints off.
+
+## 0.9.49 (2026-12-26): Loop Curve - Alt + middle button
+- Mouse moves are passed on while no point is moved: Blender makes CLICK_DRAG events (view along an axis) only of those.
+- Points are placed again after the last one is known: a symmetric loop gets symmetric points.

@@ -107,6 +107,9 @@ def shape(points, name, count, error, ends=True):
     return loop
 
 
+x = np.linspace(0, 1, 257)
+knots = core.place_knots([np.stack((x * 6, np.sin(x * 2 * math.pi), x * 0), axis=1)], False)
+check(np.allclose(knots + knots[::-1], 1.0, atol=0.01), f"a symmetric wave gets symmetric points {knots.round(3)}")
 x = np.linspace(0, 1, 34)
 shape(np.stack((x * 6, np.sin(x * 2 * math.pi), x * 0), axis=1), "a wave", (2, 3, 4, 5), 0.15)
 few = np.linspace(-1.75, 1.75, 15)
